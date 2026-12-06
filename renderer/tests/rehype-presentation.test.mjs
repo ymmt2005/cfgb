@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { unified } from "@astrojs/markdown-remark";
 import { parseFragment } from "parse5";
-import { rehypePresentation } from "../src/plugins/rehype-presentation.mjs";
+import { rehypePresentation } from "../src/markdown/rehype-presentation.mjs";
 
 test("presentation preserves table semantics, repeated footnote targets and authored HTML", async () => {
   const processor = unified({ rehypePlugins: [rehypePresentation] });

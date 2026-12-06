@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { sitePath } from "./site-path.mjs";
+import { sitePath } from "../markdown/site-path.mjs";
 
 // Static hosts have no locale Worker or _redirects interpreter. Emit native
 // links and small redirect documents; do not index them as article content.

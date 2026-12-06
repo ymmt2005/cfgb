@@ -32,7 +32,8 @@ command generates summaries, fetches link cards, or imports Hatena content.
 After dependency installation, rendering and indexing must work with network
 access denied. Assets, content and link metadata all come from Git.
 
-The artifact contains `site/`, `worker/index.js` and `build-manifest.json`. The
+The artifact contains `site/`, `worker/index.js`, `build-manifest.json` and
+`markdown-index.json`. The Markdown index supports the optional editor. The
 manifest records CFGB, schema, and toolchain versions, successful build checks,
 the publication snapshot, toolchain requirements and observations, and the
 workspace basename. Source commit, branch, build UUID, and provenance provider

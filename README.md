@@ -165,6 +165,13 @@ are needed for ordinary builds or static hosting.
 This does not install an automatic PR-preview workflow or closed-PR cleanup.
 Live account provisioning and policy review remain operator responsibilities.
 
+## Optional browser editor
+
+The Milkdown editor shares CFGB's Markdown pipeline and saves reviewed page
+changes to a draft branch through a GitHub App. Its setup guide covers
+Cloudflare Access, GitHub App credentials and the build's Markdown index.
+[Editor setup](editor/README.md)
+
 ## Implementation specifications
 
 | Document | Scope |

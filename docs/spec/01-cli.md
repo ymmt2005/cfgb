@@ -149,7 +149,7 @@ skips confirmation and is intended for automation. The default target `dist`
 follows the same behavior. Force does not skip configuration/toolchain checks.
 `build` then removes the selected entry, stops if removal fails, and creates
 `<out>/.tmp` before rendering. It does not keep an earlier artifact. The
-complete `site/`, `worker/index.js`, and `build-manifest.json` are written
+complete `site/`, `worker/index.js`, `build-manifest.json`, and `markdown-index.json` are written
 there, then moved into `<out>`. Success is reported only after that complete
 artifact is in place. A failed build removes the incomplete directory. This
 invocation deletes only the staging directory it created; a sibling `<out>.tmp`
@@ -162,8 +162,8 @@ comparing its filesystem identity with the current ancestor chain; a directory
 reached independently through another branch may be copied again. Default build validation allows future
 publication dates for previews but requires existing valid summaries.
 
-Artifact layout: `site/` (static assets), `worker/index.js` (bundled Worker) and
-`build-manifest.json`. The manifest records CFGB and renderer versions, the
+The artifact contains `site/` (static assets), `worker/index.js` (bundled Worker),
+`build-manifest.json` and a repository-relative `markdown-index.json` for the editor. The manifest records CFGB and renderer versions, the
 toolchain workspace basename, required and observed runtime versions, completed
 checks, the effective `baseUrl`, and the publication snapshot. That snapshot lists each variant's article
 key, locale, slug, summary, and timestamps, so production deploy can apply the

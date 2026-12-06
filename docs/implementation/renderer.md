@@ -74,7 +74,14 @@ the original names.
 
 ## Markdown transformations
 
-`remark-cfgb.mjs` has three ordered stages:
+The shared Markdown package lives in `renderer/src/markdown`. Astro configures
+its processor through `markdown.processor`. The browser editor bundles the same
+package and remark versions. Syntax transforms annotate GitHub alert quotes and
+Mermaid code fences while retaining markers, code meta and source URLs. Both
+clients use the same CommonMark/GFM grammar. The editor serializes its document
+before running the output pipeline in an isolated preview frame.
+
+The shared output transform has three ordered stages:
 
 1. Expand image and link references into independent consumers. CommonMark
    identifier matching and first-definition precedence apply. Preserve titles,
@@ -86,6 +93,14 @@ the original names.
 3. Transform blocks: alerts, Mermaid fences, and cached cards. These transforms
    see already-resolved children, including reference-form links. Traversal
    follows replacement nodes, never detached subtrees.
+
+The build writes `markdown-index.json` beside `build-manifest.json`. It contains
+the CFGB version, configured locales, base URL, repository content root,
+source-to-route and media entries, canonical routes and link cards. The index
+uses the captured build data and repository-relative source paths. Astro maps
+staged paths back to those keys and supplies its image-import adapter. The
+editor supplies branch asset URLs and surfaces unresolved draft links as
+diagnostics. The build artifact keeps the index outside the public site.
 
 Local `./assets/...` references are file paths and reject query/fragment
 suffixes. Decode filename components once, check containment, and encode the

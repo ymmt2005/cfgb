@@ -56,10 +56,31 @@ func TestExampleCorpus(t *testing.T) {
 		"site/_redirects",
 		"worker/index.js",
 		"build-manifest.json",
+		"markdown-index.json",
 	} {
 		if _, err := os.Stat(filepath.Join(out, rel)); err != nil {
 			t.Errorf("missing %s", rel)
 		}
+	}
+	indexBytes, err := os.ReadFile(filepath.Join(out, "markdown-index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var markdownIndex struct {
+		ContentRoot string                          `json:"contentRoot"`
+		Entries     map[string]struct{ URL string } `json:"entries"`
+	}
+	if err := json.Unmarshal(indexBytes, &markdownIndex); err != nil {
+		t.Fatal(err)
+	}
+	for path := range markdownIndex.Entries {
+		if !filepath.IsLocal(path) || !strings.HasPrefix(path, markdownIndex.ContentRoot+"/") {
+			t.Errorf("site index path is not relative to repository content: %q", path)
+		}
+	}
+	entry := markdownIndex.ContentRoot + "/posts/2026/2026-09-20-markdown-showcase/ja.md"
+	if markdownIndex.Entries[entry].URL != "/ja/posts/markdown-showcase/" {
+		t.Errorf("site index is missing the showcase route for %q", entry)
 	}
 	raw, err := os.ReadFile(filepath.Join(out, "site", "_redirects"))
 	if err != nil {

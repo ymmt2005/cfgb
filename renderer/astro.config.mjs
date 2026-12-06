@@ -2,7 +2,6 @@ import { defineConfig } from "astro/config";
 import sitemap from "@astrojs/sitemap";
 import expressiveCode from "astro-expressive-code";
 import { pluginLineNumbers } from "@expressive-code/plugin-line-numbers";
-import { unified } from "@astrojs/markdown-remark";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,10 +13,10 @@ import {
   localePageAlternates,
   pagePath,
 } from "./src/lib/sitemap.mjs";
-import { rehypePresentation } from "./src/plugins/rehype-presentation.mjs";
+import { markdownProcessor } from "./src/markdown/index.mjs";
 import { remarkCfgb } from "./src/plugins/remark-cfgb.mjs";
 import { imageWorkspace } from "./src/lib/image-paths.mjs";
-import { basePath, routePath, sitePath } from "./src/lib/site-path.mjs";
+import { basePath, routePath, sitePath } from "./src/markdown/site-path.mjs";
 import { staticPages } from "./src/lib/static-pages.mjs";
 import securityHeaders from "./src/lib/security-headers.json" with { type: "json" };
 
@@ -96,20 +95,10 @@ export default defineConfig({
     fallbackPages(corpus),
   ],
   markdown: {
-    processor: unified({
-      gfm: true,
-      rehypePlugins: [rehypePresentation],
-      remarkPlugins: [
-        [
-          remarkCfgb,
-          {
-            prepareImage: imageWorkspace(
-              fileURLToPath(new URL(".", import.meta.url)),
-            ),
-          },
-        ],
-      ],
-    }),
+    processor: markdownProcessor([
+      remarkCfgb,
+      { prepareImage: imageWorkspace(fileURLToPath(new URL(".", import.meta.url))) },
+    ]),
   },
   vite: {
     // Dependency optimization is written under this workspace, so builds that
@@ -164,6 +153,12 @@ function fallbackPages(corpus) {
           writeFileSync(
             process.env.CFGB_ROUTES_OUT,
             JSON.stringify([...corpus.routes].sort(), null, 2),
+          );
+        }
+        if (process.env.CFGB_MARKDOWN_INDEX_OUT) {
+          writeFileSync(
+            process.env.CFGB_MARKDOWN_INDEX_OUT,
+            JSON.stringify(corpus.markdownIndex, null, 2) + "\n",
           );
         }
         writeFileSync(path.join(root, "_headers"), headers());

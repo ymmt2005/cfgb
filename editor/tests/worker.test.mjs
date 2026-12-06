@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { GitHubError } from "../src/github.mjs";
+import { editorWorker } from "../src/worker.mjs";
+import { joinArticle, splitArticle } from "../src/source.mjs";
+
+test("article envelopes preserve CRLF and whole-line delimiters", () => {
+  const text = "---\r\nsummary: |\r\n  ---\r\n---\r\n\r\nbody\r\n";
+  const parts = splitArticle("\uFEFF" + text, true);
+  assert.equal(parts.yaml, "summary: |\r\n  ---\r\n");
+  assert.equal(joinArticle(parts), text);
+  assert.equal(splitArticle(text, false).body, text);
+  assert.equal(splitArticle("---\ntext", true).incomplete, true);
+  assert.equal(splitArticle("---\r\nx\r---\r\ny", true).incomplete, true);
+});
+
+test("Worker authenticates UI and API, gates changes and batches a save", async () => {
+  const head = "a".repeat(40);
+  const draft = "b".repeat(40);
+  const ja = "src/content/posts/2026/Guide/ja.md";
+  const en = "src/content/posts/2026/Guide/en.md";
+  const image = "src/content/posts/2026/Guide/assets/a.png";
+  const index = {
+    schemaVersion: 1, contentRoot: "src/content", locales: { ja: {}, en: {} },
+    entries: { [ja]: { url: "/ja/posts/guide/" } },
+  };
+  const env = {
+    CFGB_DRAFT_BRANCH: "draft", CFGB_BASE_BRANCH: "release",
+    ASSETS: { fetch: (url) => String(url).endsWith("/markdown-index.json") ? Response.json(index) : new Response("editor") },
+  };
+  let current = head;
+  const saves = [];
+  const worker = editorWorker({
+    async verify(request) {
+      if (request.headers.get("Cf-Access-Jwt-Assertion") !== "test-signed-identity") throw new Error("denied");
+    },
+    async connect() {
+      return {
+        async head(branch) {
+          if (branch === "draft" && current === head) throw new GitHubError(404, "missing draft");
+          return current;
+        },
+        async tree() { return new Map([[ja, { path: ja, type: "blob", mode: "100644", sha: "article-sha" }]]); },
+        async blob() { return { content: Buffer.from("こんにちは").toString("base64") }; },
+        async save(branch, base, expected, changes, message) {
+          if (expected !== current) throw new GitHubError(409, "moved");
+          saves.push({ branch, base, changes, message });
+          current = draft;
+          return current;
+        },
+      };
+    },
+  });
+  const origin = "https://editor.example.invalid";
+  const request = (path, { auth = true, source = origin, body } = {}) => worker.fetch(new Request(origin + path, {
+    method: body ? "POST" : "GET",
+    headers: { ...(auth ? { "Cf-Access-Jwt-Assertion": "test-signed-identity" } : {}), Origin: source },
+    body: body ? JSON.stringify(body) : undefined,
+  }), env);
+  assert.equal((await request("/", { auth: false })).status, 401);
+  assert.equal((await request("/api/session", { auth: false })).status, 401);
+  assert.equal(await (await request("/")).text(), "editor");
+  const session = await (await request("/api/session")).json();
+  assert.equal(session.head, head);
+  assert.equal(session.hasDraft, false);
+  assert.deepEqual(session.files, [{ path: ja, kind: "article" }]);
+  assert.equal((await (await request("/api/file?" + new URLSearchParams({ head, path: ja }))).json()).text, "こんにちは");
+  const body = { head, changes: [
+    { path: ja, content: "記事", encoding: "utf-8" },
+    { path: en, content: "Article", encoding: "utf-8" },
+    { path: image, content: "AA==", encoding: "base64" },
+  ], message: "Edit page" };
+  assert.equal((await request("/api/save", { source: "https://elsewhere.invalid", body })).status, 403);
+  for (const path of ["cfgb.yaml", "../outside.md", "src/content/posts/2026/Guide/fr.md"]) {
+    const invalid = { ...body, changes: [{ path, content: "text", encoding: "utf-8" }] };
+    assert.equal((await request("/api/save", { body: invalid })).status, 400);
+  }
+  assert.deepEqual(saves, []);
+  assert.deepEqual(await (await request("/api/save", { body })).json(), { head: draft });
+  assert.deepEqual(saves, [{ branch: "draft", base: "release", changes: body.changes, message: body.message }]);
+  assert.equal((await request("/api/save", { body })).status, 409);
+});
+
+test("Git Data writes one child commit and never forces a branch update", async () => {
+  const { connectRepository } = await import("../src/github.mjs");
+  const env = {
+    CFGB_APP_BROKER_URL: "https://broker.invalid/token",
+    CFGB_APP_BROKER_SECRET: "deployment-secret",
+    CFGB_REPOSITORY: "example/blog",
+    CFGB_INSTALLATION_ID: "123",
+  };
+  const parent = "a".repeat(40);
+  const requests = [];
+  const adapter = async (url, options) => {
+    const path = new URL(url).pathname;
+    const body = options.body && JSON.parse(options.body);
+    requests.push({ path, method: options.method, body });
+    if (path === "/token") {
+      assert.equal(body.repository, "example/blog");
+      assert.equal(body.accessAssertion, "verified-assertion");
+      return Response.json({ token: "scoped-installation-token" });
+    }
+    assert.equal(options.headers.Authorization, "Bearer scoped-installation-token");
+    if (path.endsWith("/git/ref/heads/draft")) return Response.json({ object: { sha: parent } });
+    if (path.endsWith("/git/commits/" + parent)) return Response.json({ tree: { sha: "parent-tree" } });
+    if (path.endsWith("/git/blobs")) return Response.json({ sha: "blob-sha" });
+    if (path.endsWith("/git/trees")) return Response.json({ sha: "tree-sha" });
+    if (path.endsWith("/git/commits")) return Response.json({ sha: "new-commit" });
+    if (path.endsWith("/git/refs/heads/draft")) return Response.json({}, { status: 422 });
+    throw new Error(`Unexpected GitHub API request ${path}`);
+  };
+  const repo = await connectRepository(env, "verified-assertion", adapter);
+  const changes = ["en", "ja"].map((locale) => ({
+    path: `src/content/posts/2026/guide/${locale}.md`, encoding: "utf-8", content: locale,
+  }));
+  await assert.rejects(repo.save("draft", "main", parent, changes, "Edit page"),
+    (error) => error instanceof GitHubError && error.status === 409);
+  assert.deepEqual(requests.find(({ path }) => path.endsWith("/git/trees")).body, {
+    base_tree: "parent-tree",
+    tree: changes.map(({ path }) => ({ path, sha: "blob-sha", type: "blob", mode: "100644" })),
+  });
+  assert.deepEqual(requests.find(({ path }) => path.endsWith("/git/commits")).body,
+    { tree: "tree-sha", parents: [parent], message: "Edit page" });
+  assert.deepEqual(requests.at(-1), {
+    path: "/repos/example/blog/git/refs/heads/draft",
+    method: "PATCH",
+    body: { sha: "new-commit", force: false },
+  });
+});

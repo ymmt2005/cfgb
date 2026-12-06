@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { transformSrcset } from "../src/lib/srcset.mjs";
+import { transformSrcset } from "../src/markdown/srcset.mjs";
 
 const map = (url) => url.replace(/^\.\/assets\//, "/media/article/");
 

@@ -1,4 +1,4 @@
-import { sitePath } from "./site-path.mjs";
+import { sitePath } from "../markdown/site-path.mjs";
 import { copyFor, rootNotFoundTitle } from "./load-site.mjs";
 
 export function fallbackHtml(corpus, locale) {

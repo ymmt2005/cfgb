@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { transformAttributes } from "../src/lib/html-attributes.mjs";
-import { namespaceFragment } from "../src/lib/fragment-ids.mjs";
+import { transformAttributes } from "../src/markdown/html-attributes.mjs";
+import { namespaceFragment } from "../src/markdown/fragment-ids.mjs";
 
 test("source edits keep split opening tags and quote-sensitive values intact", () => {
   assert.equal(
