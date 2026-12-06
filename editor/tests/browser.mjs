@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { createServer } from "vite";
+import { startLocalEditor } from "../local/server.mjs";
 import { chromium } from "../../renderer/tests/browser/node_modules/playwright/index.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -159,5 +161,57 @@ test("article workflow previews and commits edits across languages", async () =>
   } finally {
     await browser?.close();
     await server.close();
+  }
+});
+
+test("the built local editor saves to a checkout without provider credentials", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-local-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const article = "src/content/posts/2026/guide/ja.md";
+  const source = path.join(repo, article);
+  const indexPath = path.join(repo, "markdown-index.json");
+  await mkdir(path.dirname(source), { recursive: true });
+  await writeFile(source, "---\ntitle: Guide\n---\n\nLocal text\n");
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" } },
+    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
+    linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const unauthorized = await fetch(server.origin + "/api/save", {
+    method: "POST", headers: { Origin: "https://elsewhere.invalid", "Content-Type": "application/json" }, body: "{}",
+  });
+  assert.equal(unauthorized.status, 403);
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByText("Local checkout", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
+    await page.locator(".ProseMirror").getByText("Local text").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" edited");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.frameLocator("#preview").getByText("Local text edited").waitFor();
+    await writeFile(source, "---\ntitle: Guide\n---\n\nExternal edit\n");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("changed on disk", { exact: false }).waitFor();
+    assert.match(await readFile(source, "utf-8"), /External edit/);
+    await page.getByRole("button", { name: "Reload changed files" }).click();
+    await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("dialog").getByText(/External edit/).waitFor();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    assert.equal(await readFile(source, "utf-8"), "---\ntitle: Guide\n---\n\nLocal text edited\n");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
   }
 });

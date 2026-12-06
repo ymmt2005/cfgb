@@ -17,6 +17,8 @@ const $ = (id) => document.getElementById(id);
 let session, groups, group, locale, editing, code, initial, originalBody, originalSource, newTranslationTemplate, sourceMode = false;
 let busy = false;
 const originals = new Map();
+const revisions = new Map();
+const isLocal = () => session?.mode === "local";
 const changes = new Map();
 const assets = new Map();
 const formats = {
@@ -61,11 +63,15 @@ const file = (lang = locale) => `${group}/${lang}.md`;
 const isArticle = () => groups.get(group).kind === "article";
 const language = (lang) => session.index.locales[lang].label;
 
+function readFile(path, head) {
+  return api("file?" + new URLSearchParams({ path, ...(head ? { head } : {}) }));
+}
+
 async function load(path, exists) {
   if (!originals.has(path)) {
-    const text = exists
-      ? (await api("file?" + new URLSearchParams({ path, head: session.head }))).text : "";
-    originals.set(path, text);
+    const result = exists ? await readFile(path, session.head) : { text: "", revision: null };
+    originals.set(path, result.text);
+    revisions.set(path, result.revision);
   }
   return changes.get(path)?.content ?? originals.get(path);
 }
@@ -74,12 +80,16 @@ function capture() {
   if (!initial) return;
   const path = file();
   const serialized = editing?.markdown();
+  const leading = initial.body.match(/^(?:[ \t]*\r?\n)+/)?.[0] ?? "";
+  const body = serialized === originalBody ? initial.body
+    : leading + (serialized?.replace(/^(?:[ \t]*\r?\n)+/, "") ?? "");
+
   const source = code?.state.sliceDoc();
   const text = code ? (source === originalSource.normalized ? originalSource.text : source) : joinArticle({
     ...initial,
     yaml: $("yaml").value === (initial.yaml ?? "").replace(/\r\n/g, "\n")
       ? initial.yaml : $("yaml").value.replaceAll("\n", initial.opening?.endsWith("\r\n") ? "\r\n" : "\n"),
-    body: serialized === originalBody ? initial.body : serialized,
+    body,
   });
   if (text === originals.get(path) || text === newTranslationTemplate) changes.delete(path);
   else changes.set(path, { path, content: text, encoding: "utf-8" });
@@ -162,7 +172,7 @@ function assetURL(url) {
   let path;
   try { path = resolveSource(file(), "assets/" + assetPath(url, file())); }
   catch { return url; }
-  return assets.get(path)?.url ?? "/api/asset?" + new URLSearchParams({ path, head: session.head });
+  return assets.get(path)?.url ?? "/api/asset?" + new URLSearchParams({ path, ...(session.head ? { head: session.head } : {}) });
 }
 
 async function showPreview() {
@@ -251,7 +261,7 @@ $("review").onclick = () => run(async () => {
     ...[...assets.values()].filter(({ path }) => groupPath(groupPath(path)) === group)
       .map(({ path, encoding, content }) => ({ path, encoding, content })),
   ];
-  if (!reviewed.length) return status("There are no changes on this page to commit.");
+  if (!reviewed.length) return status("There are no changes on this page.");
   $("diff").replaceChildren(...reviewed.map(({ path, encoding, content }) => {
     const pre = document.createElement("pre");
     pre.textContent = encoding === "base64" ? `Image: ${path}` : createPatch(path, originals.get(path) ?? "", content);
@@ -263,11 +273,16 @@ $("cancel").onclick = () => $("diff-dialog").close();
 $("save-form").onsubmit = (event) => {
   event.preventDefault();
   void run(async () => {
-    const { head } = await api("save", { head: session.head, changes: reviewed, message: $("message").value });
-    session.head = head;
+    const local = isLocal();
+    const request = local
+      ? { changes: reviewed.map((change) => ({ ...change, revision: revisions.get(change.path) ?? null })) }
+      : { head: session.head, changes: reviewed, message: $("message").value };
+    const result = await api("save", request);
+    session.head = result.head;
     for (const { path, encoding, content } of reviewed) {
       if (encoding === "utf-8") {
         originals.set(path, content);
+        if (local) revisions.set(path, result.revisions[path]);
         groups.get(groupPath(path)).locales.add(localeOf(path));
         changes.delete(path);
       } else {
@@ -276,8 +291,8 @@ $("save-form").onsubmit = (event) => {
       }
     }
     $("diff-dialog").close();
-    $("pull").disabled = false;
-    status("Committed to the draft branch.");
+    if (!local) $("pull").disabled = false;
+    status(local ? "Saved to the local checkout." : "Committed to the draft branch.");
     if (locale) await open(locale, { remember: false });
   });
 };
@@ -317,13 +332,16 @@ $("reload").onclick = () => run(async () => {
   // Fetch new bases before replacing the current session. Keep the author's
   // edited text and show its diff against the newly loaded source.
   for (const path of changes.keys()) {
-    const text = current.has(path)
-      ? (await api("file?" + new URLSearchParams({ path, head: refreshed.head }))).text : "";
-    replaced.set(path, text);
+    const result = current.has(path) ? await readFile(path, refreshed.head) : { text: "", revision: null };
+    replaced.set(path, result);
   }
   session = refreshed;
   originals.clear();
-  for (const [path, text] of replaced) originals.set(path, text);
+  revisions.clear();
+  for (const [path, { text, revision }] of replaced) {
+    originals.set(path, text);
+    revisions.set(path, revision);
+  }
   loadGroups();
   $("reload").hidden = true;
   $("pull").disabled = !session.hasDraft;
@@ -337,13 +355,21 @@ $("reload").onclick = () => run(async () => {
     $("preview").removeAttribute("srcdoc");
     drawPages();
   }
-  status("Updated the draft base. Review the diff before committing your edits.");
+  status(isLocal()
+    ? "Reloaded files from disk. Review the diff before saving your edits."
+    : "Updated the draft base. Review the diff before committing your edits.");
 });
 
 void run(async () => {
   session = await api("session");
   loadGroups();
   $("branch").textContent = session.branch;
+  if (isLocal()) {
+    $("pull").hidden = true;
+    $("commit-message").hidden = true;
+    $("message").required = false;
+    $("save").textContent = "Save to checkout";
+  }
   if (session.exactPreview) {
     const previewURL = new URL(session.exactPreview);
     if (previewURL.protocol === "https:") {

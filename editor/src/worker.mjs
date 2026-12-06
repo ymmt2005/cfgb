@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { connectRepository, GitHubError } from "./github.mjs";
+import { assetResponse, contentPath, readText } from "./content.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -22,28 +23,6 @@ function reply(value, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function validPath(path) {
-  return typeof path === "string" && path.split("/").every((part) =>
-    part && part !== "." && part !== ".." && !part.includes("\0") && !part.includes("\\"));
-}
-
-function contentPath(path, index) {
-  if (!validPath(path)) return null;
-  const prefix = index.contentRoot && index.contentRoot !== "." ? index.contentRoot + "/" : "";
-  if (!path.startsWith(prefix)) return null;
-  const relative = path.slice(prefix.length);
-  const [section, second, third, ...rest] = relative.split("/");
-  const post = section === "posts" && /^\d{4}$/.test(second) && third && rest.length;
-  const prose = section === "home" || section === "aside" ? relative.split("/").slice(1)
-    : section === "pages" && second === "about" ? relative.split("/").slice(2) : [];
-  const tail = post ? rest : prose;
-  if (!tail.length) return null;
-  if (tail[0] === "assets" && tail.length > 1) return "asset";
-  if (tail.length === 1 && tail[0].endsWith(".md") && Object.hasOwn(index.locales, tail[0].slice(0, -3)))
-    return post ? "article" : "prose";
-  return null;
-}
-
 async function siteIndex(env) {
   const response = await env.ASSETS.fetch("https://editor.invalid/markdown-index.json");
   if (!response.ok) throw new Error("Install markdown-index.json from the last CFGB build.");
@@ -52,11 +31,6 @@ async function siteIndex(env) {
     throw new Error("Use a CFGB build with a compatible Markdown index.");
   return index;
 }
-
-const mime = new Map([
-  ["png", "image/png"], ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"], ["gif", "image/gif"],
-  ["webp", "image/webp"], ["avif", "image/avif"], ["svg", "image/svg+xml"],
-]);
 
 export function editorWorker({ verify = authenticate, connect = connectRepository } = {}) {
   return {
@@ -112,15 +86,8 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           if (entry?.type !== "blob" || entry.mode === "120000") return reply({ error: "File not found." }, 404);
           const { content } = await repo.blob(entry.sha);
           const bytes = Uint8Array.from(atob(content), (ch) => ch.charCodeAt(0));
-          if (asset) return new Response(bytes, {
-            headers: {
-              "Content-Type": mime.get(path.split(".").at(-1).toLowerCase()) ?? "application/octet-stream",
-              "Content-Security-Policy": "sandbox; default-src 'none'",
-              "X-Content-Type-Options": "nosniff",
-              "Cache-Control": "private, no-store",
-            },
-          });
-          return reply({ text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) });
+          if (asset) return assetResponse(path, bytes);
+          return reply({ text: readText(bytes) });
         }
         if (request.method === "POST" && url.pathname === "/api/save") {
           const { head, changes, message } = await request.json();

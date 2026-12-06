@@ -1,6 +1,6 @@
 # CFGB Editor
 
-The editor is an optional Cloudflare Worker with static UI assets. Open a page,
+The editor runs on a local checkout or as an optional Cloudflare Worker. Open a page,
 select its language and edit in Milkdown or CodeMirror. Article frontmatter is
 available as raw YAML. Compare another language in the read-only preview pane.
 Images added by file picker, paste or drop go into the page's shared `assets/`
@@ -13,6 +13,37 @@ with Pele. Published layout, image processing and Expressive Code run in Astro.
 Use the existing draft build and private-preview workflow for an exact preview.
 The editor labels a missing draft route or a version mismatch as approximate.
 The pull request's checks handle content validation.
+
+## Run locally
+
+Use Node and npm from the [CFGB build requirements](../README.md). Build your
+blog once with CFGB from the same revision to produce its Markdown index. From
+the CFGB source checkout:
+
+```sh
+go build -o /tmp/cfgb ./cmd/cfgb
+(cd /path/to/blog && /tmp/cfgb build --out dist)
+npm --prefix renderer ci
+npm --prefix editor ci
+npm --prefix editor run build
+npm --prefix editor run local -- --repo /path/to/blog
+```
+
+Open `http://127.0.0.1:5173/` on the machine running the editor. Set
+`--port PORT` to choose another port. The server needs no Access or GitHub App
+credentials and listens on IPv4 loopback. Run it from your own machine for a
+local browser session.
+
+Choose a page, edit it, then select **Review changes** and **Save to checkout**.
+The editor writes Markdown and images to the selected checkout. Review the
+results with Git and commit them when ready. If a file changed on disk, reload
+the comparison base and review your edits again before saving. Local editing
+uses regular files and directories within the checkout.
+
+The editor reads `dist/markdown-index.json` under the checkout by default.
+Pass `--index /absolute/path/to/markdown-index.json` when your build output is
+elsewhere. Rebuild the site and restart the editor to refresh its route index
+after changing slugs, languages, or other site settings.
 
 ## Build and configure the Worker
 

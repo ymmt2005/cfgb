@@ -23,7 +23,8 @@
     "build": "vite build",
     "test": "node --test tests/*.test.mjs",
     "dev": "vite",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "local": "node local/server.mjs"
   },
   "overrides": {
     "mdast-util-find-and-replace": "3.0.2",

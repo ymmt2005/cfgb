@@ -23,7 +23,7 @@ export async function renderPreview(frame, body, { index, source, head, draftAss
     index,
     source,
     mapAsset({ path }) {
-      const url = "/api/asset?" + new URLSearchParams({ path, head });
+      const url = "/api/asset?" + new URLSearchParams({ path, ...(head ? { head } : {}) });
       localImages.set(url, path);
       return url;
     },
@@ -52,7 +52,7 @@ export async function renderPreview(frame, body, { index, source, head, draftAss
         }
       }
     } catch {
-      diagnostics.push(`Could not load ${path} from the draft branch.`);
+      diagnostics.push(`Could not load ${path} from the content source.`);
     }
   }));
   await drawDiagrams(fragment.content);

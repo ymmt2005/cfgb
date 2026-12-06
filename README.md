@@ -167,9 +167,9 @@ Live account provisioning and policy review remain operator responsibilities.
 
 ## Optional browser editor
 
-The Milkdown editor shares CFGB's Markdown pipeline and saves reviewed page
-changes to a draft branch through a GitHub App. Its setup guide covers
-Cloudflare Access, GitHub App credentials and the build's Markdown index.
+The Milkdown editor shares CFGB's Markdown pipeline. Run it locally to save
+reviewed changes to a checkout without credentials, or deploy it behind
+Cloudflare Access to edit a GitHub draft branch through a GitHub App.
 [Editor setup](editor/README.md)
 
 ## Implementation specifications
