@@ -123,9 +123,13 @@ test("article workflow previews and commits edits across languages", async () =>
     await page.getByRole("button", { name: "Markdown source" }).click();
     await prose.locator("p").first().waitFor();
     await page.getByRole("button", { name: "English +" }).click();
-    const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Add image", exact: true }).press("Enter");
-    await (await chooser).setFiles({
+    const writing = page.locator("#writing-tools:not([inert])").filter({
+      has: page.getByRole("button", { name: "English +", exact: true }).and(page.locator("[aria-current=true]")),
+    });
+    const addImage = writing.getByRole("button", { name: "Add image", exact: true });
+    await addImage.waitFor();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), addImage.press("Enter")]);
+    await chooser.setFiles({
       name: "図.svg", mimeType: "image/svg+xml",
       buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>'),
     });
