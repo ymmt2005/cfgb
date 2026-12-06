@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { contentPath } from "../src/content.mjs";
+import { contentPath, writeText } from "../src/content.mjs";
 
 export class LocalError extends Error {
   constructor(status, message) {
@@ -70,7 +70,7 @@ export async function localFiles(directory, index) {
       if (!dir.info) return;
       for (const item of await readdir(dir.file, { withFileTypes: true })) {
         const name = relative ? relative + "/" + item.name : item.name;
-        if (item.isDirectory() && item.name !== "assets" && depth > 0) {
+        if (item.isDirectory() && depth > 0) {
           await scan(name, depth - 1);
         } else if (item.isFile()) {
           const kind = contentPath(name, index);
@@ -105,7 +105,7 @@ export async function localFiles(directory, index) {
           throw new LocalError(400, "A change has an invalid path, revision, or encoding.");
         seen.add(relative);
         if ((await read(relative)).revision !== expected) throw conflict(relative);
-        const bytes = encoding === "base64" ? Buffer.from(content, "base64") : Buffer.from(content, "utf8");
+        const bytes = encoding === "base64" ? Buffer.from(content, "base64") : Buffer.from(writeText(content), "utf8");
         pending.push({ relative, expected, bytes });
       }
       for (const change of pending) {

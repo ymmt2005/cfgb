@@ -1,9 +1,10 @@
 import { openMilkdown } from "../src/milkdown.mjs";
 import { editorViewCtx } from "@milkdown/kit/core";
 import { joinArticle, splitArticle } from "../src/source.mjs";
+import { readText } from "../src/content.mjs";
 
 window.roundTrip = async (text, edit) => {
-  const parts = splitArticle(text, true);
+  const parts = splitArticle(readText(new TextEncoder().encode(text)), true);
   const editor = await openMilkdown(document.getElementById("editor"), parts.body, () => "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
   try {
     if (edit) editor.editor.action((ctx) => {

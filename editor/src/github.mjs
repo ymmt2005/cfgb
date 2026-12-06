@@ -1,6 +1,8 @@
 import { SignJWT, importPKCS8 } from "jose";
+import { writeText } from "./content.mjs";
 
 const github = "https://api.github.com";
+let lastTree;
 
 export class GitHubError extends Error {
   constructor(status, operation) {
@@ -91,14 +93,21 @@ export async function connectRepository(env, accessAssertion, send = fetch) {
   const ref = (branch) => "heads/" + branch.split("/").map(encodeURIComponent).join("/");
   const head = async (branch) => (await api("/git/ref/" + ref(branch))).object.sha;
   const commit = (sha) => api("/git/commits/" + sha);
-  const tree = async (sha) => {
-    const { tree, truncated } = await api(`/git/trees/${(await commit(sha)).tree.sha}?recursive=1`);
+  const treeAt = async (sha) => {
+    // Reuse one immutable snapshot per isolate. Authorization still runs for
+    // every connection. Keep only resolved metadata, never request I/O.
+    const key = JSON.stringify([repo, env.CFGB_INSTALLATION_ID, sha]);
+    if (lastTree?.key === key) return lastTree;
+    const treeSHA = (await commit(sha)).tree.sha;
+    const { tree, truncated } = await api(`/git/trees/${treeSHA}?recursive=1`);
     if (truncated) throw new Error("GitHub truncated the repository tree.");
-    return new Map(tree.map((entry) => [entry.path, entry]));
+    lastTree = { key, treeSHA, entries: new Map(tree.map((entry) => [entry.path, entry])) };
+    return lastTree;
   };
   const blob = (sha) => api("/git/blobs/" + sha);
   return {
-    head, tree, blob,
+    head, blob,
+    async tree(sha) { return (await treeAt(sha)).entries; },
     async save(branch, base, expected, changes, message) {
       let current;
       try {
@@ -108,12 +117,14 @@ export async function connectRepository(env, accessAssertion, send = fetch) {
       }
       if ((current ?? await head(base)) !== expected)
         throw new GitHubError(409, "save: branch moved");
-      const parent = await commit(expected);
+      const parent = await treeAt(expected);
       const entries = await Promise.all(changes.map(async ({ path, content, encoding }) => {
-        const { sha } = await api("/git/blobs", "POST", { content, encoding });
-        return { path, sha, type: "blob", mode: "100644" };
+        const { sha } = await api("/git/blobs", "POST", {
+          content: encoding === "utf-8" ? writeText(content) : content, encoding,
+        });
+        return { path, sha, type: "blob", mode: parent.entries.get(path)?.mode ?? "100644" };
       }));
-      const { sha: treeSHA } = await api("/git/trees", "POST", { base_tree: parent.tree.sha, tree: entries });
+      const { sha: treeSHA } = await api("/git/trees", "POST", { base_tree: parent.treeSHA, tree: entries });
       const { sha } = await api("/git/commits", "POST", { message, tree: treeSHA, parents: [expected] });
       try {
         if (current)

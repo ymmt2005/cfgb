@@ -1,6 +1,5 @@
-// Match Go's whole-line delimiter handling and preserve the raw envelope.
+// Split decoded text using Go's whole-line delimiters and preserve the envelope.
 export function splitArticle(source, article) {
-  source = source.replace(/^\uFEFF/, "");
   if (!article) return { body: source };
   const lines = source.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const delimiter = (line) => line.replace(/\r?\n$|\r$/, "") === "---";

@@ -1,4 +1,5 @@
 import articleCSS from "../../renderer/public/assets/site.css?raw";
+import { transformSrcset } from "../../renderer/src/markdown/srcset.mjs";
 
 let diagramID = 0;
 export async function drawDiagrams(root) {
@@ -33,7 +34,7 @@ export async function renderPreview(frame, body, { index, source, head, draftAss
   fragment.innerHTML = result.code;
   // Resolve private images from the authenticated editor before inserting the
   // HTML into an iframe with an opaque origin.
-  await Promise.all([...localImages].map(async ([url, path]) => {
+  const replacements = new Map(await Promise.all([...localImages].map(async ([url, path]) => {
     try {
       const added = draftAssets.get(path);
       let source;
@@ -44,17 +45,21 @@ export async function renderPreview(frame, body, { index, source, head, draftAss
         const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "application/octet-stream";
         source = `data:${mime};base64,${new Uint8Array(await response.arrayBuffer()).toBase64()}`;
       }
-      // Replace only the exact URL created by the asset mapper.
-      for (const element of fragment.content.querySelectorAll("[src], [srcset], [imagesrcset], [href]")) {
-        for (const name of ["src", "srcset", "imagesrcset", "href"]) {
-          const value = element.getAttribute(name);
-          if (value?.includes(url)) element.setAttribute(name, value.replaceAll(url, source));
-        }
-      }
+      return [url, source];
     } catch {
       diagnostics.push(`Could not load ${path} from the content source.`);
+      return [url, url];
     }
-  }));
+  })));
+  const replace = (url) => replacements.get(url) ?? url;
+  for (const element of fragment.content.querySelectorAll("[src], [srcset], [imagesrcset], [href]")) {
+    for (const name of ["src", "srcset", "imagesrcset", "href"]) {
+      const value = element.getAttribute(name);
+      if (value === null) continue;
+      const next = name.endsWith("srcset") ? transformSrcset(value, replace) : replace(value);
+      if (next !== value) element.setAttribute(name, next);
+    }
+  }
   await drawDiagrams(fragment.content);
   // The sandbox isolates authored HTML, including scripts and navigations,
   // from the editor and its authenticated API.

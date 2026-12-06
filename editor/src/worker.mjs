@@ -4,6 +4,7 @@ import { assetResponse, contentPath, readText } from "./content.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
+const regularBlob = (entry) => entry?.type === "blob" && ["100644", "100755"].includes(entry.mode);
 
 export async function authenticate(request, env) {
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
@@ -69,7 +70,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           }
           const tree = await repo.tree(head);
           const files = [...tree.values()].filter((entry) =>
-            entry.type === "blob" && entry.mode === "100644" &&
+            regularBlob(entry) &&
             ["article", "prose"].includes(contentPath(entry.path, index)))
             .map(({ path }) => ({ path, kind: contentPath(path, index) }));
           return reply({ index, branch, head, hasDraft, files, exactPreview: env.CFGB_EXACT_PREVIEW_URL });
@@ -83,7 +84,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
             return reply({ error: "File not found." }, 404);
           const tree = await repo.tree(head);
           const entry = tree.get(path);
-          if (entry?.type !== "blob" || entry.mode === "120000") return reply({ error: "File not found." }, 404);
+          if (!regularBlob(entry)) return reply({ error: "File not found." }, 404);
           const { content } = await repo.blob(entry.sha);
           const bytes = Uint8Array.from(atob(content), (ch) => ch.charCodeAt(0));
           if (asset) return assetResponse(path, bytes);
@@ -101,7 +102,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
             const existing = tree.get(path);
             if (!kind || paths.has(path) || typeof content !== "string" ||
                 encoding !== (kind === "asset" ? "base64" : "utf-8") ||
-                (existing && (existing.type !== "blob" || existing.mode === "120000")))
+                (existing && !regularBlob(existing)))
               return reply({ error: "A change is outside the editable content or uses an unsupported encoding." }, 400);
             paths.add(path);
           }

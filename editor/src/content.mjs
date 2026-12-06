@@ -39,3 +39,8 @@ export function assetResponse(path, bytes) {
 export function readText(bytes) {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
+
+export function writeText(text) {
+  // Keep a leading authored U+FEFF distinct from the file's optional BOM.
+  return text.startsWith("\uFEFF") ? "\uFEFF" + text : text;
+}

@@ -5,6 +5,14 @@ export function cardKey(url) {
   return url.trim().split("#")[0];
 }
 
+export function cardForLink(cards, url, text) {
+  if (!/^https?:\/\//.test(url)) return;
+  const label = text.trim();
+  if (label !== url && label !== url.replace(/\/$/, "")) return;
+  const key = cardKey(url);
+  return Object.hasOwn(cards, key) ? cards[key] : undefined;
+}
+
 export function createSiteIndex(corpus, sourcePath) {
   const { site, posts, prose, routes, linkcards } = corpus;
   const entries = Object.create(null);

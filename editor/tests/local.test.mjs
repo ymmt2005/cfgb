@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { localFiles } from "../local/files.mjs";
+import { readText } from "../src/content.mjs";
 
 test("local saves preserve external edits and keep writes inside the content checkout", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-local-"));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const root = "blog";
-  const parent = root + "/posts/2026/日本語";
+  const parent = root + "/posts/2026/assets";
   const article = parent + "/ja.md";
   const translation = parent + "/en.md";
   const newAsset = parent + "/assets/図.svg";
@@ -21,7 +22,7 @@ test("local saves preserve external edits and keep writes inside the content che
   const loaded = await files.read(article);
   assert.equal(loaded.bytes.toString(), original);
   const changes = [
-    { path: translation, content: "Translation", encoding: "utf-8", revision: null },
+    { path: translation, content: "\uFEFFTranslation", encoding: "utf-8", revision: null },
     { path: newAsset, content: Buffer.from("<svg/>").toString("base64"), encoding: "base64", revision: null },
     { path: article, content: "Edited article", encoding: "utf-8", revision: loaded.revision },
   ];
@@ -34,8 +35,9 @@ test("local saves preserve external edits and keep writes inside the content che
   const saved = await files.save(changes);
   assert.equal((await files.read(article)).revision, saved[article]);
   assert.equal(await readFile(path.join(repo, article), "utf-8"), "Edited article");
-  assert.equal(await readFile(path.join(repo, translation), "utf-8"), "Translation");
+  assert.equal(readText(await readFile(path.join(repo, translation))), "\uFEFFTranslation");
   assert.equal(await readFile(path.join(repo, newAsset), "utf-8"), "<svg/>");
+  assert.deepEqual((await files.list()).map(({ path }) => path).sort(), [translation, article]);
 
   const outsideScope = root + "/topics.yaml";
   await writeFile(path.join(repo, outsideScope), "keep");

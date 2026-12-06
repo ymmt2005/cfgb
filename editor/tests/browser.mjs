@@ -199,13 +199,30 @@ test("the built local editor saves to a checkout without provider credentials", 
   const article = "src/content/posts/2026/guide/ja.md";
   const source = path.join(repo, article);
   const indexPath = path.join(repo, "markdown-index.json");
-  await mkdir(path.dirname(source), { recursive: true });
-  await writeFile(source, "---\ntitle: Guide\n---\n\nLocal text\n");
+  const tail = [
+    "",
+    "[https://example.org/](https://elsewhere.invalid/)",
+    "",
+    "<https://example.org/>",
+    "",
+    '![Short](./assets/a.svg)',
+    "",
+    '<img alt="Long" src="./assets/a.svg.png" srcset="./assets/a.svg 1x, ./assets/a.svg.png 2x">',
+    "",
+  ].join("\n");
+  const articleText = (body) => "---\ntitle: Guide\n---\n\n" + body + "\n" + tail;
+  const assets = path.join(path.dirname(source), "assets");
+  await mkdir(assets, { recursive: true });
+  await writeFile(source, articleText("Local text"));
+  await writeFile(path.join(assets, "a.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+  await writeFile(path.join(assets, "a.svg.png"), Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=", "base64",
+  ));
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
     locales: { ja: { label: "日本語" } },
     entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
-    linkcards: {},
+    linkcards: { "https://example.org/": { title: "Example card" } },
   }));
   const server = await startLocalEditor({ repo, indexPath, port: 0 });
   t.after(() => server.close());
@@ -219,15 +236,33 @@ test("the built local editor saves to a checkout without provider credentials", 
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
+    // Hold the longer URL's preview response until the shorter one is delivered.
+    // Milkdown's own <img> requests do not participate in this race.
+    const shortResponse = Promise.withResolvers();
+    await page.route("**/api/asset?*", async (route) => {
+      const asset = new URL(route.request().url()).searchParams.get("path");
+      const isPreview = route.request().resourceType() === "fetch";
+      if (isPreview && asset.endsWith("/a.svg.png")) await shortResponse.promise;
+      await route.fulfill({ response: await route.fetch() });
+      if (isPreview && asset.endsWith("/a.svg")) shortResponse.resolve();
+    });
     await page.getByRole("button", { name: "posts/2026/guide" }).click();
     await page.getByText("Local checkout", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
+    const prose = page.locator(".ProseMirror");
+    const preview = page.frameLocator("#preview");
+    const long = preview.getByRole("img", { name: "Long" });
+    assert.match(await long.getAttribute("src"), /^data:image\/png;base64,[\w+/=]+$/);
+    assert.match(await long.getAttribute("srcset"), /^data:image\/svg\+xml;base64,[\w+/=]+ 1x, data:image\/png;base64,[\w+/=]+ 2x$/);
+    await long.evaluate((image) => image.decode());
+    await prose.getByText("Example card", { exact: true }).first().waitFor();
+    assert.equal(await prose.getByText("Example card", { exact: true }).count(), 1);
     await page.locator(".ProseMirror").getByText("Local text").click();
     await page.keyboard.press("End");
     await page.keyboard.insertText(" edited");
     await page.getByRole("button", { name: "Refresh" }).click();
     await page.frameLocator("#preview").getByText("Local text edited").waitFor();
-    await writeFile(source, "---\ntitle: Guide\n---\n\nExternal edit\n");
+    await writeFile(source, articleText("External edit"));
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("changed on disk", { exact: false }).waitFor();
@@ -238,7 +273,7 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.getByRole("dialog").getByText(/External edit/).waitFor();
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
-    assert.equal(await readFile(source, "utf-8"), "---\ntitle: Guide\n---\n\nLocal text edited\n");
+    assert.equal(await readFile(source, "utf-8"), articleText("Local text edited"));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

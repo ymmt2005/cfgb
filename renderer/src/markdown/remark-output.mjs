@@ -1,5 +1,5 @@
 import { transformAttributes } from "./html-attributes.mjs";
-import { cardKey, contentUrls } from "./site-index.mjs";
+import { cardForLink, contentUrls } from "./site-index.mjs";
 import { transformSrcset } from "./srcset.mjs";
 import { alertMarker, walk } from "./syntax.mjs";
 
@@ -146,11 +146,7 @@ function cardBlock(node, cards) {
   );
   if (meaningful.length !== 1 || meaningful[0].type !== "link") return "";
   const link = meaningful[0];
-  const label = textOf(link).trim();
-  if (!/^https?:\/\//.test(link.url)) return "";
-  if (label !== link.url && label !== link.url.replace(/\/$/, "")) return "";
-  const key = cardKey(link.url);
-  const card = Object.hasOwn(cards, key) ? cards[key] : undefined;
+  const card = cardForLink(cards, link.url, textOf(link));
   if (!card) return "";
   return `<a class="card" href="${escapeHtml(link.url)}"><span class="card-site">${escapeHtml(card.siteName || "")}</span><span class="card-title">${escapeHtml(card.title || link.url)}</span><span class="card-desc">${escapeHtml(card.description || "")}</span></a>`;
 }

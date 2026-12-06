@@ -8,7 +8,7 @@ import { history } from "@milkdown/kit/plugin/history";
 import { $view, getMarkdown } from "@milkdown/kit/utils";
 import { remarkCfgbSyntax, remarkGfm } from "../../renderer/src/markdown/syntax.mjs";
 import { alertHandlers } from "../../renderer/src/markdown/serialize.mjs";
-import { cardKey } from "../../renderer/src/markdown/site-index.mjs";
+import { cardForLink } from "../../renderer/src/markdown/site-index.mjs";
 import { drawDiagrams } from "./preview.mjs";
 
 const codeWithMeta = codeBlockSchema.extendSchema((original) => (ctx) => {
@@ -63,6 +63,19 @@ const imageView = (assetURL) => $view(imageSchema.node, () => (node) => {
   return { dom };
 });
 
+function paragraphCard(paragraph, cards) {
+  const linkMark = (node) => node.marks.find((mark) => mark.type.name === "link");
+  const meaningful = (node) => !node.isText || node.text.trim() || linkMark(node);
+  const start = paragraph.children.findIndex(meaningful);
+  if (start < 0) return;
+  const end = paragraph.children.findLastIndex(meaningful);
+  const link = linkMark(paragraph.child(start));
+  if (!link) return;
+  const children = paragraph.children.slice(start, end + 1);
+  if (!children.every((child) => link.isInSet(child.marks))) return;
+  return cardForLink(cards, link.attrs.href, children.map((child) => child.textContent).join(""));
+}
+
 const cardView = (cards) => $view(paragraphSchema.node, () => (node) => {
   const dom = document.createElement("div");
   const paragraph = document.createElement("p");
@@ -71,9 +84,7 @@ const cardView = (cards) => $view(paragraphSchema.node, () => (node) => {
   card.contentEditable = "false";
   dom.append(paragraph, card);
   const update = (value) => {
-    const url = value.textContent.trim();
-    const key = cardKey(url);
-    const metadata = /^https?:\/\//.test(url) && Object.hasOwn(cards, key) ? cards[key] : null;
+    const metadata = paragraphCard(value, cards);
     card.hidden = !metadata;
     card.textContent = metadata ? [metadata.siteName, metadata.title, metadata.description].filter(Boolean).join(" · ") : "";
   };
