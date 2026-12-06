@@ -123,15 +123,21 @@ test("article workflow previews and commits edits across languages", async () =>
     await page.getByRole("button", { name: "Markdown source" }).click();
     await prose.locator("p").first().waitFor();
     await page.getByRole("button", { name: "English +" }).click();
-    await page.locator("#metadata summary").click();
-    await page.getByLabel("YAML frontmatter").fill("title: Guide\n");
-    await prose.click();
-    await page.keyboard.insertText("Translated text");
-    await page.locator("#image").setInputFiles({
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Add image", exact: true }).press("Enter");
+    await (await chooser).setFiles({
       name: "図.svg", mimeType: "image/svg+xml",
       buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>'),
     });
     await page.getByText("Added 図.svg to this draft.").waitFor();
+    await page.locator("#metadata summary").click();
+    const yaml = page.getByLabel("YAML frontmatter");
+    await yaml.fill("title: Guide");
+    await prose.click();
+    await page.keyboard.press("Home");
+    await page.keyboard.insertText("Translated text");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await preview.getByText("Translated text").waitFor();
     await preview.locator("img").evaluate(async (image) => {
       try { await image.decode(); }
       catch (error) { throw new Error(`${image.getAttribute("src")?.slice(0, 130)}: ${error.message}`); }
@@ -142,6 +148,25 @@ test("article workflow previews and commits edits across languages", async () =>
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
     await page.getByText("The branch changed.").waitFor();
     assert.deepEqual(saved, []);
+    const received = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    await page.route("**/api/session", async (route) => {
+      received.resolve();
+      await release.promise;
+      await route.fulfill({ status: 503, json: { error: "Could not reload files." } });
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Reload changed files" }).click();
+    try {
+      await received.promise;
+      for (const target of [prose, yaml]) {
+        await target.evaluate((element) => element.focus());
+        assert.equal(await target.evaluate((element) => document.activeElement === element), false);
+      }
+    } finally {
+      release.resolve();
+    }
+    await page.getByText("Could not reload files.").waitFor();
+    await yaml.fill("title: Guide after retry");
     await page.getByRole("button", { name: "Reload changed files" }).click();
     await page.getByText("Updated the draft base.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
@@ -154,7 +179,7 @@ test("article workflow previews and commits edits across languages", async () =>
     assert.equal(saved[0].changes.filter(({ encoding }) => encoding === "base64").length, 1);
     assert.match(saved[0].changes.find(({ encoding }) => encoding === "base64").path, /\/assets\/.*-図\.svg$/);
     assert.match(files.get(ja), /^---\r\ntitle: 記事\r\n---\r\n/);
-    assert.match(files.get(en), /^---\ntitle: Guide\n---\n/);
+    assert.match(files.get(en), /^---\ntitle: Guide after retry\n---\n/);
     await page.getByRole("button", { name: "Open draft PR" }).click();
     await page.getByRole("link", { name: "View pull request" }).waitFor();
     assert.deepEqual(errors, []);

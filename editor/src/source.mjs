@@ -16,5 +16,10 @@ export function splitArticle(source, article) {
 }
 
 export function joinArticle(parts) {
-  return parts.opening ? parts.opening + parts.yaml + parts.closing + parts.body : parts.body;
+  if (!parts.opening) return parts.body;
+  const eol = parts.opening.endsWith("\r\n") ? "\r\n" : "\n";
+  const finishLine = (text) => text.endsWith("\n") ? text : text + (text.endsWith("\r") ? "\n" : eol);
+  const yaml = parts.yaml ? finishLine(parts.yaml) : "";
+  const closing = parts.body ? finishLine(parts.closing) : parts.closing;
+  return parts.opening + yaml + closing + parts.body;
 }

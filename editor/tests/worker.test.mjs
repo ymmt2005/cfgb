@@ -14,6 +14,18 @@ test("article envelopes preserve CRLF and whole-line delimiters", () => {
   assert.equal(splitArticle("---\r\nx\r---\r\ny", true).incomplete, true);
 });
 
+test("article edits keep both frontmatter delimiters on their own lines", () => {
+  for (const eol of ["\n", "\r\n"]) {
+    const source = `---${eol}title: Old${eol}---`;
+    const parts = splitArticle(source, true);
+    assert.equal(joinArticle(parts), source);
+    assert.equal(joinArticle({ ...parts, yaml: "title: New" }), `---${eol}title: New${eol}---`);
+    assert.equal(joinArticle({ ...parts, body: "Body" }), source + eol + "Body");
+  }
+  const source = "---\r\ntitle: Old\r\n---\r";
+  assert.equal(joinArticle({ ...splitArticle(source, true), body: "Body" }), source + "\nBody");
+});
+
 test("Worker authenticates UI and API, gates changes and batches a save", async () => {
   const head = "a".repeat(40);
   const draft = "b".repeat(40);

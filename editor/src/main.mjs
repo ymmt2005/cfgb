@@ -46,6 +46,9 @@ function status(message) { $("status").textContent = message; }
 async function run(action) {
   if (busy) return;
   busy = true;
+  const tools = $("writing-tools");
+  const focused = document.activeElement;
+  tools.inert = true;
   try { await action(); }
   catch (error) {
     if (error.status === 409) {
@@ -54,7 +57,11 @@ async function run(action) {
     }
     status(error.message);
   }
-  finally { busy = false; }
+  finally {
+    busy = false;
+    tools.inert = false;
+    if (tools.contains(focused) && document.activeElement === document.body) focused.focus();
+  }
 }
 
 function groupPath(path) { return path.slice(0, path.lastIndexOf("/")); }
@@ -217,7 +224,7 @@ async function addImage(image) {
   assets.set(path, { url: URL.createObjectURL(image), mime: image.type, path, encoding: "base64", content: new Uint8Array(await image.arrayBuffer()).toBase64() });
   const markdown = `![](<./assets/${encodeURIComponent(name)}>)`;
   capture();
-  const text = changes.get(file())?.content ?? originals.get(file());
+  const text = changes.get(file())?.content ?? newTranslationTemplate ?? originals.get(file());
   changes.set(file(), { path: file(), content: text + "\n\n" + markdown + "\n", encoding: "utf-8" });
   await open(locale, { remember: false });
   status(`Added ${baseName} to this draft.`);
@@ -231,6 +238,7 @@ $("source-toggle").onclick = () => run(async () => {
   sourceMode = !sourceMode;
   await open(locale, { remember: false });
 });
+$("add-image").onclick = () => $("image").click();
 $("image").onchange = () => run(async () => {
   const [image] = $("image").files;
   if (image) await addImage(image);
