@@ -235,6 +235,7 @@ For changes crossing repositories, keep ownership explicit:
   When addressing a PR review comment, add a reply in its original review thread
   explaining the disposition, relevant changes/commit, and validation. Reply
   even when the finding is declined based on the user's intended behavior.
+  After posting the reply that addresses a Copilot comment, resolve its thread.
   Assess Copilot comments independently, including "Previously missed" items;
   check adjacent consumers when fixing a shared contract. State concrete triggers
   and effects, without inventing a threat model for an ordinary static site.

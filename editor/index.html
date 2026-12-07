@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CFGB Editor</title>
+</head>
+<body>
+  <header class="top">
+    <strong>CFGB Editor</strong>
+    <span id="branch"></span>
+    <div class="actions">
+      <button id="reload" hidden>Reload changed files</button>
+      <button id="review" disabled>Review changes</button>
+      <button id="pull" disabled>Open draft PR</button>
+      <a id="pr-link" hidden target="_blank" rel="noopener">View pull request</a>
+    </div>
+  </header>
+  <main class="workspace">
+    <nav class="sidebar" aria-label="Pages">
+      <label for="filter">Pages</label>
+      <input id="filter" type="search" placeholder="Filter pages">
+      <div id="pages"></div>
+    </nav>
+    <section class="writing" aria-label="Editor">
+      <h1 id="page-title">Select a page</h1>
+      <div id="writing-tools" hidden>
+        <div id="languages" class="tabs" aria-label="Languages"></div>
+        <div class="toolbar" aria-label="Formatting">
+          <button data-format="heading">H2</button>
+          <button data-format="bold"><b>Bold</b></button>
+          <button data-format="italic"><i>Italic</i></button>
+          <button data-format="list">List</button>
+          <button id="source-toggle" aria-pressed="false">Markdown source</button>
+          <button id="add-image" type="button">Add image</button>
+          <input id="image" type="file" accept="image/*" hidden>
+          <label>Compare <select id="compare"><option value="">Off</option></select></label>
+        </div>
+        <details id="metadata" hidden>
+          <summary>Frontmatter</summary>
+          <textarea id="yaml" aria-label="YAML frontmatter" spellcheck="false"></textarea>
+        </details>
+        <div id="milkdown"></div>
+        <div id="source" hidden></div>
+      </div>
+    </section>
+    <section class="preview" aria-label="Preview">
+      <header><h2 id="preview-title">Preview</h2><a id="exact-preview" hidden target="_blank" rel="noopener">Built preview</a><button id="refresh" disabled>Refresh</button></header>
+      <p id="approximation"></p>
+      <p id="diagnostics" role="status"></p>
+      <iframe id="preview" title="Markdown preview" sandbox></iframe>
+    </section>
+  </main>
+  <footer id="status" role="status">Loading draft branch…</footer>
+  <dialog id="diff-dialog">
+    <form id="save-form">
+      <h2>Review changes</h2>
+      <div id="diff"></div>
+      <label id="commit-message">Commit message <input id="message" value="Update blog content" required></label>
+      <div class="actions">
+        <button id="cancel" type="button">Cancel</button>
+        <button id="save" type="submit">Commit to draft branch</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/src/main.mjs"></script>
+</body>
+</html>

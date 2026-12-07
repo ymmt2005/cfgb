@@ -108,6 +108,8 @@ test("topic routes require catalog ownership, including prototype-named topics",
           posts: [
             {
               locale: "en",
+              file: path.join(dir, "en.md"),
+              group: "2026/example",
               archive: { year: "2026", month: "09" },
               data: {
                 slug: "example",

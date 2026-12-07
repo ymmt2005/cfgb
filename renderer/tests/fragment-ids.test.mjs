@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { namespaceFragment } from "../src/lib/fragment-ids.mjs";
+import { namespaceFragment } from "../src/markdown/fragment-ids.mjs";
 
 const html = [
   '<h2 id="shared-heading">Shared heading</h2>',

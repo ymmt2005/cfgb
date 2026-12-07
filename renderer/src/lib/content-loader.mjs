@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { namespaceFragment } from "./fragment-ids.mjs";
+import { finishMarkdown } from "../markdown/index.mjs";
 
 const renderers = new WeakMap();
 
@@ -24,9 +24,7 @@ export function cfgbLoader(name, entries) {
           fileURL,
         });
         const rendered = {
-          html: String(entry.id).startsWith("aside/")
-            ? namespaceFragment(result.code, "aside-")
-            : result.code,
+          html: finishMarkdown(result.code, entry.kind),
           metadata: {
             ...result.metadata,
             imagePaths: [

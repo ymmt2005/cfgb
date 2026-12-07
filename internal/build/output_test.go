@@ -152,10 +152,14 @@ func TestDeliverPromotesCompleteArtifact(t *testing.T) {
 	if err := resetOutput(out); err != nil {
 		t.Fatal(err)
 	}
-	if err := deliver(out, dist, []byte("worker\n"), []byte("{}\n")); err != nil {
+	indexPath := filepath.Join(t.TempDir(), "markdown-index.json")
+	if err := os.WriteFile(indexPath, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"site/ja/index.html", "worker/index.js", "build-manifest.json"} {
+	if err := deliver(out, dist, []byte("worker\n"), []byte("{}\n"), indexPath); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"site/ja/index.html", "worker/index.js", "build-manifest.json", "markdown-index.json"} {
 		if _, err := os.Stat(filepath.Join(out, rel)); err != nil {
 			t.Errorf("missing %s", rel)
 		}

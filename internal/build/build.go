@@ -92,11 +92,13 @@ type siteJSON struct {
 	Locales       map[string]struct {
 		Label string `json:"label"`
 	} `json:"locales"`
-	ContentRoot  string `json:"contentRoot"`
-	TopicsFile   string `json:"topicsFile"`
-	LinkcardsDir string `json:"linkcardsDir"`
-	MetadataFile string `json:"metadataFile"`
-	LatestPosts  int    `json:"latestPosts"`
+	RepositoryContentRoot string `json:"repositoryContentRoot"`
+	CFGBVersion           string `json:"cfgbVersion"`
+	ContentRoot           string `json:"contentRoot"`
+	TopicsFile            string `json:"topicsFile"`
+	LinkcardsDir          string `json:"linkcardsDir"`
+	MetadataFile          string `json:"metadataFile"`
+	LatestPosts           int    `json:"latestPosts"`
 }
 
 // Run builds the site in Dir into Out.
@@ -212,7 +214,8 @@ func Run(opts Options) (err error) {
 	if err := installRenderer(rendererDir, opts.Stdout, opts.Stderr, tc); err != nil {
 		return &ExitError{Code: 3, Err: err}
 	}
-	env := []string{"CFGB_SITE_JSON=" + sitePath, "CFGB_ROUTES_OUT=" + routesPath}
+	markdownIndexPath := filepath.Join(workspace, "markdown-index.json")
+	env := []string{"CFGB_SITE_JSON=" + sitePath, "CFGB_ROUTES_OUT=" + routesPath, "CFGB_MARKDOWN_INDEX_OUT=" + markdownIndexPath}
 	if _, err := fmt.Fprintln(opts.Stdout, "rendering"); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("write build progress: %w", err)}
 	}
@@ -236,7 +239,7 @@ func Run(opts Options) (err error) {
 	if err != nil {
 		return &ExitError{Code: 3, Err: err}
 	}
-	if err := deliver(out, filepath.Join(rendererDir, "dist"), source, manifest); err != nil {
+	if err := deliver(out, filepath.Join(rendererDir, "dist"), source, manifest, markdownIndexPath); err != nil {
 		return &ExitError{Code: 3, Err: err}
 	}
 	built = true
@@ -862,18 +865,24 @@ func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkc
 			Label string `json:"label"`
 		}{Label: item.Label}
 	}
+	repositoryContentRoot, err := repoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Root)
+	if err != nil {
+		return err
+	}
 	raw, err := json.Marshal(siteJSON{
-		Title:         cfg.Site.Title,
-		Image:         siteImage,
-		Static:        static,
-		BaseURL:       cfg.Site.BaseURL,
-		DefaultLocale: cfg.Site.DefaultLocale,
-		Locales:       locales,
-		ContentRoot:   contentRoot,
-		TopicsFile:    topicsFile,
-		LinkcardsDir:  linkcardsDir,
-		MetadataFile:  metadataFile,
-		LatestPosts:   cfg.Home.LatestPosts,
+		RepositoryContentRoot: repositoryContentRoot,
+		CFGBVersion:           version.Version,
+		Title:                 cfg.Site.Title,
+		Image:                 siteImage,
+		Static:                static,
+		BaseURL:               cfg.Site.BaseURL,
+		DefaultLocale:         cfg.Site.DefaultLocale,
+		Locales:               locales,
+		ContentRoot:           contentRoot,
+		TopicsFile:            topicsFile,
+		LinkcardsDir:          linkcardsDir,
+		MetadataFile:          metadataFile,
+		LatestPosts:           cfg.Home.LatestPosts,
 	})
 	if err != nil {
 		return err
@@ -947,13 +956,13 @@ func resetOutput(out string) error {
 }
 
 // deliver writes the complete artifact under the staging directory created by
-// resetOutput, then promotes site/, worker/, and build-manifest.json. It does
+// resetOutput, then promotes the site, Worker and build metadata. It does
 // not remove <out> and does not touch a sibling <out>.tmp.
-func deliver(out, dist string, workerSource, manifest []byte) error {
-	return stageOutput(out, dist, workerSource, manifest)
+func deliver(out, dist string, workerSource, manifest []byte, markdownIndexPath string) error {
+	return stageOutput(out, dist, workerSource, manifest, markdownIndexPath)
 }
 
-func stageOutput(out, dist string, workerSource, manifest []byte) (err error) {
+func stageOutput(out, dist string, workerSource, manifest []byte, markdownIndexPath string) (err error) {
 	root, err := os.OpenRoot(out)
 	if err != nil {
 		return err
@@ -972,6 +981,13 @@ func stageOutput(out, dist string, workerSource, manifest []byte) (err error) {
 		return err
 	}
 	writeErr := writeStaged(staging, dist, workerSource, manifest)
+	if writeErr == nil {
+		var data []byte
+		data, writeErr = os.ReadFile(markdownIndexPath)
+		if writeErr == nil {
+			writeErr = staging.WriteFile("markdown-index.json", data, 0o644)
+		}
+	}
 	writeErr = errors.Join(writeErr, staging.Close())
 	if writeErr != nil {
 		return writeErr
@@ -980,6 +996,9 @@ func stageOutput(out, dist string, workerSource, manifest []byte) (err error) {
 		return err
 	}
 	if err := root.Rename(".tmp/worker", "worker"); err != nil {
+		return err
+	}
+	if err := root.Rename(".tmp/markdown-index.json", "markdown-index.json"); err != nil {
 		return err
 	}
 	if err := root.Rename(".tmp/build-manifest.json", "build-manifest.json"); err != nil {

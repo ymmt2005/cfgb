@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import catalog from "./locales.json" with { type: "json" };
+import { cardKey, createSiteIndex } from "../markdown/site-index.mjs";
 import { localeEntry } from "./dates.mjs";
-export { absolute, basePath, sitePath } from "./site-path.mjs";
+export { absolute, basePath, sitePath } from "../markdown/site-path.mjs";
 export { formatDate } from "./dates.mjs";
 
 let cached;
@@ -29,7 +29,12 @@ export function loadSite() {
   const prose = index.prose || [];
   const linkcards = loadLinkcards(site.linkcardsDir);
   const routes = buildRoutes(site, posts, topics);
-  cached = { site, topics, posts, prose, linkcards, routes };
+  const sourcePath = (file) => path.posix.join(
+    site.repositoryContentRoot ?? "",
+    path.relative(site.contentRoot ?? '.', file).split(path.sep).join("/"),
+  );
+  const corpus = { site, topics, posts, prose, linkcards, routes };
+  cached = { ...corpus, sourcePath, markdownIndex: createSiteIndex(corpus, sourcePath) };
   return cached;
 }
 
@@ -71,11 +76,6 @@ function loadLinkcards(dir) {
     if (card.url) cards.set(cardKey(card.url), card);
   }
   return cards;
-}
-
-export function cardKey(url) {
-  const trimmed = url.trim().split("#")[0];
-  return createHash("sha256").update(trimmed, "utf8").digest("hex");
 }
 
 function buildRoutes(site, posts, topics) {

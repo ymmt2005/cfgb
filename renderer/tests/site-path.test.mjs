@@ -5,7 +5,7 @@ import {
   basePath,
   routePath,
   sitePath,
-} from "../src/lib/site-path.mjs";
+} from "../src/markdown/site-path.mjs";
 import { contentUrls } from "../src/lib/content-urls.mjs";
 
 test("hosting prefixes apply at URL boundaries while domain routes remain local", () => {

@@ -35,6 +35,7 @@ export const collections = {
       "cfgb-prose",
       prose.map((entry) => ({
         id: entry.id,
+        kind: entry.kind,
         file: entry.file,
         body: entry.body,
         data: {},
