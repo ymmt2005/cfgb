@@ -51,7 +51,10 @@ The Worker edits one draft at a time. Opening the editor starts a new draft from
 the publication branch. The first commit creates its branch, such as
 `edit/20261213-031245-my-article`: the UTC time the draft started and the page's
 directory name, keeping only ASCII letters, digits, `.`, `_` and `-`. Later
-commits go to the same branch. **Open draft PR** opens the draft's pull request,
+commits go to the same branch. Two new drafts of the same page whose first
+commits land in the same second get the same name: the second reports a
+conflict, and committing again after **Reload changed files** creates its own
+branch. **Open draft PR** opens the draft's pull request,
 or links the one already open. The branch's build checks and preview run there.
 
 The **Draft** menu lists every `edit/` branch in the repository, newest first.
