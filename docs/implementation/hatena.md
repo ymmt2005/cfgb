@@ -289,8 +289,22 @@ applied. Apply then
 exits 1 with `E_CONFLICT`; an apply without conflicts removes an earlier report.
 `--dry-run` prints the same counts and exit status without writing anything.
 
-Apply does not check Git status; the migration specification recommends a
-clean worktree so that the result can be reviewed as one diff.
+## Limitations
+
+The migration is a one-time import run by the blog's author. These cases are
+outside what it handles, and nothing checks for them:
+
+- Nothing else edits the content repository while `apply` runs. Edits between
+  `plan` and `apply` are detected, but a file changed during `apply`'s own
+  writes may be overwritten.
+- Apply does not check slugs again. An article added between `plan` and
+  `apply` with a slug the plan uses is reported by `build`
+  (`E_SLUG_DUPLICATE`), not by `apply`.
+- Git status is not checked. Work in a clean worktree, as the migration
+  specification recommends, so the result can be reviewed as one diff.
+- Conversion covers the Hatena notation listed under Planning. Other
+  notation is reported or left as written, HTML entries stay raw HTML, and
+  entries in other syntaxes are kept for manual conversion.
 
 ## Tests
 
