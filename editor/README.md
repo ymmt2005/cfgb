@@ -5,7 +5,7 @@ select its language and edit in Milkdown or CodeMirror. Article frontmatter is
 available as raw YAML. Compare another language in the read-only preview pane.
 Images added by file picker, paste or drop go into the page's shared `assets/`
 directory. Review the diff and commit to save the page's edited languages and
-images together. Open or revisit the branch's draft pull request from the editor.
+images together. Each draft is its own branch and pull request.
 
 The preview uses the shared CFGB Markdown processor and the last build's route
 and link-card index. It reads original images from the draft and renders Mermaid
@@ -25,7 +25,7 @@ go build -o /tmp/cfgb ./cmd/cfgb
 (cd /path/to/blog && /tmp/cfgb build --out dist)
 npm --prefix renderer ci
 npm --prefix editor ci
-npm --prefix editor run build
+npm --prefix editor run build:local
 npm --prefix editor run local -- --repo /path/to/blog
 ```
 
@@ -45,85 +45,99 @@ Pass `--index /absolute/path/to/markdown-index.json` when your build output is
 elsewhere. Rebuild the site and restart the editor to refresh its route index
 after changing slugs, languages, or other site settings.
 
-## Build and configure the Worker
+## Drafts
+
+The Worker edits one draft at a time. Opening the editor starts a new draft from
+the publication branch. The first commit creates its branch, such as
+`edit/20261213-031245-my-article`: the UTC time the draft started and the page's
+directory name, keeping only ASCII letters, digits, `.`, `_` and `-`. Later
+commits go to the same branch. Two new drafts of the same page whose first
+commits land in the same second get the same name: the second reports a
+conflict, and committing again after **Reload changed files** creates its own
+branch. **Open draft PR** opens the draft's pull request,
+or links the one already open. The branch's build checks and preview run there.
+
+The **Draft** menu lists every `edit/` branch in the repository, newest first.
+Select one to resume it; the page address keeps the selected draft. Deleting a
+branch removes its draft. Enable GitHub's automatic deletion of head branches so
+merged drafts leave the menu.
+
+## Build and deploy the Worker
 
 Use CFGB and the editor from the same revision. Build a content repository to
 produce `dist/markdown-index.json`. The index carries the configured content root
 and languages, plus the routes and link cards published at that revision.
-Refresh the editor's copy after the next build when you want current routes.
+Refresh the editor's copy and redeploy when you want current routes.
 
-From the CFGB checkout:
+Bind the Worker to a hostname you protect with a self-hosted Cloudflare Access
+application. Configure the approved people in Access. The Worker checks the
+signed Access assertion for both UI assets and API requests. Its deployment
+configuration disables workers.dev and Preview URLs.
+
+Create a GitHub App with Contents and Pull requests read/write permissions and
+install it on the content repository only. The Worker requests installation
+tokens scoped to that repository. Saves use a non-force branch update and report
+a conflict after a concurrent move. Use **Reload changed files** after a
+conflict to refresh the comparison base while retaining your edited text.
+If the draft's branch was deleted, reloading moves your edits to a new draft.
+Review the new diff before committing again.
+
+`cloudflare.config.ts` reads each deployment's values from the environment, and
+the build stops when one is missing. Keep them outside the CFGB checkout, for
+example as `NAME=value` lines in `~/.config/cfgb/editor.env`.
+
+| Variable | Value |
+| --- | --- |
+| `CFGB_EDITOR_HOSTNAME` | Hostname protected by Access, such as `edit.example.com` |
+| `CFGB_ACCESS_ISSUER` | Team URL such as `https://team.cloudflareaccess.com` |
+| `CFGB_ACCESS_AUD` | Application audience from Cloudflare Access |
+| `CFGB_REPOSITORY` | Content repository in `owner/name` form |
+| `CFGB_BASE_BRANCH` | Publication branch, default `main` |
+| `CFGB_APP_ID` | GitHub App ID |
+| `CFGB_INSTALLATION_ID` | The App's installation ID on the repository |
+
+The App's private key is the Worker secret `CFGB_APP_PRIVATE_KEY`. Put it in a
+JSON secrets file outside the checkout; `cf deploy` uploads it with the version.
+Use the PEM file GitHub downloads unchanged:
+
+```sh
+(umask 077; jq -n --rawfile key /path/to/app.private-key.pem \
+  '{CFGB_APP_PRIVATE_KEY: $key}' > ~/.config/cfgb/editor-secrets.json)
+```
+
+From the CFGB checkout, sign in with `cf auth login` or set
+`CLOUDFLARE_API_TOKEN`, then deploy with the editor's pinned `cf`.
 
 ```sh
 npm --prefix renderer ci
 npm --prefix editor ci
 mkdir -p editor/public
 cp /path/to/blog/dist/markdown-index.json editor/public/
-npm --prefix editor run build
+set -a; . ~/.config/cfgb/editor.env; set +a
+cd editor
+npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.json
 ```
-
-Bind the Worker to the hostname you protect with a self-hosted Cloudflare Access
-application. Configure the approved people in Access. The Worker checks the
-signed Access assertion for both UI assets and API requests. Its deployment
-configuration disables workers.dev and Preview URLs.
-
-Set the following Worker variables for the editor deployment.
-
-| Variable | Value |
-| --- | --- |
-| `CFGB_ACCESS_ISSUER` | Team URL such as `https://team.cloudflareaccess.com` |
-| `CFGB_ACCESS_AUD` | Application audience from Cloudflare Access |
-| `CFGB_REPOSITORY` | Selected repository in `owner/name` form |
-| `CFGB_BASE_BRANCH` | Publication branch, default `main` |
-| `CFGB_DRAFT_BRANCH` | Separate branch used by this editor deployment |
-| `CFGB_EXACT_PREVIEW_URL` | Optional HTTPS link to the built draft preview |
-| `CFGB_INSTALLATION_ID` | GitHub App installation ID |
-
-Choose either GitHub App setup below. Keep private keys and broker secrets in
-Cloudflare Worker secrets. The GitHub App needs Contents and Pull requests
-read/write permissions. Install it on the chosen repository. Use the draft
-branch protection and existing checks for your publication workflow. Save
-uses a non-force branch update and reports a conflict after a concurrent move.
-Use **Reload changed files** after a conflict to refresh the comparison base
-while retaining your edited text. Review the new diff before committing again.
-
-### Bring your own GitHub App
-
-Set `CFGB_APP_ID` and store `CFGB_APP_PRIVATE_KEY` with Wrangler secret commands.
-The Worker requests installation tokens scoped to the configured repository.
-
-### Use a shared GitHub App
-
-Set `CFGB_APP_BROKER_URL` to the operator's HTTPS `/token` endpoint and put the
-deployment grant secret in `CFGB_APP_BROKER_SECRET`. The App operator can use
-`wrangler.broker.jsonc` to deploy the broker separately with the App ID and
-private key. The broker authorizes each request against the deployment grant
-and the verified Access identity. App installation and grant provisioning are
-operator-managed.
-
-Store `CFGB_BROKER_GRANTS` on the **broker** as JSON keyed by each deployment
-secret's lowercase SHA-256 digest. For each grant, set `repository`,
-`installation` as a string, Access `issuer`, Access `audience`, and `subjects`
-as the authorized Access subject IDs. Use a random secret per deployment and
-remove its grant to revoke access. The private key stays on the broker.
 
 ## Verify
 
 ```sh
 npm --prefix editor test
-npm --prefix editor run build
+npm --prefix editor run build:local
 cd editor
-npm exec -- wrangler deploy --dry-run
-npm exec -- wrangler deploy --config wrangler.broker.jsonc --dry-run
+npm exec -- cf deploy --dry-run
 ```
 
-The browser suite uses the repository's Playwright installation.
+The dry run builds and validates the Worker without credentials or uploads. It
+needs the deployment variables, which may be placeholders.
+The browser suite uses the repository's Playwright installation and the local
+build.
 
 ```sh
 CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/browser.mjs
 ```
 
 The browser suite covers unedited corpus round trips, targeted alert and fenced
-code edits, the draft diff and a multi-language save. Local tests exercise the
-Git Data request sequence and branch conflicts. Provision a development Access
-application and App installation to verify a deployed Worker against live services.
+code edits, the draft diff, a multi-language save, and starting and resuming
+drafts. Local tests exercise the Git Data request sequence, draft branch names
+and branch conflicts. Provision a development Access application and App
+installation to verify a deployed Worker against live services.

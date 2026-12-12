@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GitHubError } from "../src/github.mjs";
-import { editorWorker } from "../src/worker.mjs";
+import { draftName, editorWorker } from "../src/worker.mjs";
 import { joinArticle, splitArticle } from "../src/source.mjs";
 import { readText } from "../src/content.mjs";
+import { generateKeyPairSync } from "node:crypto";
+
+// GitHub downloads App keys in PKCS#1 form.
+const appKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
+const appEnv = (repository) => ({
+  CFGB_APP_ID: "7", CFGB_APP_PRIVATE_KEY: appKey, CFGB_REPOSITORY: repository, CFGB_INSTALLATION_ID: "123",
+});
+const tokenPath = "/app/installations/123/access_tokens";
 
 test("article envelopes preserve CRLF and whole-line delimiters", () => {
   const text = "---\r\nsummary: |\r\n  ---\r\n---\r\n\r\nbody\r\n";
@@ -32,7 +40,7 @@ test("article edits keep both frontmatter delimiters on their own lines", () => 
   assert.equal(joinArticle({ ...splitArticle(source, true), body: "Body" }), source + "\nBody");
 });
 
-test("Worker authenticates UI and API, gates changes and batches a save", async () => {
+test("Worker authenticates UI and API, gates changes and saves each draft on its own branch", async () => {
   const head = "a".repeat(40);
   const draft = "b".repeat(40);
   const ja = "src/content/posts/2026/Guide/ja.md";
@@ -43,11 +51,12 @@ test("Worker authenticates UI and API, gates changes and batches a save", async 
     entries: { [ja]: { url: "/ja/posts/guide/" } },
   };
   const env = {
-    CFGB_DRAFT_BRANCH: "draft", CFGB_BASE_BRANCH: "release",
+    CFGB_BASE_BRANCH: "release",
     ASSETS: { fetch: (url) => String(url).endsWith("/markdown-index.json") ? Response.json(index) : new Response("editor") },
   };
-  let current = head;
+  const refs = new Map([["release", head], ["edit/20260101-000000-Older", head]]);
   const saves = [];
+  const pulls = [];
   const worker = editorWorker({
     async verify(request) {
       if (request.headers.get("Cf-Access-Jwt-Assertion") !== "test-signed-identity") throw new Error("denied");
@@ -55,16 +64,24 @@ test("Worker authenticates UI and API, gates changes and batches a save", async 
     async connect() {
       return {
         async head(branch) {
-          if (branch === "draft" && current === head) throw new GitHubError(404, "missing draft");
-          return current;
+          if (!refs.has(branch)) throw new GitHubError(404, "missing branch");
+          return refs.get(branch);
+        },
+        async branches(prefix) {
+          assert.equal(prefix, "edit/");
+          return [...refs.keys()].filter((name) => name.startsWith(prefix));
         },
         async tree() { return new Map([[ja, { path: ja, type: "blob", mode: "100755", sha: "article-sha" }]]); },
         async blob() { return { content: Buffer.from("こんにちは").toString("base64") }; },
-        async save(branch, base, expected, changes, message) {
-          if (expected !== current) throw new GitHubError(409, "moved");
-          saves.push({ branch, base, changes, message });
-          current = draft;
-          return current;
+        async save(branch, expected, changes, message, create) {
+          if (create ? refs.has(branch) : expected !== refs.get(branch)) throw new GitHubError(409, "moved");
+          saves.push({ branch, expected, changes, message, create });
+          refs.set(branch, draft);
+          return draft;
+        },
+        async pullRequest(branch, base, title) {
+          pulls.push({ branch, base, title });
+          return { html_url: "https://github.com/example/blog/pull/1" };
         },
       };
     },
@@ -80,10 +97,14 @@ test("Worker authenticates UI and API, gates changes and batches a save", async 
   assert.equal(await (await request("/")).text(), "editor");
   const session = await (await request("/api/session")).json();
   assert.equal(session.head, head);
-  assert.equal(session.hasDraft, false);
+  assert.equal(session.base, "release");
+  assert.equal(session.branch, null);
+  assert.deepEqual(session.drafts, ["edit/20260101-000000-Older"]);
   assert.deepEqual(session.files, [{ path: ja, kind: "article" }]);
+  for (const name of ["release", "main", "edit/", "edit/missing"])
+    assert.equal((await request("/api/session?" + new URLSearchParams({ draft: name }))).status, 404);
   assert.equal((await (await request("/api/file?" + new URLSearchParams({ head, path: ja }))).json()).text, "こんにちは");
-  const body = { head, changes: [
+  const body = { draft: null, head, changes: [
     { path: ja, content: "記事", encoding: "utf-8" },
     { path: en, content: "Article", encoding: "utf-8" },
     { path: image, content: "AA==", encoding: "base64" },
@@ -93,20 +114,42 @@ test("Worker authenticates UI and API, gates changes and batches a save", async 
     const invalid = { ...body, changes: [{ path, content: "text", encoding: "utf-8" }] };
     assert.equal((await request("/api/save", { body: invalid })).status, 400);
   }
+  for (const name of ["release", "main", "edit/", 1])
+    assert.equal((await request("/api/save", { body: { ...body, draft: name } })).status, 400);
   assert.deepEqual(saves, []);
-  assert.deepEqual(await (await request("/api/save", { body })).json(), { head: draft });
-  assert.deepEqual(saves, [{ branch: "draft", base: "release", changes: body.changes, message: body.message }]);
-  assert.equal((await request("/api/save", { body })).status, 409);
+  const saved = await (await request("/api/save", { body })).json();
+  assert.equal(saved.head, draft);
+  assert.match(saved.branch, /^edit\/\d{8}-\d{6}-Guide$/);
+  assert.deepEqual(saves, [{ branch: saved.branch, expected: head, changes: body.changes, message: body.message, create: true }]);
+  // Saving from a stale head conflicts instead of moving the draft.
+  assert.equal((await request("/api/save", { body: { ...body, draft: saved.branch } })).status, 409);
+  const resumed = await (await request("/api/session?" + new URLSearchParams({ draft: saved.branch }))).json();
+  assert.equal(resumed.branch, saved.branch);
+  assert.equal(resumed.head, draft);
+  assert.deepEqual(resumed.drafts, [saved.branch, "edit/20260101-000000-Older"]);
+  assert.deepEqual(await (await request("/api/save", { body: { ...body, draft: saved.branch, head: draft } })).json(),
+    { branch: saved.branch, head: draft });
+  assert.equal((await request("/api/pull-request", { body: { draft: null, title: "Edit" } })).status, 400);
+  assert.equal((await request("/api/pull-request", { body: { draft: "release", title: "Edit" } })).status, 400);
+  assert.deepEqual(await (await request("/api/pull-request", { body: { draft: saved.branch, title: "Edit" } })).json(),
+    { url: "https://github.com/example/blog/pull/1" });
+  assert.deepEqual(pulls, [{ branch: saved.branch, base: "release", title: "Edit" }]);
+});
+
+test("draft branch names carry the UTC start time and a ref-safe page name", () => {
+  const now = new Date("2026-12-13T03:12:45.678Z");
+  assert.equal(draftName("src/content/posts/2012/2012-02-01-cpp", now), "edit/20261213-031245-2012-02-01-cpp");
+  assert.equal(draftName("src/content/posts/2026/日本語の記事", now), "edit/20261213-031245");
+  assert.equal(draftName("src/content/posts/2026/.a..b c~d^e:f", now), "edit/20261213-031245-a.b-c-d-e-f");
+  assert.equal(draftName("src/content/posts/2026/notes.lock", now), "edit/20261213-031245");
+  assert.equal(draftName(`src/content/posts/2026/${"x".repeat(59)}-y`, now), "edit/20261213-031245-" + "x".repeat(59));
+  assert.equal(draftName("src/content/about", now), "edit/20261213-031245-about");
+  assert.equal(draftName("", now), "edit/20261213-031245");
 });
 
 test("Git Data writes one child commit and never forces a branch update", async () => {
   const { connectRepository } = await import("../src/github.mjs");
-  const env = {
-    CFGB_APP_BROKER_URL: "https://broker.invalid/token",
-    CFGB_APP_BROKER_SECRET: "deployment-secret",
-    CFGB_REPOSITORY: "example/blog",
-    CFGB_INSTALLATION_ID: "123",
-  };
+  const env = appEnv("example/blog");
   const parent = "a".repeat(40);
   const executable = "src/content/posts/2026/guide/ja.md";
   const requests = [];
@@ -114,13 +157,16 @@ test("Git Data writes one child commit and never forces a branch update", async 
     const path = new URL(url).pathname;
     const body = options.body && JSON.parse(options.body);
     requests.push({ path, method: options.method, body });
-    if (path === "/token") {
-      assert.equal(body.repository, "example/blog");
-      assert.equal(body.accessAssertion, "verified-assertion");
+    if (path === tokenPath) {
+      assert.deepEqual(body, { repositories: ["blog"], permissions: { contents: "write", pull_requests: "write" } });
+      const [header, claims] = options.headers.Authorization.slice("Bearer ".length).split(".").slice(0, 2)
+        .map((part) => JSON.parse(Buffer.from(part, "base64url")));
+      assert.equal(header.alg, "RS256");
+      assert.equal(claims.iss, "7");
       return Response.json({ token: "scoped-installation-token" });
     }
     assert.equal(options.headers.Authorization, "Bearer scoped-installation-token");
-    if (path.endsWith("/git/ref/heads/draft")) return Response.json({ object: { sha: parent } });
+    if (path.endsWith("/git/ref/heads/draft")) return Response.json({ ref: "refs/heads/draft", object: { sha: parent } });
     if (path.endsWith("/git/commits/" + parent)) return Response.json({ tree: { sha: "parent-tree" } });
     if (path.endsWith("/git/trees/parent-tree")) return Response.json({
       tree: [{ path: executable, type: "blob", mode: "100755", sha: "old-blob" }],
@@ -131,11 +177,11 @@ test("Git Data writes one child commit and never forces a branch update", async 
     if (path.endsWith("/git/refs/heads/draft")) return Response.json({}, { status: 422 });
     throw new Error(`Unexpected GitHub API request ${path}`);
   };
-  const repo = await connectRepository(env, "verified-assertion", adapter);
+  const repo = await connectRepository(env, adapter);
   const changes = ["en", "ja"].map((locale) => ({
     path: `src/content/posts/2026/guide/${locale}.md`, encoding: "utf-8", content: locale === "en" ? "\uFEFFen" : locale,
   }));
-  await assert.rejects(repo.save("draft", "main", parent, changes, "Edit page"),
+  await assert.rejects(repo.save("draft", parent, changes, "Edit page", false),
     (error) => error instanceof GitHubError && error.status === 409);
   assert.deepEqual(requests.filter(({ path }) => path.endsWith("/git/blobs")).map(({ body }) => body.content),
     ["\uFEFF\uFEFFen", "ja"]);
@@ -154,12 +200,7 @@ test("Git Data writes one child commit and never forces a branch update", async 
 
 test("Git Data reuses the last repository tree across authorized requests", async () => {
   const { connectRepository } = await import("../src/github.mjs");
-  const env = {
-    CFGB_APP_BROKER_URL: "https://broker.invalid/token",
-    CFGB_APP_BROKER_SECRET: "deployment-secret",
-    CFGB_REPOSITORY: "example/cached-blog",
-    CFGB_INSTALLATION_ID: "123",
-  };
+  const env = appEnv("example/cached-blog");
   const head = "a".repeat(40);
   const next = "b".repeat(40);
   const authorizations = [];
@@ -167,9 +208,9 @@ test("Git Data reuses the last repository tree across authorized requests", asyn
   let fail = false;
   const send = async (url, options) => {
     const path = new URL(url).pathname;
-    if (path === "/token") {
-      const { repository, accessAssertion } = JSON.parse(options.body);
-      authorizations.push(accessAssertion);
+    if (path === tokenPath) {
+      const [repository] = JSON.parse(options.body).repositories;
+      authorizations.push(repository);
       return Response.json({ token: repository });
     }
     if (path.includes("/git/commits/")) return Response.json({ tree: { sha: path.split("/").at(-1) } });
@@ -180,18 +221,76 @@ test("Git Data reuses the last repository tree across authorized requests", asyn
     }
     throw new Error(`Unexpected GitHub API request ${path}`);
   };
-  const first = await connectRepository(env, "first assertion", send);
+  const first = await connectRepository(env, send);
   const firstTree = await first.tree(head);
-  const second = await connectRepository(env, "second assertion", send);
+  const second = await connectRepository(env, send);
   assert.deepEqual(await second.tree(head), firstTree);
-  assert.deepEqual(authorizations, ["first assertion", "second assertion"]);
+  assert.deepEqual(authorizations, ["cached-blog", "cached-blog"]);
   assert.equal(trees.length, 1);
   fail = true;
   await assert.rejects(second.tree(next), { status: 503 });
   fail = false;
   await second.tree(next);
   assert.equal(trees.length, 3);
-  const other = await connectRepository({ ...env, CFGB_REPOSITORY: "example/other-blog" }, "other assertion", send);
-  assert.ok((await other.tree(next)).has("Bearer example/other-blog"));
+  const other = await connectRepository(appEnv("example/other-blog"), send);
+  assert.ok((await other.tree(next)).has("Bearer other-blog"));
   assert.equal(trees.length, 4);
+});
+
+test("Git Data lists draft branches by prefix", async () => {
+  const { connectRepository } = await import("../src/github.mjs");
+  const requests = [];
+  const repo = await connectRepository(appEnv("example/blog"), async (url) => {
+    const path = new URL(url).pathname;
+    if (path === tokenPath) return Response.json({ token: "token" });
+    requests.push(path);
+    return Response.json([{ ref: "refs/heads/edit/20261213-031245-guide" }, { ref: "refs/heads/edit/x/y" }]);
+  });
+  assert.deepEqual(await repo.branches("edit/"), ["edit/20261213-031245-guide", "edit/x/y"]);
+  assert.deepEqual(requests, ["/repos/example/blog/git/matching-refs/heads/edit/"]);
+});
+
+test("Git Data creates a draft without reading the publication branch", async () => {
+  const { connectRepository } = await import("../src/github.mjs");
+  const parent = "a".repeat(40);
+  const requests = [];
+  let exists = false;
+  const repo = await connectRepository(appEnv("example/blog"), async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === tokenPath) return Response.json({ token: "token" });
+    requests.push(`${options.method} ${path}`);
+    if (path.includes("/git/commits/")) return Response.json({ tree: { sha: "parent-tree" } });
+    if (path.includes("/git/trees/")) return Response.json({ tree: [] });
+    if (path.endsWith("/git/blobs")) return Response.json({ sha: "blob-sha" });
+    if (path.endsWith("/git/trees")) return Response.json({ sha: "tree-sha" });
+    if (path.endsWith("/git/commits")) return Response.json({ sha: "new-commit" });
+    if (path.endsWith("/git/refs")) return exists ? Response.json({}, { status: 422 }) : Response.json({});
+    throw new Error(`Unexpected GitHub API request ${path}`);
+  });
+  const changes = [{ path: "src/content/posts/2026/guide/ja.md", encoding: "utf-8", content: "ja" }];
+  assert.equal(await repo.save("edit/new", parent, changes, "Edit page", true), "new-commit");
+  assert.ok(!requests.some((request) => request.includes("/git/ref/")));
+  assert.equal(requests.at(-1), "POST /repos/example/blog/git/refs");
+  exists = true;
+  await assert.rejects(repo.save("edit/new", parent, changes, "Edit page", true), { status: 409 });
+});
+
+test("Git Data treats a deleted or dot-segment draft branch as missing", async () => {
+  const { connectRepository } = await import("../src/github.mjs");
+  const parent = "a".repeat(40);
+  const writes = [];
+  // Resolve URLs as fetch does: edit/../main reaches refs/heads/main.
+  const repo = await connectRepository(appEnv("example/blog"), async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === tokenPath) return Response.json({ token: "token" });
+    if (options.method !== "GET") writes.push(path);
+    if (path.endsWith("/git/ref/heads/main")) return Response.json({ ref: "refs/heads/main", object: { sha: parent } });
+    if (path.includes("/git/ref/")) return Response.json({ message: "Not Found" }, { status: 404 });
+    throw new Error(`Unexpected GitHub API request ${options.method} ${path}`);
+  });
+  await assert.rejects(repo.head("edit/../main"), { status: 404 });
+  const changes = [{ path: "src/content/posts/2026/guide/ja.md", encoding: "utf-8", content: "ja" }];
+  for (const branch of ["edit/../main", "edit/deleted"])
+    await assert.rejects(repo.save(branch, parent, changes, "Edit page", false), { status: 409 });
+  assert.deepEqual(writes, []);
 });

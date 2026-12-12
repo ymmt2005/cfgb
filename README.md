@@ -170,7 +170,8 @@ Live account provisioning and policy review remain operator responsibilities.
 
 The Milkdown editor shares CFGB's Markdown pipeline. Run it locally to save
 reviewed changes to a checkout without credentials, or deploy it behind
-Cloudflare Access to edit a GitHub draft branch through a GitHub App.
+Cloudflare Access to commit each draft to its own GitHub branch and pull request
+through a GitHub App.
 [Editor setup](editor/README.md)
 
 ## Hatena Blog migration

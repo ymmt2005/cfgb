@@ -8,6 +8,7 @@
 <body>
   <header class="top">
     <strong>CFGB Editor</strong>
+    <label id="draft-picker" hidden>Draft <select id="drafts"></select></label>
     <span id="branch"></span>
     <div class="actions">
       <button id="reload" hidden>Reload changed files</button>
@@ -45,13 +46,13 @@
       </div>
     </section>
     <section class="preview" aria-label="Preview">
-      <header><h2 id="preview-title">Preview</h2><a id="exact-preview" hidden target="_blank" rel="noopener">Built preview</a><button id="refresh" disabled>Refresh</button></header>
+      <header><h2 id="preview-title">Preview</h2><button id="refresh" disabled>Refresh</button></header>
       <p id="approximation"></p>
       <p id="diagnostics" role="status"></p>
       <iframe id="preview" title="Markdown preview" sandbox></iframe>
     </section>
   </main>
-  <footer id="status" role="status">Loading draft branch…</footer>
+  <footer id="status" role="status">Loading…</footer>
   <dialog id="diff-dialog">
     <form id="save-form">
       <h2>Review changes</h2>
