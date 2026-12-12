@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "variants": {
+    "en": {
+      "import": {
+        "provider": "hatena",
+        "sourceId": "synthetic-en-001",
+        "sourceUrl": "https://en-blog.example.invalid/entry/2020/01/03/030405",
+        "sourceHash": "sha256:db984245d295983369e0052e10a9fef6cc4667bb67e413bba145e809694fa196"
+      }
+    },
+    "ja": {
+      "import": {
+        "provider": "hatena",
+        "sourceId": "synthetic-ja-001",
+        "sourceUrl": "https://ja-blog.example.invalid/entry/2020/01/02/030405",
+        "sourceHash": "sha256:cfa9a3e41aa6062fd01b5f6820930c4ac6553fce14069daabd8d5ad95312c660"
+      }
+    }
+  }
+}

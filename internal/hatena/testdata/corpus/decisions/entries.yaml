@@ -1,0 +1,11 @@
+schemaVersion: 1
+entries:
+- sourceId: synthetic-ja-001
+  slug: imported-intro
+  summary: 架空の旧ブログから取り込む導入記事です。続きの記事への相対リンクと共有画像を含み、全記事の URL 対応表を先に作ってからリンクを変換する移行手順と、日英の記事で画像を共有する処理を確認します。
+- sourceId: synthetic-en-001
+  slug: migration-introduction
+  summary: A synthetic imported introduction links to its Japanese counterpart and shares an original image. It exercises translation pairing and asset deduplication without describing a real imported publication.
+- sourceId: synthetic-ja-002
+  slug: imported-followup
+  summary: 架空の移行サンプルの続きの記事です。HTML のリンクから導入記事の古い見出しを参照し、元の URL と見出しアンカーを新しい記事へ対応づけます。移行の順序に依存せずリンクを保つための検証データです。

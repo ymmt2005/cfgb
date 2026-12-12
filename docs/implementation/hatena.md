@@ -312,19 +312,19 @@ outside what it handles, and nothing checks for them:
 ## Tests
 
 `internal/hatena` tests use a fake `http.RoundTripper` and an injected sleep;
-they make no network requests. `TestExampleHatenaInventory` replays the
-`cfgb-example` Hatena fixture pages and checks that they are stored verbatim and
-that each entry's locale, draft value, content type and hashes are recorded.
-Planning outcomes such as draft exclusion are left to `plan`. The CI `go` job
-checks out the pinned example corpus and runs it with `CFGB_REQUIRE_EXAMPLE=1`.
+they make no network requests. The synthetic corpus is
+`internal/hatena/testdata/corpus/` (see its README). `TestHatenaCorpusInventory`
+replays its pages and checks that they are stored verbatim and that each
+entry's locale, draft value, content type and hashes are recorded. Planning
+outcomes such as draft exclusion are left to `plan`.
 
 Plan tests stand in a canned converter for the renderer script, so they test
 decisions, grouping, URL and asset resolution and output files without Node.
 `renderer/tests/hatena-migration.test.mjs` tests the conversion and URL
 rewriting. A stub `node` checks how converter failures are reported.
-`TestExampleHatenaPlan` installs the renderer, plans the corpus with its
+`TestHatenaCorpusPlan` installs the renderer, plans the corpus with its
 reviewed decisions and compares the proposed articles with the expected
-migrated site. `TestExampleHatenaApply` replays the corpus restart and conflict
+migrated site. `TestHatenaCorpusApply` replays the corpus restart and conflict
 scenarios through plan and apply: the initial import and an identical rerun,
 manual and upstream edits, an occupied target and an interrupted apply,
 comparing the results with the expected site and conflict reports. The CI

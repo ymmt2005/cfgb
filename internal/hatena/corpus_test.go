@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/ymmt2005/cfgb/internal/exampletest"
 )
 
 func readJSON(t *testing.T, name string, value any) {
@@ -23,11 +21,11 @@ func readJSON(t *testing.T, name string, value any) {
 	}
 }
 
-// TestExampleHatenaInventory replays the synthetic corpus pages through a fake
+// TestHatenaCorpusInventory replays the synthetic corpus pages through a fake
 // transport and checks what the inventory records for each source entry.
 // Planning decisions such as draft exclusion belong to later stages.
-func TestExampleHatenaInventory(t *testing.T) {
-	_, dir, pages := exampleSnapshot(t)
+func TestHatenaCorpusInventory(t *testing.T) {
+	_, dir, pages := corpusSnapshot(t)
 	out := filepath.Join(dir, "snapshot")
 	snapshot := readSnapshot(t, out)
 	// The entries, draft values and content types in the corpus pages.
@@ -79,11 +77,15 @@ func TestExampleHatenaInventory(t *testing.T) {
 	}
 }
 
-// exampleSnapshot captures the corpus pages into dir/snapshot through a fake
+// corpusSnapshot captures the corpus pages into dir/snapshot through a fake
 // transport and returns the fixture directory, dir and the served pages.
-func exampleSnapshot(t *testing.T) (fixtures, dir string, pages map[string]string) {
+func corpusSnapshot(t *testing.T) (fixtures, dir string, pages map[string]string) {
 	t.Helper()
-	fixtures = filepath.Join(exampletest.Root(t), "tests", "fixtures", "hatena")
+	// Absolute, because plan resolves its paths against the repository.
+	fixtures, err := filepath.Abs(filepath.Join("testdata", "corpus"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var responses map[string]string
 	readJSON(t, filepath.Join(fixtures, "input", "responses.json"), &responses)
 	run := newTestRun()

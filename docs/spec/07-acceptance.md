@@ -13,11 +13,12 @@ artifact corruption cases verify that the assertions detect incorrect output.
 These checks run in the renderer toolchain CI matrix. The Chromium job also
 serves the completed artifacts and executes `tests/search/queries.yaml` through
 real Pagefind search, its rendered UI and native filter controls.
-`TestExampleHatenaInventory` replays the Hatena fixture pages through the
-inventory and checks the recorded pages and entries. `TestExampleHatenaPlan`
+`TestHatenaCorpusInventory` replays the Hatena corpus pages in
+`internal/hatena/testdata/corpus/` through the inventory and checks the
+recorded pages and entries. `TestHatenaCorpusPlan`
 plans that snapshot with the fixture's reviewed decisions through the installed
 renderer and compares the proposed articles, URL map, exclusions and review
-findings with the expected migration. `TestExampleHatenaApply` replays the
+findings with the expected migration. `TestHatenaCorpusApply` replays the
 restart and conflict scenarios through plan and apply and compares the results
 with the expected site and conflict reports. Other later-phase validation,
 delivery and AI scenarios retain their separate
