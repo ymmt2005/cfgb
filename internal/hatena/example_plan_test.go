@@ -120,6 +120,14 @@ func TestExampleHatenaPlan(t *testing.T) {
 	if review := readOutput(t, out, "review.md"); !strings.Contains(review, "synthetic-ja-html") && !strings.Contains(review, "HTML conversion review") {
 		t.Errorf("review.md does not list the HTML entry:\n%s", review)
 	}
+
+	// Plan, with its own renderer, accepts omitted output streams. Without
+	// decisions no image is owned, so nothing is fetched.
+	t.Run("default streams", func(t *testing.T) {
+		if err := Plan(PlanOptions{Dir: dir, Config: filepath.Join(dir, "cfgb.yaml"), Input: "snapshot", Out: filepath.Join(dir, "plan-defaults"), Force: true}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func mapsEqual(a, b map[string]string) bool {

@@ -19,7 +19,12 @@ const HATENA_PARTS = "hatenablog-parts.com";
 export function convertEntry({ type, body, formatted }) {
   const embeds = formattedEmbeds(formatted ?? "");
   // An iframe the author wrote is part of the body, not an embed to match.
-  embeds.uncited = embeds.uncited.filter((iframe) => !body.includes(iframe.rawSrc));
+  const authored = new Set();
+  walkRawHtml(body, type, (node) => {
+    const src = node.tagName === "iframe" && node.attrs.find((a) => a.name === "src")?.value;
+    if (src) authored.add(absoluteSrc(src));
+  });
+  embeds.uncited = embeds.uncited.filter((iframe) => !authored.has(iframe.src));
   const findings = [];
   if (type === "text/html") {
     findings.push(finding("review", "html-source", "HTML entry kept as raw HTML; check its rendering"));
@@ -201,7 +206,7 @@ function convertNotation({ text, contents, url, kind, label, options, bare, user
   if (url && kind === "embed") return convertEmbed(url, embeds, findings);
   if (bare) return `<${bare}>`;
   if (id) {
-    const src = embeds.fotolife.get(id);
+    const src = embeds.fotolife.get(fotolifeKey(user, id));
     if (!src) {
       findings.push(finding("review", "fotolife", `no rendered image for [f:id:${user}:${id}]`));
       return undefined;
@@ -273,9 +278,12 @@ export function formattedEmbeds(formatted) {
       const text = textContent(node).trim();
       if (text) titles.set(attr("href"), text);
     }
-    if (node.tagName === "img" && /\/fotolife\//.test(attr("src") ?? "")) {
-      const id = attr("src").match(/\/(\d{14})\.[a-z]+(?:$|\?)/i)?.[1];
-      if (id && !fotolife.has(id)) fotolife.set(id, absoluteSrc(attr("src")));
+    if (node.tagName === "img") {
+      // Fotolife paths are /fotolife/<initial>/<user>/<date>/<id>.<ext>; a
+      // timestamp id is only unique per user.
+      const m = (attr("src") ?? "").match(/\/fotolife\/[^/]+\/([^/]+)\/\d{8}\/(\d{14})\.[a-z]+(?:$|\?)/i);
+      const key = m && fotolifeKey(m[1], m[2]);
+      if (key && !fotolife.has(key)) fotolife.set(key, absoluteSrc(attr("src")));
     }
     if (node.tagName === "iframe" && attr("src")) {
       const src = absoluteSrc(attr("src"));
@@ -304,6 +312,11 @@ export function formattedEmbeds(formatted) {
     }
   });
   return { titles, fotolife, byUrl, uncited };
+}
+
+// fotolifeKey identifies a Fotolife image; Hatena IDs ignore case.
+function fotolifeKey(user, id) {
+  return `${user.toLowerCase()}:${id}`;
 }
 
 function citationAfter(node) {
@@ -352,7 +365,7 @@ function replaceFotolifeInHtml(html, embeds, findings) {
         const { startOffset, endOffset } = child.sourceCodeLocation;
         for (const m of html.slice(startOffset, endOffset).matchAll(FOTOLIFE)) {
           const { user, id } = m.groups;
-          const src = embeds.fotolife.get(id);
+          const src = embeds.fotolife.get(fotolifeKey(user, id));
           if (!src) {
             findings.push(finding("review", "fotolife", `no rendered image for [f:id:${user}:${id}]`));
             continue;
@@ -427,19 +440,23 @@ export function sourceHeadings(formatted) {
 // raw HTML: in-page link targets that are not headings.
 export function authoredAnchors(markdown, type) {
   const anchors = new Set();
-  const collect = (html) =>
-    walkElements(parseFragment(html), (node) => {
-      for (const attr of node.attrs ?? []) {
-        if (attr.name === "id" || (attr.name === "name" && node.tagName === "a")) anchors.add(attr.value);
-      }
-    });
-  if (type === "text/html") collect(markdown);
+  walkRawHtml(markdown, type, (node) => {
+    for (const attr of node.attrs ?? []) {
+      if (attr.name === "id" || (attr.name === "name" && node.tagName === "a")) anchors.add(attr.value);
+    }
+  });
+  return [...anchors];
+}
+
+// walkRawHtml visits the elements an entry's author wrote as HTML: the whole
+// body of an HTML entry, or the raw HTML nodes of a Markdown entry.
+function walkRawHtml(body, type, visit) {
+  if (type === "text/html") walkElements(parseFragment(body), visit);
   else if (type === "text/x-markdown") {
-    walk(markdownSyntax().parse(markdown), (node) => {
-      if (node.type === "html") collect(node.value);
+    walk(markdownSyntax().parse(body), (node) => {
+      if (node.type === "html") walkElements(parseFragment(node.value), visit);
     });
   }
-  return [...anchors];
 }
 
 // renderedHeadings returns the heading IDs the renderer assigns to markdown.
@@ -543,7 +560,10 @@ function destinationRange(source, node) {
     i += 2;
   } else {
     const open = node.type === "image" ? start + 1 : start;
-    i = closingBracket(source, open, end);
+    // A link's label ends where its parsed text ends, whatever brackets code
+    // spans or raw HTML in it contain.
+    const last = node.type === "link" ? node.children.at(-1)?.position?.end.offset : undefined;
+    i = last !== undefined && source[last] === "]" ? last : closingBracket(source, open, end);
     if (i < 0 || source[i + 1] !== "(") return null;
     i += 2;
   }
@@ -566,13 +586,18 @@ function destinationRange(source, node) {
   return j > i ? { start: i, end: j } : null;
 }
 
-// closingBracket returns the index of the `]` matching the `[` at open.
+// closingBracket returns the index of the `]` matching the `[` at open,
+// skipping code spans, which bind more tightly than brackets.
 function closingBracket(source, open, end) {
   if (source[open] !== "[") return -1;
   let depth = 0;
   for (let i = open; i < end; i++) {
     if (source[i] === "\\") i++;
-    else if (source[i] === "[") depth++;
+    else if (source[i] === "`") {
+      const run = source.slice(i).match(/^`+/)[0];
+      const close = source.slice(i + run.length, end).search(new RegExp(`(?<!\`)${run}(?!\`)`));
+      i += run.length - 1 + (close < 0 ? 0 : close + run.length);
+    } else if (source[i] === "[") depth++;
     else if (source[i] === "]" && --depth === 0) return i;
   }
   return -1;

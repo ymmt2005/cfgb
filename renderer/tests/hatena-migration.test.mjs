@@ -283,3 +283,39 @@ test("the rewrite command keeps autolinks for a replacement without an absolute 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("matches uncited embeds to iframes, not to other mentions of their URL", () => {
+  const formatted = '<iframe src="https://speakerdeck.com/player/abc"></iframe>';
+  const body = "Slides: [player](https://speakerdeck.com/player/abc)\n\n[https://speakerdeck.com/u/talk:embed]\n";
+  assert.equal(
+    markdown(body, formatted).markdown,
+    'Slides: [player](https://speakerdeck.com/player/abc)\n\n<iframe src="https://speakerdeck.com/player/abc"></iframe>\n',
+  );
+  // An iframe the author wrote is still not an embed.
+  const authored = '<iframe src="https://speakerdeck.com/player/abc"></iframe>\n\n[https://speakerdeck.com/u/talk:embed]\n';
+  assert.equal(markdown(authored, formatted).markdown, '<iframe src="https://speakerdeck.com/player/abc"></iframe>\n\n<https://speakerdeck.com/u/talk>\n');
+});
+
+test("keeps the Fotolife images of different users with the same timestamp apart", () => {
+  const formatted =
+    '<img src="https://cdn-ak.f.st-hatena.com/images/fotolife/a/alice/20200101/20200101000000.png">' +
+    '<img src="https://cdn-ak.f.st-hatena.com/images/fotolife/b/bob/20200101/20200101000000.jpg">';
+  assert.equal(
+    markdown("[f:id:alice:20200101000000p:plain] [f:id:Bob:20200101000000j:plain]\n", formatted).markdown,
+    "![](https://cdn-ak.f.st-hatena.com/images/fotolife/a/alice/20200101/20200101000000.png) " +
+      "![](https://cdn-ak.f.st-hatena.com/images/fotolife/b/bob/20200101/20200101000000.jpg)\n",
+  );
+});
+
+test("finds the destination after code spans that contain brackets", () => {
+  const urls = [];
+  const out = rewriteEntry("[a `]` b](https://old.example/x) ![c `]` d](https://old.example/i.png)\n", {
+    type: "text/x-markdown",
+    resolve: (url, kind) => {
+      urls.push(`${kind} ${url}`);
+      return url.replace("old.example", "new.example");
+    },
+  });
+  assert.deepEqual(urls, ["link https://old.example/x", "image https://old.example/i.png"]);
+  assert.equal(out, "[a `]` b](https://new.example/x) ![c `]` d](https://new.example/i.png)\n");
+});

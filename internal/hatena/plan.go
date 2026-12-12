@@ -35,6 +35,8 @@ type PlanOptions struct {
 // Plan reads an inventory snapshot and reviewed decisions, and writes proposed
 // content, reports and plan.json. It changes nothing in the content repository.
 func Plan(opts PlanOptions) error {
+	// The renderer callback uses the streams too, so default them first.
+	opts = opts.withDefaultStreams()
 	env := planEnv{client: assetClient()}
 	var renderer *build.Renderer
 	env.convert = func(mode string, job, result any) error {
@@ -165,13 +167,19 @@ type URLMapRow struct {
 	Fragments map[string]string `json:"fragments"`
 }
 
-func plan(opts PlanOptions, env planEnv) (err error) {
+// withDefaultStreams discards output to omitted streams.
+func (opts PlanOptions) withDefaultStreams() PlanOptions {
 	if opts.Stdout == nil {
 		opts.Stdout = io.Discard
 	}
 	if opts.Stderr == nil {
 		opts.Stderr = io.Discard
 	}
+	return opts
+}
+
+func plan(opts PlanOptions, env planEnv) (err error) {
+	opts = opts.withDefaultStreams()
 	if opts.Input == "" {
 		return &build.ExitError{Code: 2, Err: fmt.Errorf("cfgb import hatena plan requires --input DIR, the inventory snapshot")}
 	}
