@@ -266,9 +266,12 @@ receive the import record of every variant whose target is current. The
 manifest is rewritten only when its bytes change, and the journal is removed
 last. If apply stops before that, the next apply first reads the journal: a
 target with the new hash is recorded, one with the previous hash was not
-renamed, and anything else is a `concurrent-edit` conflict. It writes the
-manifest and removes the journal before its own writes, so a second
-interruption loses nothing; plan reads the journal the same way. Temporary
+renamed, and anything else is a `concurrent-edit` conflict whose prior
+manifest entry and sidecar record stay for this run, even if the plan would
+record the edited target; the next apply decides it afresh. After every
+article passes its checks, apply writes the recovered manifest and removes the
+journal before its own writes, so a second interruption loses nothing and an
+exit-1 error writes nothing; plan reads the journal the same way. Temporary
 files that an apply stopped while staging left behind are removed by the next
 apply. Applying the same plan twice changes no bytes or modification times,
 conflict report included.

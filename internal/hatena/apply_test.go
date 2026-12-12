@@ -775,3 +775,66 @@ func TestApplyDetectsManifestChangesAfterPlanning(t *testing.T) {
 		t.Error("the edited target was replaced")
 	}
 }
+
+// A recovery conflict keeps the prior record, even when a plan made after
+// the edit proposes the edited bytes; the next apply records them.
+func TestApplyKeepsRecordOfRecoveryConflict(t *testing.T) {
+	interrupted := errors.New("interrupted")
+	repo, snapshot, out := applyFixture(t)
+	mustApply(t, repo, out)
+	before := readManifest(t, repo)["ja-2"]
+	withNext := func(markdown string) *cannedConverter {
+		conv := defaultCanned()
+		conv.analyzed["ja-2"] = cannedEntry{markdown: markdown, headings: []string{"next"}, fragments: map[string]string{"old": "next"}}
+		return conv
+	}
+	editSource(t, snapshot, "ja-2", "two, revised")
+	out = replan(t, repo, snapshot, withNext("## Next\n\nSecond version.\n"))
+	if _, err := runApply(repo, out, false, applyEnv{afterRenames: func() error { return interrupted }}); !errors.Is(err, interrupted) {
+		t.Fatalf("err = %v", err)
+	}
+	// The interrupted write is then replaced by hand with what a later plan
+	// proposes.
+	third := withNext("## Next\n\nThird version.\n")
+	putFile(t, filepath.Join(repo, jaNext), readOutput(t, replan(t, repo, snapshot, third), "content/posts/2020/2020-02-03-next/ja.md"))
+	out = replan(t, repo, snapshot, third)
+	articles := readPlan(t, out).Articles
+	if v := articles[slices.IndexFunc(articles, func(a Article) bool { return a.Variants[0].SourceID == "ja-2" })].Variants[0]; v.Action != actionRecord {
+		t.Fatalf("ja-2 planned as %s %s", v.Action, v.Reason)
+	}
+	stdout, err := runApply(repo, out, false, applyEnv{})
+	if exitCode(err) != 1 || !strings.Contains(stdout, "0 recorded") {
+		t.Fatalf("stdout = %q, err = %v", stdout, err)
+	}
+	if got := readManifest(t, repo)["ja-2"]; got != before {
+		t.Errorf("ja-2 manifest entry = %+v, want the prior %+v", got, before)
+	}
+	var report ConflictReport
+	readJSON(t, filepath.Join(repo, filepath.FromSlash(ConflictsPath)), &report)
+	if c := report.Conflicts; len(c) != 1 || c[0].SourceID != "ja-2" || c[0].Reason != "concurrent-edit" {
+		t.Errorf("report = %+v", c)
+	}
+	if stdout := mustApply(t, repo, out); !strings.Contains(stdout, "1 recorded") {
+		t.Errorf("next apply: %q", stdout)
+	}
+}
+
+// A check that fails after recovery leaves the journal and manifest as they
+// were: nothing is written before an exit-1 error.
+func TestApplyRecoveryWaitsForEveryCheck(t *testing.T) {
+	interrupted := errors.New("interrupted")
+	repo, _, out := applyFixture(t)
+	if _, err := runApply(repo, out, false, applyEnv{afterRenames: func() error { return interrupted }}); !errors.Is(err, interrupted) {
+		t.Fatalf("err = %v", err)
+	}
+	putFile(t, filepath.Join(repo, sideIntro), "{")
+	if _, err := runApply(repo, out, false, applyEnv{}); exitCode(err) != 1 || !strings.Contains(err.Error(), "E_HATENA_MANIFEST") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(JournalPath))); err != nil {
+		t.Errorf("journal: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(ManifestPath))); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("manifest written: %v", err)
+	}
+}

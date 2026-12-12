@@ -192,16 +192,6 @@ func apply(opts ApplyOptions, env applyEnv) (err error) {
 		if err := s.recover(j); err != nil {
 			return err
 		}
-		// Record what the interrupted apply finished before this run
-		// journals its own writes.
-		if !opts.DryRun {
-			if err := s.saveManifest(); err != nil {
-				return err
-			}
-			if err := removeOptional(repo.root, repo.state(JournalPath)); err != nil {
-				return err
-			}
-		}
 	}
 	for _, a := range plan.Articles {
 		if err := s.decide(a); err != nil {
@@ -211,11 +201,21 @@ func apply(opts ApplyOptions, env applyEnv) (err error) {
 	if opts.DryRun {
 		return s.finish(opts.Stdout, planDir, true)
 	}
+	if j != nil {
+		// Every check has passed. Record what the interrupted apply
+		// finished before this run journals its own writes.
+		if err := s.saveManifest(nil); err != nil {
+			return err
+		}
+		if err := removeOptional(repo.root, repo.state(JournalPath)); err != nil {
+			return err
+		}
+	}
 	if err := s.write(env); err != nil {
 		return err
 	}
 	if len(s.records) > 0 {
-		if err := s.saveManifest(); err != nil {
+		if err := s.saveManifest(s.records); err != nil {
 			return err
 		}
 	}
@@ -272,6 +272,11 @@ func (s *applyState) decide(a Article) error {
 	withAssets := false          // whether the article's absent images are written
 	current := map[string]bool{} // locales whose import record is current
 	for _, v := range a.Variants {
+		// Recovery found the interrupted write of this entry edited: its
+		// prior record stays, and the next apply decides it afresh.
+		if slices.ContainsFunc(s.conflicts, func(c Conflict) bool { return c.SourceID == v.SourceID }) {
+			continue
+		}
 		entry := ManifestEntry{
 			SourceID: v.SourceID, SourceURL: v.SourceURL, Locale: v.Locale, SourceHash: v.SourceHash,
 			ArticleKey: a.ArticleKey, TargetURL: v.TargetURL, TargetHash: "sha256:" + v.File.SHA256,
@@ -455,13 +460,12 @@ func (s *applyState) removeStaleTemps() error {
 	return nil
 }
 
-// saveManifest adds the recorded entries to the manifest and writes it when
-// its bytes change.
-func (s *applyState) saveManifest() error {
-	for _, e := range s.records {
+// saveManifest adds records to the manifest and writes it when its bytes
+// change.
+func (s *applyState) saveManifest(records []ManifestEntry) error {
+	for _, e := range records {
 		s.manifest[e.SourceID] = e
 	}
-	s.records = nil
 	raw, err := encodeManifest(s.manifest, s.defaultLocale)
 	if err != nil {
 		return &build.ExitError{Code: 3, Err: err}
