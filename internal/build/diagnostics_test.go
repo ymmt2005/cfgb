@@ -36,7 +36,7 @@ func stubBuildProbes(t *testing.T) {
 	}
 	tools := t.TempDir()
 	for name, script := range map[string]string{
-		"node": "#!/bin/sh\n[ \"$1\" = -p ] || exit 99\nprintf '24.21.0\\n'\n",
+		"node": "#!/bin/sh\n[ \"$1\" = -p ] || exit 99\nprintf '26.15.0\\n'\n",
 		"npm":  "#!/bin/sh\n[ \"$1\" = -v ] || exit 99\nprintf '12.2.0\\n'\n",
 	} {
 		if err := os.WriteFile(filepath.Join(tools, name), []byte(script), 0o755); err != nil {

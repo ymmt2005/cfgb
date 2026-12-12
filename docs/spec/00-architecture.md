@@ -27,7 +27,7 @@ its repository. Node.js and npm remain build prerequisites. Embedding sources do
 embed a JS runtime or node_modules.
 Dependency installation may use network; rendering and artifact tests must work
 offline. Renderer implementation and dependencies can change without adding files
-to article repositories. A release records its renderer version. The Node range and Wrangler version come
+to article repositories. A release records its renderer version. The Node range and `cf` version come
 from the embedded renderer package manifest, the npm floor is part of
 the build, and the Workers compatibility date is pinned with the Worker source.
 The embedded lockfile is the dependency pin.
@@ -78,12 +78,11 @@ Cloudflare account.
 - Canonical personal origin: `https://ymmt2005.dev`, with a trailing slash on
   content routes. `www.ymmt2005.dev` redirects to the apex at the zone/host layer.
 - Go CLI: `cfgb`; configuration: `cfgb.yaml`; generated provenance: `.cfgb.json`.
-- Node.js 24 (Krypton, Active LTS) and Node.js 26 or newer are accepted build
-  runtimes. The range is `>=24.15.0 <25 || >=26.0.0`, matching the versions
-  npm >= 12 can run. Node 25 is not included.
+- Node.js 26 (Lithium, Active LTS) 26.12.0 or newer is the build runtime. The
+  range is `>=26.12.0`, the oldest Node 26 release the pinned `cf` supports.
 - Astro 7 is the selected major baseline. The pinned release is 7.3.5.
   Pin packages and commit `package-lock.json` in CFGB; npm is the only installer.
-  Worker Previews requires Wrangler 4.135.0+; pin one tested version in CFGB.
+  Pin one tested `cf` version in CFGB for uploads.
 - Original images live beside articles. Git branches/PRs are drafts; the configured
   `deploy.productionBranch` (default `main`) contains published content. No `draft`,
   `lang`, `id`, or translation ID fields.

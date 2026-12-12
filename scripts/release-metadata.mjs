@@ -20,7 +20,7 @@ writeFileSync(
       testedNodeVersion: constant(build, "testedNodeVersion"),
       testedNpmVersion: constant(build, "testedNpmVersion"),
       rendererVersion: pkg.version,
-      wranglerVersion: pkg.dependencies.wrangler,
+      cfVersion: pkg.dependencies.cf,
       workerCompatibilityDate: constant(worker, "CompatibilityDate"),
     },
     null,

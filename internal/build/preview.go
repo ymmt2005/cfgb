@@ -19,56 +19,42 @@ import (
 	"time"
 )
 
-func previewConfig(raw []byte) ([]byte, error) {
-	var cfg map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, err
-	}
-	delete(cfg, "routes") // Preview never attaches the production custom domain.
-	cfg["preview_urls"] = json.RawMessage("true")
-	cfg["no_bundle"] = json.RawMessage("true")
-	return json.MarshalIndent(cfg, "", "  ")
-}
-
-type previewResource struct {
-	ID   string   `json:"id"`
-	URLs []string `json:"urls"`
-}
-
-func (c *previewClient) publish(t *previewTarget, artifact string, manifest deployManifest, renderer, wrangler, configPath string, opts DeployOptions, run toolCommand, extra []string) (err error) {
-	// The disposable upload directory gives this attempt a unique provider tag.
-	// Cleanup can find a deployment even if Wrangler fails after the remote upload
-	// or its JSON output is incomplete, without deleting earlier branch history.
-	tag := filepath.Base(filepath.Dir(configPath))
+func (c *previewClient) publish(t *previewTarget, artifact string, manifest deployManifest, upload string, args []string, opts DeployOptions, run toolCommand, extra []string) (err error) {
+	// Cleanup removes only the deployment cf reports for this attempt, so
+	// earlier branch history survives. If cf fails before reporting it, the
+	// deployment cannot be identified and is left in place.
+	var deployment string
 	verified := false
 	defer func() {
-		if !verified {
+		if !verified && deployment != "" {
 			cleanupClient := *c
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), time.Minute)
 			defer cancel()
 			cleanupClient.ctx = ctx
-			if cleanupErr := cleanupClient.cleanup(t, tag); cleanupErr != nil {
+			if cleanupErr := cleanupClient.cleanup(t, deployment); cleanupErr != nil {
 				err = errors.Join(err, &ExitError{Code: 3, Err: fmt.Errorf("remove failed preview deployment: %w", cleanupErr)})
 			}
 		}
 	}()
 	var output bytes.Buffer
-	args := []string{wrangler, "preview", "--config", configPath, "--name", t.branch, "--json", "--ignore-base-config", "--tag", tag}
-	if err := run(renderer, &output, opts.Stderr, extra, "node", args...); err != nil {
+	if err := run(upload, &output, opts.Stderr, extra, "node", args...); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("cloudflare preview: %w", err)}
 	}
 	var result struct {
-		Preview    previewResource `json:"preview"`
-		Deployment previewResource `json:"deployment"`
+		PreviewID      string   `json:"preview_id"`
+		PreviewURLs    []string `json:"preview_urls"`
+		DeploymentID   string   `json:"deployment_id"`
+		DeploymentURLs []string `json:"deployment_urls"`
 	}
 	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
-		return &ExitError{Code: 3, Err: fmt.Errorf("decode Wrangler preview result: %w", err)}
+		return &ExitError{Code: 3, Err: fmt.Errorf("decode cf preview result: %w", err)}
 	}
-	if result.Preview.ID == "" || result.Deployment.ID == "" {
-		return &ExitError{Code: 3, Err: fmt.Errorf("wrangler omitted preview/deployment identifiers")}
+	deployment = result.DeploymentID
+	if result.PreviewID == "" || result.DeploymentID == "" {
+		return &ExitError{Code: 3, Err: fmt.Errorf("cf omitted preview/deployment identifiers")}
 	}
-	urls := append(slices.Clone(result.Preview.URLs), result.Deployment.URLs...)
-	if len(result.Preview.URLs) == 0 || len(result.Deployment.URLs) == 0 {
+	urls := append(slices.Clone(result.PreviewURLs), result.DeploymentURLs...)
+	if len(result.PreviewURLs) == 0 || len(result.DeploymentURLs) == 0 {
 		return &ExitError{Code: 3, Err: fmt.Errorf("E_PREVIEW_ACCESS: provider returned no active branch or deployment URLs; configure Preview URL routing")}
 	}
 	if err := c.verify(t, artifact, manifest, urls); err != nil {
@@ -88,37 +74,17 @@ func (c *previewClient) publish(t *previewTarget, artifact string, manifest depl
 	return nil
 }
 
-func (c *previewClient) cleanup(t *previewTarget, tag string) error {
-	path := t.workerPath + "/previews/" + url.PathEscape(t.branch)
-	var preview previewResource
-	if _, err := c.api("GET", path, t.uploadToken, nil, &preview); err != nil {
+// cleanup deletes one preview deployment; an already absent one is not an error.
+func (c *previewClient) cleanup(t *previewTarget, deployment string) error {
+	path := t.workerPath + "/previews/" + url.PathEscape(t.branch) + "/deployments/" + url.PathEscape(deployment)
+	if _, err := c.api("DELETE", path, t.uploadToken, nil, nil); err != nil {
 		var apiErr *cfAPIError
 		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
 			return nil
 		}
 		return err
 	}
-	deployments, err := cfList[struct {
-		ID          string            `json:"id"`
-		Annotations map[string]string `json:"annotations"`
-	}](c, path+"/deployments", t.uploadToken)
-	if err != nil {
-		return err
-	}
-	var result error
-	for _, deployment := range deployments {
-		if deployment.Annotations["workers/tag"] != tag {
-			continue
-		}
-		if deployment.ID == "" {
-			result = errors.Join(result, fmt.Errorf("provider omitted failed deployment ID"))
-			continue
-		}
-		if _, err := c.api("DELETE", path+"/deployments/"+url.PathEscape(deployment.ID), t.uploadToken, nil, nil); err != nil {
-			result = errors.Join(result, err)
-		}
-	}
-	return result
+	return nil
 }
 
 type previewProbe struct {

@@ -16,7 +16,7 @@ import (
 )
 
 // PreviewOptions selects an existing artifact for a private branch preview.
-// DryRun performs Access inspection and local Wrangler validation only.
+// DryRun performs Access inspection and local cf validation only.
 type PreviewOptions = DeployOptions
 
 // Preview uploads only after verifying previews-only Cloudflare Access coverage.

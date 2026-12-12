@@ -14,11 +14,12 @@ import (
 	"time"
 
 	"github.com/ymmt2005/cfgb/internal/config"
+	"github.com/ymmt2005/cfgb/internal/version"
 	"github.com/ymmt2005/cfgb/internal/worker"
 )
 
 // DeployOptions selects an existing artifact and the current deployment config.
-// From is relative to Dir. DryRun validates the Wrangler upload without publishing.
+// From is relative to Dir. DryRun validates the upload with cf without publishing.
 type DeployOptions struct {
 	Dir, Config, From string
 	DryRun            bool
@@ -34,7 +35,7 @@ type deployManifest struct {
 	Toolchain          struct {
 		NodeRange               string `json:"nodeRange"`
 		NodeVersion             string `json:"nodeVersion"`
-		WranglerVersion         string `json:"wranglerVersion"`
+		CfVersion               string `json:"cfVersion"`
 		WorkerCompatibilityDate string `json:"workerCompatibilityDate"`
 	} `json:"toolchain"`
 }
@@ -99,7 +100,7 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 	if err != nil {
 		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
 	}
-	if manifest.Toolchain.NodeRange != pins.NodeRange || manifest.Toolchain.WranglerVersion != pins.WranglerVersion || manifest.Toolchain.WorkerCompatibilityDate != worker.CompatibilityDate {
+	if manifest.Toolchain.NodeRange != pins.NodeRange || manifest.Toolchain.CfVersion != pins.CfVersion || manifest.Toolchain.WorkerCompatibilityDate != worker.CompatibilityDate {
 		return &ExitError{Code: 1, Err: fmt.Errorf("E_ARTIFACT: artifact runtime requirements do not match this CFGB toolchain")}
 	}
 	// The installed upload toolchain needs Node, but no installer operation.
@@ -114,15 +115,14 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 	if err != nil {
 		return err
 	}
-	renderer := filepath.Join(workspace, "renderer")
-	wrangler := filepath.Join(renderer, "node_modules", "wrangler", "bin", "wrangler.js")
+	cf := filepath.Join(workspace, "renderer", "node_modules", "cf", "bin", "cf")
 	var versionOut bytes.Buffer
-	extra := []string{"WRANGLER_SEND_METRICS=false", "CI=true"}
-	if err := run(renderer, &versionOut, opts.Stderr, extra, "node", wrangler, "--version"); err != nil {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: probe installed Wrangler: %w", err)}
+	extra := []string{"CF_SEND_TELEMETRY=false", "CI=true"}
+	if err := run(filepath.Join(workspace, "renderer"), &versionOut, opts.Stderr, extra, "node", cf, "--version"); err != nil {
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: probe installed cf: %w", err)}
 	}
-	if strings.TrimSpace(versionOut.String()) != pins.WranglerVersion {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: installed Wrangler must be %s, found %q", pins.WranglerVersion, strings.TrimSpace(versionOut.String()))}
+	if strings.TrimSpace(versionOut.String()) != pins.CfVersion {
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: installed cf must be %s, found %q", pins.CfVersion, strings.TrimSpace(versionOut.String()))}
 	}
 	var target *previewTarget
 	if preview != nil {
@@ -140,23 +140,18 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 			err = errors.Join(err, &ExitError{Code: 3, Err: fmt.Errorf("remove upload workspace %s: %w", upload, removeErr)})
 		}
 	}()
-	rawConfig, err := wranglerConfig(cfg, manifest, artifact, upload, workerName, account)
-	if err != nil {
+	if err := writeBuildOutput(cfg, manifest, artifact, upload, workerName, account, preview != nil); err != nil {
 		return err
 	}
-	configPath := filepath.Join(upload, "wrangler.json")
+	// cf reads the Build Output from .cloudflare/output under its working
+	// directory. Without --force, cf refuses to upload in CI after the Worker
+	// was changed outside CFGB.
+	args := []string{cf, "deploy", "--prebuilt", "--force"}
 	if preview != nil {
-		rawConfig, err = previewConfig(rawConfig)
-		if err != nil {
-			return err
-		}
+		args = []string{cf, "previews", "deploy", "--prebuilt", "--preview-name", branch}
 	}
-	if err := os.WriteFile(configPath, rawConfig, 0o600); err != nil {
-		return &ExitError{Code: 3, Err: fmt.Errorf("write upload configuration: %w", err)}
-	}
-	args := []string{wrangler, "deploy", "--config", configPath, "--no-bundle"}
 	if opts.DryRun {
-		args = append(args, "--dry-run", "--outdir", filepath.Join(upload, "bundle"))
+		args = append(args, "--dry-run")
 	} else {
 		if preview != nil {
 			if err := preview.enable(target); err != nil {
@@ -172,9 +167,9 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 		}()
 	}
 	if preview != nil && !opts.DryRun {
-		return preview.publish(target, artifact, manifest, renderer, wrangler, configPath, opts, run, extra)
+		return preview.publish(target, artifact, manifest, upload, args, opts, run, extra)
 	}
-	if err := run(renderer, opts.Stdout, opts.Stderr, extra, "node", args...); err != nil {
+	if err := run(upload, opts.Stdout, opts.Stderr, extra, "node", args...); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("cloudflare %s: %w", operation, err)}
 	}
 	return nil
@@ -268,85 +263,123 @@ func artifactIO(err error) error {
 	return &ExitError{Code: code, Err: fmt.Errorf("E_ARTIFACT: %w", err)}
 }
 
-func wranglerConfig(cfg *config.File, manifest deployManifest, artifact, upload, name, account string) ([]byte, error) {
+// buildOutputDir is where cf reads Build Output under its working directory.
+const buildOutputDir = ".cloudflare/output/v1"
+
+// writeBuildOutput stages the artifact as cf Build Output under upload: the
+// Worker module unchanged, the site as Static Assets (mounted under the base
+// URL's path) and the Worker settings.
+// A preview never attaches the production custom domain and enables Preview URLs.
+func writeBuildOutput(cfg *config.File, manifest deployManifest, artifact, upload, name, account string, preview bool) error {
 	baseURL := manifest.BaseURL
 	if baseURL == "" { // Artifacts created before baseUrl was recorded use current config.
 		baseURL = cfg.Site.BaseURL
 	}
 	origin, err := url.Parse(cfg.Site.BaseURL)
 	if err != nil {
-		return nil, &ExitError{Code: 2, Err: fmt.Errorf("E_DEPLOY_TARGET: production URL: %w", err)}
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_DEPLOY_TARGET: production URL: %w", err)}
 	}
 	if origin.Hostname() == "" {
-		return nil, &ExitError{Code: 2, Err: fmt.Errorf("E_DEPLOY_TARGET: site.baseUrl must supply the production hostname")}
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_DEPLOY_TARGET: site.baseUrl must supply the production hostname")}
 	}
 	prefix, err := siteBasePath(baseURL)
 	if err != nil {
-		return nil, &ExitError{Code: 1, Err: fmt.Errorf("E_ARTIFACT: base URL: %w", err)}
+		return &ExitError{Code: 1, Err: fmt.Errorf("E_ARTIFACT: base URL: %w", err)}
 	}
-	assets := filepath.Join(artifact, "site")
-	if prefix != "" {
-		assets, err = mountAssets(assets, upload, prefix)
-		if err != nil {
-			return nil, &ExitError{Code: 3, Err: fmt.Errorf("stage prefixed assets: %w", err)}
-		}
+	dir := filepath.Join(upload, filepath.FromSlash(buildOutputDir), "workers", "default")
+	if err := os.MkdirAll(filepath.Join(dir, "bundle"), 0o700); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("create Build Output: %w", err)}
+	}
+	module, err := os.ReadFile(filepath.Join(artifact, "worker", "index.js"))
+	if err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("read Worker module: %w", err)}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bundle", "index.js"), module, 0o600); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("stage Worker module: %w", err)}
+	}
+	if err := stageAssets(filepath.Join(artifact, "site"), filepath.Join(dir, "assets"), prefix); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("stage assets: %w", err)}
 	}
 	workerFirst := []string{prefix + "/", prefix + "/__locale"}
 	if prefix != "" {
 		workerFirst = append(workerFirst, prefix)
 	}
-	return json.MarshalIndent(map[string]any{
-		"name": name, "account_id": account,
-		"main":               filepath.Join(artifact, "worker", "index.js"),
-		"compatibility_date": worker.CompatibilityDate,
-		"workers_dev":        false, "preview_urls": false, "previews": map[string]any{},
-		"routes": []map[string]any{{"pattern": origin.Hostname(), "custom_domain": true}},
+	settings := map[string]any{
+		"name":              name,
+		"compatibilityDate": worker.CompatibilityDate,
+		"workersDev":        false,
+		"previewUrls":       preview,
 		"assets": map[string]any{
-			"directory": assets, "binding": "ASSETS",
-			"html_handling": "auto-trailing-slash", "not_found_handling": "404-page",
-			"run_worker_first": workerFirst,
+			"htmlHandling": "auto-trailing-slash", "notFoundHandling": "404-page",
+			"runWorkerFirst": workerFirst,
 		},
-	}, "", "  ")
+		"env": map[string]any{"ASSETS": map[string]string{"type": "assets"}},
+		"manifest": map[string]any{
+			"type": "complete", "mainModule": "index.js",
+			"modules": map[string]any{"index.js": map[string]string{"type": "esm"}},
+		},
+	}
+	if !preview {
+		settings["domains"] = []string{origin.Hostname()}
+	}
+	root := map[string]any{
+		"producer":     map[string]string{"name": "cfgb", "version": version.Version},
+		"settings":     map[string]string{"accountId": account},
+		"buildContext": map[string]bool{"isPreview": preview},
+	}
+	for file, value := range map[string]any{filepath.Join(dir, "worker.config.json"): settings, filepath.Join(upload, filepath.FromSlash(buildOutputDir), "config.json"): root} {
+		raw, err := json.MarshalIndent(value, "", "  ")
+		if err != nil {
+			return &ExitError{Code: 3, Err: fmt.Errorf("encode Build Output: %w", err)}
+		}
+		if err := os.WriteFile(file, raw, 0o600); err != nil {
+			return &ExitError{Code: 3, Err: fmt.Errorf("write Build Output: %w", err)}
+		}
+	}
+	return nil
 }
 
-// Static Assets has no mount-prefix option. Stage prefixed files without
-// changing their bytes; _headers and _redirects remain at the assets root.
-func mountAssets(site, upload, prefix string) (assets string, err error) {
+// stageAssets copies the site into assets without changing its bytes. Static
+// Assets has no mount-prefix option, so a prefixed site is staged under the
+// prefix; _headers and _redirects remain at the assets root.
+func stageAssets(site, assets, prefix string) (err error) {
 	path, err := url.PathUnescape(strings.TrimPrefix(prefix, "/"))
 	if err != nil {
-		return "", err
+		return err
 	}
-	assets = filepath.Join(upload, "assets")
 	if err := os.Mkdir(assets, 0o700); err != nil {
-		return "", err
+		return err
 	}
 	src, err := os.OpenRoot(site)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer func() { err = errors.Join(err, src.Close()) }()
 	dest, err := os.OpenRoot(assets)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer func() { err = errors.Join(err, dest.Close()) }()
+	if path == "" {
+		return copyRootToRoot(src, ".", dest, ".")
+	}
 	if err := copyRootToRoot(src, ".", dest, filepath.FromSlash(path)); err != nil {
-		return "", err
+		return err
 	}
 	for _, special := range []string{"_headers", "_redirects", "404.html"} {
 		if _, err := src.Stat(special); os.IsNotExist(err) {
 			continue
 		} else if err != nil {
-			return "", err
+			return err
 		}
 		if err := copyRootToRoot(src, special, dest, special); err != nil {
-			return "", err
+			return err
 		}
 		if special != "404.html" {
 			if err := dest.Remove(filepath.Join(filepath.FromSlash(path), special)); err != nil {
-				return "", err
+				return err
 			}
 		}
 	}
-	return assets, nil
+	return nil
 }

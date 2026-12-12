@@ -36,8 +36,8 @@ type previewHarness struct {
 	failPath, leakPath, wrongPath                     string
 	cleanupFail, noURLs, badJSON, uploadFail          bool
 	loginRedirect, authorizedRedirect, unexpectedHost bool
-	tag                                               string
 	uploads                                           int
+	branch                                            string // the expected preview name
 }
 
 func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previewHarness) {
@@ -54,6 +54,7 @@ func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previ
 			status   int
 			location string
 		}{"/blog space/": {302, "/blog%20space/en/"}, "/blog space": {302, "/blog%20space/en/"}},
+		branch:   "feature/diagram",
 		apps:     []accessApp{{ID: "app", Type: "self_hosted", Destinations: []accessDestination{{Type: "preview_worker", WorkerID: "worker-id"}}}},
 		policies: []accessPolicy{{Decision: "allow"}, {Decision: "non_identity", Include: []accessRule{{AnyValidServiceToken: &struct{}{}}}}},
 		files:    map[string]string{"/blog space/en/": "edited site bytes", "/blog space/image.svg": "<svg/>", "/blog space/en/feed.xml": "<feed/>", "/blog space/pagefind/pagefind.js": "real index script bytes"},
@@ -171,8 +172,6 @@ func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previ
 				return
 			}
 			result = map[string]any{}
-		case strings.HasSuffix(r.URL.Path, "/deployments"):
-			result = []map[string]any{{"id": "earlier-deployment", "annotations": map[string]string{"workers/tag": "previous-success"}}, {"id": "failed-deployment", "annotations": map[string]string{"workers/tag": h.tag}}}
 		case strings.Contains(r.URL.Path, "/previews/"):
 			result = map[string]string{"id": "preview-id"}
 		default:
@@ -203,43 +202,27 @@ func (h *previewHarness) run(t *testing.T, manifest deployManifest) toolCommand 
 	return func(dir string, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
 		t.Helper()
 		if slices.Contains(args, "--version") {
-			_, err := io.WriteString(stdout, manifest.Toolchain.WranglerVersion)
+			_, err := io.WriteString(stdout, manifest.Toolchain.CfVersion)
 			return err
 		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.uploads++
-		if slices.Contains(args, "--dry-run") {
-			if args[1] != "deploy" {
-				t.Fatalf("dry run must use Wrangler local validation: %v", args)
-			}
-			return nil
-		}
-		if args[1] != "preview" || args[slices.Index(args, "--name")+1] != "feature/diagram" || !slices.Contains(args, "--ignore-base-config") {
+		if !slices.Equal(args[1:6], []string{"previews", "deploy", "--prebuilt", "--preview-name", h.branch}) {
 			t.Fatalf("preview arguments: %v", args)
 		}
-		h.tag = args[slices.Index(args, "--tag")+1]
-		raw, err := os.ReadFile(args[slices.Index(args, "--config")+1])
-		if err != nil {
-			t.Fatal(err)
+		out := readBuildOutput(t, dir)
+		if out.Worker.Domains != nil || out.Worker.PreviewURLs == nil || !*out.Worker.PreviewURLs || !out.Root.BuildContext.IsPreview {
+			t.Fatalf("preview Build Output: %+v %+v", out.Root, out.Worker)
 		}
-		var cfg struct {
-			Routes      json.RawMessage
-			PreviewURLs bool `json:"preview_urls"`
-			NoBundle    bool `json:"no_bundle"`
-			Assets      struct{ Directory string }
-		}
-		if err := json.Unmarshal(raw, &cfg); err != nil {
-			t.Fatal(err)
-		}
-		if cfg.Routes != nil || !cfg.PreviewURLs || !cfg.NoBundle {
-			t.Fatalf("preview config: %s", raw)
-		}
-		if raw, err := os.ReadFile(filepath.Join(cfg.Assets.Directory, "blog space", "en", "index.html")); err != nil || string(raw) != "edited site bytes" {
+		if raw, err := os.ReadFile(filepath.Join(out.Dir, "assets", "blog space", "en", "index.html")); err != nil || string(raw) != "edited site bytes" {
 			t.Fatalf("prefixed staged bytes: %s %v", raw, err)
 		}
+		if slices.Contains(args, "--dry-run") {
+			return nil
+		}
 		if h.uploadFail {
-			return fmt.Errorf("Wrangler upload sentinel")
+			return fmt.Errorf("cf upload sentinel")
 		}
 		if h.badJSON {
 			_, err := io.WriteString(stdout, "invalid provider output")
@@ -252,7 +235,7 @@ func (h *previewHarness) run(t *testing.T, manifest deployManifest) toolCommand 
 		if h.unexpectedHost {
 			urls = []string{"https://outside.invalid"}
 		}
-		return json.NewEncoder(stdout).Encode(map[string]any{"preview": previewResource{ID: "preview-id", URLs: urls}, "deployment": previewResource{ID: "failed-deployment", URLs: []string{"https://deployment.example.com"}}})
+		return json.NewEncoder(stdout).Encode(map[string]any{"type": "preview", "version": 1, "preview_id": "preview-id", "preview_urls": urls, "deployment_id": "failed-deployment", "deployment_urls": []string{"https://deployment.example.com"}})
 	}
 }
 
@@ -370,7 +353,7 @@ func TestPreviewAccessFailuresBeforeMutation(t *testing.T) {
 }
 
 func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
-	for _, kind := range []string{"anonymous HTML", "anonymous media", "anonymous feed", "anonymous Pagefind", "authorized wrong bytes", "no active URLs", "invalid Wrangler output", "upload error", "cleanup error", "unexpected host", "authorized redirect"} {
+	for _, kind := range []string{"anonymous HTML", "anonymous media", "anonymous feed", "anonymous Pagefind", "authorized wrong bytes", "no active URLs", "invalid cf output", "upload error", "cleanup error", "unexpected host", "authorized redirect"} {
 		t.Run(kind, func(t *testing.T) {
 			opts, m, workspace, h := previewFixture(t)
 			var stdout bytes.Buffer
@@ -392,12 +375,12 @@ func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
 				h.authorizedRedirect = true
 			case "no active URLs":
 				h.noURLs = true
-			case "invalid Wrangler output":
+			case "invalid cf output":
 				h.badJSON = true
 			case "upload error":
 				h.uploadFail = true
 			case "cleanup error":
-				h.uploadFail = true
+				h.leakPath = "/blog space/en/"
 				h.cleanupFail = true
 			}
 			err := uploadArtifact(opts, h.run(t, m), h.client)
@@ -408,7 +391,7 @@ func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
 			if stdout.Len() != 0 {
 				t.Fatalf("failed preview printed readiness: %s", stdout.String())
 			}
-			if kind == "cleanup error" && (!strings.Contains(err.Error(), "Wrangler upload sentinel") || !strings.Contains(err.Error(), "remove failed preview")) {
+			if kind == "cleanup error" && (!strings.Contains(err.Error(), "post-upload verification") || !strings.Contains(err.Error(), "remove failed preview")) {
 				t.Fatalf("lost primary/cleanup failure: %v", err)
 			}
 			if _, err := os.Stat(workspace); !os.IsNotExist(err) {
@@ -425,8 +408,10 @@ func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
 					deleted = true
 				}
 			}
-			if !deleted {
-				t.Fatal("failed deployment cleanup not attempted")
+			// Without a reported deployment ID there is nothing to identify,
+			// so a failed upload or unreadable result deletes nothing.
+			if reported := kind != "upload error" && kind != "invalid cf output"; deleted != reported {
+				t.Fatalf("cleanup attempted %t, want %t", deleted, reported)
 			}
 		})
 	}
@@ -535,6 +520,7 @@ func TestPreviewDetachedAndCustomProductionBranch(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Setenv("WORKERS_CI_BRANCH", "release") // Live Git branch takes precedence.
+				h.branch = "main"
 			}
 			if err := uploadArtifact(opts, h.run(t, m), h.client); err != nil {
 				t.Fatal(err)

@@ -14,12 +14,12 @@ when implementation begins and pinned in that repository.
 - [Workers Builds event subscriptions](https://developers.cloudflare.com/workers/ci-cd/builds/event-subscriptions/): examples use prefixed build identifiers; CFGB stores those values as an opaque diagnostic `buildUUID` and does not use them as workspace paths.
 - [Workers Builds image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/): `NODE_VERSION`, dependency-install override and runner platform.
 - [Workers Builds branches](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/): production versus Preview builds and current preview command.
-- [Worker Previews](https://developers.cloudflare.com/workers/previews/): Wrangler 4.135.0+ minimum; branch/deployment URLs are public unless Access protects them.
-- [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): required top-level Worker compatibility date; independent `workers_dev` and `preview_urls`, including omitted-setting behavior.
-- [Worker Version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/): `preview_urls` also enables Version URLs; include these in Access coverage.
-- [Worker Preview configuration](https://developers.cloudflare.com/workers/previews/configuration/): top-level assets/runtime settings and explicit empty `previews` for Workers without Preview-specific bindings.
+- [Worker Previews](https://developers.cloudflare.com/workers/previews/): branch/deployment URLs are public unless Access protects them.
+- [Cloudflare CLI](https://developers.cloudflare.com/cf/): `cf deploy --prebuilt` and `cf previews deploy --prebuilt` upload Build Output without building; `--force` allows an upload in CI after remote Worker changes; `cf previews deploy` prints preview and deployment IDs and URLs as JSON.
+- [cf project configuration](https://developers.cloudflare.com/cf/projects/cloudflare-config/): Worker `compatibilityDate`, `workersDev`, `previewUrls` (Preview URLs also enable Version URLs; include these in Access coverage), `domains` and Static Assets settings, the fields Build Output carries.
+- [Build Output reader](https://github.com/cloudflare/workers-sdk/tree/main/packages/build-output-utils/src): the strict `.cloudflare/output/v1` layout and schema that `cf` reads.
 - [Workers Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/): Worker-level previews-only `preview_worker` destinations and hostname-specific alternatives.
-- [Wrangler Worker commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/): explicit Preview `--name` rather than temporary-checkout branch inference.
+- [cf in CI](https://developers.cloudflare.com/cf/ci/): explicit `--preview-name` rather than branch inference; `CF_SEND_TELEMETRY=false`; `CI=true` avoids prompts.
 - [Static Assets Worker routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/): selective Worker-first routing and ASSETS binding.
 - [Static site generation routing](https://developers.cloudflare.com/workers/static-assets/routing/static-site-generation/): hierarchical `404-page` fallback and 404 status.
 - [Static Assets headers](https://developers.cloudflare.com/workers/static-assets/headers/): static `_headers`; Worker responses need their own headers.

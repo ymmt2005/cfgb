@@ -216,8 +216,7 @@ result URLs, together with browser runtime/resource errors even when an action
 throws. A native-browser regression holds a real index response to exercise this
 boundary. Checks fail on runtime/resource errors, CSP violations, remote
 requests, incorrect locale selection or lost hosting prefixes. This is mandatory
-in the Node 24/npm CI job, which installs the pinned browser dependencies;
-other toolchain jobs retain the non-browser corpus checks.
+in the `typescript` CI job, which installs the pinned browser dependencies.
 
 To run corpus search locally from this checkout after browser setup:
 
@@ -316,12 +315,14 @@ must equal `deploy.productionBranch`; a detached Workers Builds checkout uses
 require a matching commit/clean worktree.
 
 Deployment checks the manifest format, completed render/Pagefind checks,
-publication snapshot, actual Node runtime, and exact installed Wrangler. The
+publication snapshot, actual Node runtime, and exact installed `cf`. The
 snapshot requires summaries and rejects future publication/update timestamps.
 It uses `CFGB_CF_WORKER_NAME`, `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN`, generates a private temporary Wrangler config, and calls
-the retained session's Wrangler through Node with `deploy --no-bundle`.
-The current site's hostname becomes a custom domain. The config binds `ASSETS`,
+`CLOUDFLARE_API_TOKEN`, stages private temporary `cf` Build Output (the Worker
+module unchanged, the site as assets, and the Worker settings), and calls the
+retained session's `cf` through Node with `deploy --prebuilt --force` in that
+directory. `--force` replaces remote changes made to the Worker outside CFGB.
+The current site's hostname becomes a custom domain. The Build Output binds `ASSETS`,
 uses release-pinned compatibility, selective Worker-first locale routes,
 trailing-slash handling and nearest-directory 404s, disables production
 `workers.dev` and Preview/Version URLs. Enabling Preview/Version URLs requires
@@ -330,7 +331,7 @@ the private-preview Access preflight below.
 The build manifest now records its effective `baseUrl`. For a hosting prefix,
 deployment stages byte-preserving copies under that path while retaining
 `_headers` and `_redirects` at the Static Assets root. Root-hosted assets are
-passed directly from the artifact. Both slashless and slash-terminated prefixed
+copied unchanged. Both slashless and slash-terminated prefixed
 roots invoke locale negotiation. Worker delegation preserves the original
 request URL, including the prefix, so it matches the mounted files. Upload
 staging is always cleaned up. Actual
@@ -338,15 +339,15 @@ upload consumes the toolchain on success/failure; failed preflight and
 `--dry-run` preserve it for retry. The original temporary filesystem and a compatible Node
 runtime are required; transferred-toolchain recreation remains planned.
 
-Corpus acceptance executes the real pinned Wrangler's dry run against normal
+Corpus acceptance executes the real pinned `cf`'s dry run against normal
 and prefixed artifacts with operator-edited HTML, checks the selected files and
 verifies the entire supplied artifact stays unchanged. Unit tests cover
 production/publication gates, runtime/session checks, asset mount layout, and
-success/failure cleanup without a remote upload. The pinned local Worker/Static
-Assets runtime also exercises locale redirects, operator-edited HTML, Pagefind
+success/failure cleanup without a remote upload. The staged Build Output is also
+served by the Miniflare that the pinned `cf` installs, which exercises locale redirects, operator-edited HTML, Pagefind
 assets and non-navigation missing-page/media 404 responses on both mount layouts.
-The Node 24/npm job requires Playwright navigation against the real local
-Wrangler server, verifies the actual `Sec-Fetch-Mode: navigate` request header,
+The `typescript` CI job requires Playwright navigation against that local
+Miniflare server, verifies the actual `Sec-Fetch-Mode: navigate` request header,
 and checks the response status and localized 404 body. Node fetch covers CORS
 requests only; manually setting its header does not produce navigation.
 Prefixed coverage includes a Worker build without a static root
@@ -369,25 +370,28 @@ hostname policies do not need service-token access; actual hostname overrides,
 network/device conditions and secret validity remain request checks.
 
 A real upload enables Preview URLs only after that gate and keeps production
-workers.dev off. The generated config has no production routes, uses
-`no_bundle: true`, and Wrangler receives the original branch, JSON output, an
-attempt tag and `--ignore-base-config`. Output is captured until HTTPS probes on
+workers.dev off. The preview Build Output names no production domain and
+records `isPreview`; `cf previews deploy --prebuilt` receives the original
+branch as `--preview-name` and prints JSON. `cf` has no option to ignore a
+dashboard Preview base configuration. Output is captured until HTTPS probes on
 every returned branch/deployment host show anonymous denial and authenticated
 published bytes, including media, feeds and Pagefind assets. Locale entry 302s
 and generated alias 301s are checked against expected same-site destinations,
 including for static artifacts with fallback redirect HTML. They retain anonymous
 denial checks. Printed entry URLs include the artifact's escaped hosting prefix. Probes do not follow
 redirects or send credentials to hosts outside the verified Worker coverage.
-Failure cleanup locates the attempt's tag through the provider API and deletes
-only those deployments, even if Wrangler's output was incomplete. It preserves
-prior deployments and reports cleanup failures with the original error.
+Failure cleanup deletes only the deployment whose ID `cf` reported. When `cf`
+fails before reporting an ID, or its output cannot be read, the deployment
+cannot be identified and is left in place. Cleanup preserves prior deployments and reports cleanup failures
+with the original error.
 
-Preview dry runs perform read-only inspection and local Wrangler validation;
-production dry runs remain credential-free. Corpus acceptance validates both
-configurations using the real pinned Wrangler on normal and prefixed artifacts.
+Preview dry runs perform read-only inspection and a local `cf previews deploy
+--dry-run`, which checks only its arguments; production dry runs validate the
+Build Output and remain credential-free. Corpus acceptance runs both with the
+real pinned `cf` on normal and prefixed artifacts.
 Local HTTPS provider tests cover preflight ordering, policy/group inspection,
 anonymous leaks, authenticated response bytes, host/redirect handling and cleanup.
-Corpus acceptance also runs the readiness plan against real Wrangler Static
+Corpus acceptance also runs the readiness plan against Miniflare's Static
 Assets/Worker routing for both default and static artifacts.
 These tests do not claim a live Cloudflare Access deployment has been exercised.
 Automatic PR orchestration, closed-PR cleanup, transferred-toolchain recreation

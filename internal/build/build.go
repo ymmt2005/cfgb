@@ -28,13 +28,10 @@ import (
 // minimumNpmVersion is the oldest npm whose install scripts are opt-in.
 const minimumNpmVersion = "12.0.0"
 
-// minimumWranglerVersion is the oldest Wrangler that can create Worker Previews.
-const minimumWranglerVersion = "4.135.0"
-
 // testedNodeVersion and testedNpmVersion are the releases exercised by CI.
 // They are recorded in the manifest and named in errors.
 const (
-	testedNodeVersion = "24.21.0"
+	testedNodeVersion = "26.15.0"
 	testedNpmVersion  = "12.2.0"
 )
 
@@ -68,7 +65,7 @@ type Options struct {
 type releasePins struct {
 	NodeRange       string
 	RendererVersion string
-	WranglerVersion string
+	CfVersion       string
 }
 
 // toolchainCheck records the installed Node.js and npm versions.
@@ -293,21 +290,13 @@ func loadToolchain() (releasePins, error) {
 	if strings.TrimSpace(pkg.Engines.Node) == "" {
 		return pins, fmt.Errorf("renderer engines.node is required")
 	}
-	wrangler := pkg.Dependencies["wrangler"]
-	parsed, err := parseSemver(wrangler)
-	if err != nil {
-		return pins, fmt.Errorf("renderer wrangler dependency must be an exact semantic version, found %q", wrangler)
-	}
-	floor, err := parseSemver(minimumWranglerVersion)
-	if err != nil {
-		return pins, err
-	}
-	if compareSemver(parsed, floor) < 0 {
-		return pins, fmt.Errorf("wrangler >= %s is required, found %s", minimumWranglerVersion, wrangler)
+	cf := pkg.Dependencies["cf"]
+	if _, err := parseSemver(cf); err != nil {
+		return pins, fmt.Errorf("renderer cf dependency must be an exact semantic version, found %q", cf)
 	}
 	pins.NodeRange = pkg.Engines.Node
 	pins.RendererVersion = pkg.Version
-	pins.WranglerVersion = wrangler
+	pins.CfVersion = cf
 	return pins, nil
 }
 
@@ -1045,7 +1034,7 @@ func manifestJSON(cfg *config.File, pins releasePins, tc toolchainCheck, workspa
 			"nodeRange":               pins.NodeRange,
 			"testedNodeVersion":       testedNodeVersion,
 			"npmVersion":              testedNpmVersion,
-			"wranglerVersion":         pins.WranglerVersion,
+			"cfVersion":               pins.CfVersion,
 			"workerCompatibilityDate": worker.CompatibilityDate,
 			"rendererVersion":         pins.RendererVersion,
 			"nodeVersion":             tc.Node,

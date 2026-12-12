@@ -112,7 +112,7 @@ The default build retains Worker locale negotiation and `_redirects` handling.
 
 
 CFGB owns the embedded renderer, Worker, lockfile and artifact integration checks.
-Content repositories require no package.json, Astro files, Wrangler files or
+Content repositories require no package.json, Astro files, Cloudflare files or
 custom executable build scripts. `build` creates a fresh workspace with
 `os.MkdirTemp("", "cfgb-build-*")`, extracts implementation files there, stages
 configured content, parses article front matter and
@@ -128,7 +128,7 @@ remote image fetch or source mutation occurs. Node.js remains required in v1.
 The [build runtime contract](10-build-runtime.md) defines bootstrap, runtime
 requirements, retained toolchain sessions and diagnostic source metadata. Build
 checks the actual Node range and requires npm >= 12 before
-installing frozen dependencies. Its installed Wrangler survives for the same
+installing frozen dependencies. Its installed `cf` survives for the same
 build's upload command, outside the content repository and deployable artifact.
 
 `--out` may be inside or outside the repository; relative paths resolve from the
@@ -182,7 +182,7 @@ The manifest carries no configuration, input, or output hashes.
 Never include credentials or raw private source exports.
 
 `deploy` and `preview` check required files, artifact-format compatibility,
-completed checks, and the runtime versions needed to run the supported Wrangler.
+completed checks, and the runtime versions needed to run the supported `cf`.
 They upload the supplied artifact, including bytes an operator edited after the
 build. CFGB does not rebuild the site and does not change those bytes.
 Production also validates the publication snapshot against the current time,
@@ -196,8 +196,9 @@ transfer, and the deployment environment as operator-trusted. Verification of
 the CFGB executable remains the release and setup-Action contract.
 
 Production and private-preview uploads are implemented. `--from` is required and relative to the
-invocation's working directory. `--dry-run` runs the pinned Wrangler's upload
+invocation's working directory. `--dry-run` runs the pinned `cf`'s upload
 validation without a remote upload or API token, while retaining the toolchain.
+For a preview, `cf` checks only the arguments of a dry run.
 Preview `--dry-run` additionally performs read-only Access/Worker inspection and
 requires API and readiness-service credentials; it never enables URLs or uploads.
 Actual upload success/failure consumes the toolchain; preflight failures preserve
@@ -212,15 +213,14 @@ For a prefix, staging copies assets beneath that path and keeps `_headers` and
 `_redirects` at the Static Assets root. Supplied artifact bytes remain unchanged.
 
 `CFGB_CF_WORKER_NAME` supplies the target Worker; `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN` configure the Wrangler adapter. Generate Wrangler config
-in a disposable upload workspace from the artifact and trusted target settings.
-Its top-level `compatibility_date` comes from release-pinned
-`workerCompatibilityDate`, recorded in the artifact; v1 always generates
-`workers_dev: false`, `previews: {}` and top-level assets. Production deployment
-sets `preview_urls: false`. Preview enables Preview/Version URLs only after
+`CLOUDFLARE_API_TOKEN` configure `cf`. Generate `cf` Build Output in a
+disposable upload workspace from the artifact and trusted target settings.
+Its `compatibilityDate` comes from release-pinned `workerCompatibilityDate`,
+recorded in the artifact; v1 always generates `workersDev: false` and Static
+Assets. Production deployment sets `previewUrls: false`. Preview enables Preview/Version URLs only after
 verified Access coverage, using the Worker API before the artifact upload; the
 production custom domain stays public. See the runtime contract.
-Use the retained toolchain session's Wrangler; a temporary upload config does not
+Use the retained toolchain session's `cf`; temporary Build Output does not
 reinstall or lose that toolchain. When `WORKERS_CI_COMMIT_SHA`,
 `WORKERS_CI_BRANCH`, or `WORKERS_CI_BUILD_UUID` is available, record it as
 diagnostic metadata, including a branch name on a detached checkout. A missing
@@ -234,13 +234,15 @@ token-ID policies may need Access: Service Tokens Read to resolve the client ID;
 a compatible alternative policy can avoid that lookup. Runtime-dependent
 conditions and the supplied secret are checked on actual preview requests.
 Preserve the original branch when creating a Preview; the temporary workspace
-must not change its identity. Use CFGB's pinned Wrangler dependency, never an
+must not change its identity. Use CFGB's pinned `cf` dependency, never an
 unpinned npx download. None of these credentials becomes a visitor-runtime secret.
 
-Private previews use `wrangler preview --name <current-branch> --json` with the
-retained pinned toolchain, `no_bundle: true`, and `--ignore-base-config`. They do
-not attach a production custom domain or import a dashboard Preview base config.
-A unique attempt tag identifies only the deployment to remove on failure. Ready URLs include the artifact mount path, preserving URL escaping. No
+Private previews use `cf previews deploy --prebuilt --preview-name
+<current-branch>` with the retained pinned toolchain and preview Build Output.
+They do not attach a production custom domain. `cf` has no option to ignore a
+dashboard Preview base configuration; CFGB does not create one. The deployment
+ID that `cf` reports identifies the only deployment to remove on failure; if
+`cf` fails before reporting it, that deployment is left in place. Ready URLs include the artifact mount path, preserving URL escaping. No
 ready URL is printed until all returned branch/deployment hosts deny anonymous
 requests and serve the supplied published asset bytes with service credentials,
 or return the expected Worker locale/generated alias redirect. Redirect checks
@@ -253,7 +255,7 @@ Diagnostic codes: `E_ARTIFACT` for a missing required file, a corrupt artifact, 
 an unsupported runtime requirement such as `workerCompatibilityDate`,
 `E_DEPLOY_TARGET` for branch/target errors,
 and `E_PREVIEW_ACCESS` for absent/unverifiable Access coverage. `E_TOOLCHAIN`
-(exit 2) identifies missing/incompatible Node, npm, Wrangler or toolchain sessions.
+(exit 2) identifies missing/incompatible Node, npm, `cf` or toolchain sessions.
 Publication content failures retain the same `E_*` codes as `validate --publish`. Missing build/upload prerequisites
 are configuration failures (exit 2); remote upload failures and actual artifact
 filesystem I/O failures use exit 3. Missing required artifact files use exit 1. Gate
