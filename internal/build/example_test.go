@@ -11,20 +11,26 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ymmt2005/cfgb/internal/exampletest"
 )
 
-func TestExampleCorpus(t *testing.T) {
+// requireRendererToolchain skips the test when Node.js or npm is missing,
+// unless CFGB_REQUIRE_EXAMPLE=1 makes the toolchain mandatory.
+func requireRendererToolchain(t *testing.T) {
+	t.Helper()
 	if _, err := exec.LookPath("node"); err != nil || exec.Command("npm", "-v").Run() != nil {
 		if os.Getenv("CFGB_REQUIRE_EXAMPLE") == "1" {
 			t.Fatal("node and npm are required")
 		}
 		t.Skip("node or npm is not installed")
 	}
+}
+
+func TestExampleCorpus(t *testing.T) {
+	requireRendererToolchain(t)
 	root := exampletest.Root(t)
 	out := filepath.Join(t.TempDir(), "artifact")
 	t.Cleanup(func() {
@@ -200,7 +206,7 @@ func TestExampleCorpus(t *testing.T) {
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if !npmAtLeast12(manifest.Toolchain.ObservedNpmVersion) {
+	if requireMinimumVersion("npm", manifest.Toolchain.ObservedNpmVersion, minimumNpmVersion, testedNpmVersion) != nil {
 		t.Fatalf("toolchain = %+v", manifest.Toolchain)
 	}
 	t.Run("final output failure retains artifact and toolchain", func(t *testing.T) {
@@ -445,10 +451,4 @@ process.stdout.write(JSON.stringify(added.file.meta));
 		t.Fatalf("pagefind meta: %v\n%s", err, out)
 	}
 	return meta["published"]
-}
-
-func npmAtLeast12(version string) bool {
-	got, _, _ := strings.Cut(version, ".")
-	n, err := strconv.Atoi(got)
-	return err == nil && n >= 12
 }

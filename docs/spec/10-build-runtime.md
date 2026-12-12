@@ -46,7 +46,7 @@ range. npm >= 12.0.0 is the installer floor. The tested Node and npm releases
 are `24.21.0` and `12.2.0`; the manifest records them. The exact `wrangler` dependency is the
 Wrangler pin, and it must be at least 4.135.0. `workerCompatibilityDate` is the
 Workers runtime date pinned with the Worker source, in `YYYY-MM-DD` form. The
-lockfiles are the dependency pins. A compatible Node range such as `24.x` is
+lockfile is the dependency pin. A compatible Node range such as `24.x` is
 illustrative, not an already selected runtime. The actual versions are verified
 when releasing CFGB.
 
@@ -101,7 +101,7 @@ executable bytes from the same exact immutable CFGB release.
 
 ## Node, npm and toolchain workspace
 
-Node.js is not pinned by a JavaScript package lockfile. npm >= 12 is the default
+Node.js is not pinned by a JavaScript package lockfile. npm >= 12 is the
 installer because that release makes dependency install scripts opt-in. Before
 dependency install, `build` checks the actual Node runtime against the renderer's
 `engines.node` and requires the actual npm to be >= 12.0.0. npm 11 and older still

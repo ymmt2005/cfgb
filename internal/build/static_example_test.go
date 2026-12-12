@@ -2,7 +2,6 @@ package build
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,12 +10,7 @@ import (
 )
 
 func TestExampleStaticHost(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil || exec.Command("npm", "-v").Run() != nil {
-		if os.Getenv("CFGB_REQUIRE_EXAMPLE") == "1" {
-			t.Fatal("renderer toolchain is required")
-		}
-		t.Skip("renderer toolchain is unavailable")
-	}
+	requireRendererToolchain(t)
 	root := exampletest.Root(t)
 	out := filepath.Join(t.TempDir(), "artifact")
 	if err := Run(Options{Dir: root, Out: out, Static: true, BaseURL: "https://example.invalid/blog/"}); err != nil {

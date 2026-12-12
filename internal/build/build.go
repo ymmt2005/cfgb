@@ -268,8 +268,8 @@ func installDependencies(dir string, stdout, stderr io.Writer) error {
 	if _, err := fmt.Fprintln(stdout, "installing renderer dependencies with npm"); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("write progress: %w", err)}
 	}
-	if err := installRenderer(dir, stdout, stderr); err != nil {
-		return &ExitError{Code: 3, Err: err}
+	if err := command(dir, stdout, stderr, nil, "npm", "ci"); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("npm ci: %w", err)}
 	}
 	return nil
 }
@@ -334,13 +334,6 @@ func checkToolchain(pins releasePins) (toolchainCheck, error) {
 	}
 	tc.NpmVersion = npm
 	return tc, nil
-}
-
-func installRenderer(dir string, stdout, stderr io.Writer) error {
-	if err := command(dir, stdout, stderr, nil, "npm", "ci"); err != nil {
-		return fmt.Errorf("npm ci: %w", err)
-	}
-	return nil
 }
 
 func renderSite(dir string, stdout, stderr io.Writer, env []string) error {
