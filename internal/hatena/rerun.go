@@ -109,17 +109,24 @@ func (p *planner) classifyRepository(cfg *config.File) (err error) {
 // checkExistingSlugs makes a blocker of each variant whose locale and slug an
 // existing article at another path uses: build rejects the pair with
 // E_SLUG_DUPLICATE. Articles are found where build looks for them,
-// posts/<year>/<key>/<locale>.md; a file that is not a valid article is left
-// to its own conflict or to build.
+// posts/<year>/<key>/<locale>.md, following symlinks inside the repository as
+// build's staging does; a file that is not a valid article is left to its own
+// conflict or to build.
 func (p *planner) checkExistingSlugs(r *repository, locales map[string]bool) error {
 	posts := path.Join(r.content, "posts")
+	existing := map[[2]string][]string{} // (locale, slug) -> every <year>/<key>
 	years, err := readRootDir(r.root, posts)
 	if err != nil {
 		return err
 	}
-	existing := map[[2]string]string{} // (locale, slug) -> <year>/<key>
 	for _, year := range years {
-		if !year.IsDir() || !frontmatter.IsYear(year.Name()) {
+		if !frontmatter.IsYear(year.Name()) {
+			continue
+		}
+		if dir, err := isRootDir(r.root, path.Join(posts, year.Name())); err != nil || !dir {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		keys, err := readRootDir(r.root, path.Join(posts, year.Name()))
@@ -127,40 +134,68 @@ func (p *planner) checkExistingSlugs(r *repository, locales map[string]bool) err
 			return err
 		}
 		for _, key := range keys {
-			if !key.IsDir() {
+			group := path.Join(year.Name(), key.Name())
+			if dir, err := isRootDir(r.root, path.Join(posts, group)); err != nil || !dir {
+				if err != nil {
+					return err
+				}
 				continue
 			}
-			group := path.Join(year.Name(), key.Name())
 			files, err := readRootDir(r.root, path.Join(posts, group))
 			if err != nil {
 				return err
 			}
 			for _, file := range files {
 				locale, ok := strings.CutSuffix(file.Name(), ".md")
-				if !ok || file.IsDir() || !locales[locale] {
+				if !ok || !locales[locale] {
 					continue
 				}
-				raw, err := r.root.ReadFile(path.Join(posts, group, file.Name()))
-				if errors.Is(err, fs.ErrNotExist) {
-					continue // a dangling symlink
+				name := path.Join(posts, group, file.Name())
+				info, err := r.root.Stat(name)
+				if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
+					continue // a dangling symlink or a directory: not an article
 				}
 				if err != nil {
 					return &build.ExitError{Code: 3, Err: fmt.Errorf("read existing article: %w", err)}
 				}
+				raw, err := r.root.ReadFile(name)
+				if err != nil {
+					return &build.ExitError{Code: 3, Err: fmt.Errorf("read existing article: %w", err)}
+				}
 				if meta, _, err := frontmatter.ReadArticle(bytes.NewReader(raw)); err == nil {
-					existing[[2]string{locale, meta.Slug}] = group
+					k := [2]string{locale, meta.Slug}
+					existing[k] = append(existing[k], group)
 				}
 			}
 		}
 	}
 	for _, g := range p.groups {
 		for _, v := range g.variants {
-			if group, ok := existing[[2]string{v.entry.Locale, v.slug}]; ok && group != g.key {
-				v.note("blocker", "slug-exists", "slug %q is already used in %s by posts/%s", v.slug, v.entry.Locale, group)
+			var others []string
+			for _, group := range existing[[2]string{v.entry.Locale, v.slug}] {
+				if group != g.key {
+					others = append(others, "posts/"+group)
+				}
+			}
+			if len(others) > 0 {
+				v.note("blocker", "slug-exists", "slug %q is already used in %s by %s", v.slug, v.entry.Locale, strings.Join(others, ", "))
 			}
 		}
 	}
 	return nil
+}
+
+// isRootDir reports whether name, following symlinks inside root, is a
+// directory; a dangling symlink is not.
+func isRootDir(root *os.Root, name string) (bool, error) {
+	info, err := root.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, &build.ExitError{Code: 3, Err: fmt.Errorf("stat %s: %w", name, err)}
+	}
+	return info.IsDir(), nil
 }
 
 // readRootDir lists a directory of root; an absent directory is empty.

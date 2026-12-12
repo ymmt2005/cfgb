@@ -836,3 +836,54 @@ func TestPlanBlocksSlugsOfExistingArticles(t *testing.T) {
 		t.Errorf("blockers = %q, want %q", codes, want)
 	}
 }
+
+// Existing articles are found through symlinked year and key directories, as
+// build stages them, and an article at the planned path does not hide another
+// one with the same slug.
+func TestPlanFindsEveryExistingSlug(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		place func(t *testing.T, repo, article string)
+		want  string
+	}{
+		{"symlinked year", func(t *testing.T, repo, article string) {
+			putFile(t, filepath.Join(repo, "archive", "2019", "2019-05-01-existing", "ja.md"), article)
+			if err := os.Symlink(filepath.Join("..", "..", "..", "archive", "2019"), filepath.Join(repo, "src", "content", "posts", "2019")); err != nil {
+				t.Fatal(err)
+			}
+		}, "posts/2019/2019-05-01-existing"},
+		{"symlinked key", func(t *testing.T, repo, article string) {
+			putFile(t, filepath.Join(repo, "archive", "existing", "ja.md"), article)
+			if err := os.MkdirAll(filepath.Join(repo, "src", "content", "posts", "2019"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join("..", "..", "..", "..", "archive", "existing"), filepath.Join(repo, "src", "content", "posts", "2019", "2019-05-01-existing")); err != nil {
+				t.Fatal(err)
+			}
+		}, "posts/2019/2019-05-01-existing"},
+		{"planned path listed last", func(t *testing.T, repo, article string) {
+			putFile(t, filepath.Join(repo, "src", "content", "posts", "2019", "2019-05-01-existing", "ja.md"), article)
+			putFile(t, filepath.Join(repo, jaIntro), article)
+		}, "posts/2019/2019-05-01-existing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, snapshot, _ := planFixture(t, fullDecisions)
+			out, err := runPlan(t, repo, snapshot, "decisions", defaultCanned(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(repo, "src", "content", "posts"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			tc.place(t, repo, readOutput(t, out, "content/posts/2020/2020-01-02-intro/ja.md"))
+			out, err = runPlan(t, repo, snapshot, "decisions", defaultCanned(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			blockers := readPlan(t, out).Blockers
+			if len(blockers) != 1 || blockers[0].Code != "slug-exists" || !strings.HasSuffix(blockers[0].Message, "by "+tc.want) {
+				t.Errorf("blockers = %+v", blockers)
+			}
+		})
+	}
+}
