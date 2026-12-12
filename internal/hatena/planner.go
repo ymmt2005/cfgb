@@ -240,7 +240,8 @@ func newPlanner(cfg *config.File, contentRoot string, snapshot loadedSnapshot, d
 			}
 		}
 	}
-	slices.SortFunc(p.groups, func(a, b *group) int { return cmp.Compare(a.key, b.key) })
+	// Stable, so the first of groups sharing a key stays first.
+	slices.SortStableFunc(p.groups, func(a, b *group) int { return cmp.Compare(a.key, b.key) })
 	return p, nil
 }
 
@@ -487,11 +488,11 @@ func (p *planner) resolve(v *variant, ref urlRef) (replacement, bool) {
 		return replacement{}, false
 	}
 	if ref.Kind == "image" {
-		abs := base.ResolveReference(u).String()
-		if local, ok := v.group.assetByURL[abs]; ok {
+		abs := base.ResolveReference(u)
+		if local, ok := v.group.assetByURL[abs.String()]; ok {
 			return replacement{URL: local, Absolute: local}, true
 		}
-		return replacement{}, false
+		return fromSource(u, abs)
 	}
 	if u.Scheme == "" && u.Host == "" && u.Path == "" && u.RawQuery == "" {
 		if u.Fragment == "" {
@@ -511,10 +512,15 @@ func (p *planner) resolve(v *variant, ref urlRef) (replacement, bool) {
 	}
 	target, ok := p.urlIndex[key]
 	if !ok {
+		// A link to a downloaded image opens the local copy. Autolinks
+		// keep their URL: a local asset has no fixed public URL here.
+		if local, ok := v.group.assetByURL[abs.String()]; ok {
+			return replacement{URL: local}, true
+		}
 		if p.sourceHosts[strings.ToLower(abs.Hostname())] && strings.HasPrefix(abs.Path, "/entry/") {
 			v.note("review", "unmapped-source-link", "%s links to the source blog but matches no planned entry", abs.Redacted())
 		}
-		return replacement{}, false
+		return fromSource(u, abs)
 	}
 	route := target.route
 	if abs.Fragment != "" {
@@ -526,6 +532,17 @@ func (p *planner) resolve(v *variant, ref urlRef) (replacement, bool) {
 		route += "#" + id
 	}
 	return replacement{URL: route, Absolute: p.siteURL + route}, true
+}
+
+// fromSource keeps a URL that names nothing planned pointing where it did on
+// the source blog: a relative reference becomes the absolute URL it resolved
+// to there. Absolute URLs and in-page references are kept.
+func fromSource(u, abs *url.URL) (replacement, bool) {
+	if u.Scheme != "" || u.Host != "" || (u.Path == "" && u.RawQuery == "") {
+		return replacement{}, false
+	}
+	s := abs.String()
+	return replacement{URL: s, Absolute: s}, true
 }
 
 // mapFragment maps a fragment of v's source URL: an old heading id to its new

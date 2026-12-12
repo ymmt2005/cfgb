@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
@@ -642,6 +643,11 @@ func TestImageType(t *testing.T) {
 		{`<svg xmlns="http://www.w3.org/2000/svg"/>`, "/a.SVG", "image/svg+xml", ".svg"},
 		{`<svg xmlns="http://www.w3.org/2000/svg"/>`, "/a.txt", "", ""},
 		{"<html></html>", "/a.png", "", ""},
+		// An .svg URL that serves something else is not an image.
+		{"Service temporarily unavailable", "/a.svg", "", ""},
+		{`<?xml version="1.0"?><error>gone</error>`, "/a.svg", "", ""},
+		{"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<!DOCTYPE svg [<!ENTITY ns \"http://www.w3.org/2000/svg\">]>\n<svg xmlns=\"&ns;\"/>",
+			"/a.svg", "image/svg+xml", ".svg"},
 	} {
 		if mime, ext := imageType([]byte(tc.raw), tc.path); mime != tc.mime || ext != tc.ext {
 			t.Errorf("imageType(%q) = %s %s", tc.path, mime, ext)
@@ -680,5 +686,113 @@ func TestRunConverterFailures(t *testing.T) {
 			err := runConverter(&build.Renderer{Dir: t.TempDir()}, io.Discard, "analyze", analyzeJob{}, &result)
 			requireExit(t, err, 3, tc.want)
 		})
+	}
+}
+
+// Locales name staged files; none is written outside the plan directory.
+func TestPlanKeepsStagedFilesInsideItsOutput(t *testing.T) {
+	escape := "../../../../../escaped"
+	repo, snapshot, _ := planRepo(t, nil, testBlog{"ja", "ja", nil}, testBlog{escape, "x", []string{
+		planEntry("x-1", "https://x.example.invalid/entry/a", "2020-01-02T03:04:05+09:00", "text/x-markdown", "x", "no"),
+	}})
+	config := strings.Replace(planConfig, "  en:\n    label: English\n", "  en:\n    label: English\n  "+quote(escape)+":\n    label: X\n", 1)
+	if err := os.WriteFile(filepath.Join(repo, "cfgb.yaml"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runPlan(t, repo, snapshot, "", &cannedConverter{analyzed: map[string]cannedEntry{}}, nil)
+	requireExit(t, err, 3, "escapes")
+	matches, globErr := filepath.Glob(filepath.Join(repo, "escaped*"))
+	if globErr != nil {
+		t.Fatal(globErr)
+	}
+	if len(matches) != 0 {
+		t.Errorf("written outside the plan: %q", matches)
+	}
+}
+
+// Groups that share an article key are a blocker, and the staged files of
+// the first are not overwritten by the others.
+func TestPlanStagesOneGroupPerArticleKey(t *testing.T) {
+	decisions := maps.Clone(fullDecisions)
+	decisions["pairs.yaml"] = "schemaVersion: 1\napproved:\n- ja: ja-1\n  en: en-1\n  articleKey: 2020/2020-02-03-next\nrejected: []\n"
+	repo, snapshot, _ := planFixture(t, decisions)
+	out, err := runPlan(t, repo, snapshot, "decisions", defaultCanned(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := readPlan(t, out)
+	if !slices.ContainsFunc(p.Blockers, func(f Finding) bool { return f.Code == "duplicate-article-key" }) {
+		t.Fatalf("blockers = %+v", p.Blockers)
+	}
+	unstaged := 0
+	for _, a := range p.Articles {
+		if a.Sidecar.Path == "" {
+			unstaged++
+			if !slices.ContainsFunc(a.Variants, func(v Variant) bool { return v.File.Path == "" }) {
+				t.Errorf("unstaged article with files: %+v", a)
+			}
+			continue
+		}
+		files := []PlannedFile{a.Sidecar}
+		for _, v := range a.Variants {
+			files = append(files, v.File)
+		}
+		for _, f := range files {
+			if got := digest([]byte(readOutput(t, out, filepath.Join("content", f.Path)))); got != f.SHA256 {
+				t.Errorf("%s: staged %s, plan records %s", f.Path, got, f.SHA256)
+			}
+		}
+	}
+	if unstaged != 1 {
+		t.Errorf("unstaged articles = %d, want 1", unstaged)
+	}
+	if review := readOutput(t, out, "review.md"); !strings.Contains(review, "not staged: its article key is used by another group") {
+		t.Errorf("review.md =\n%s", review)
+	}
+}
+
+// Relative URLs that name nothing planned keep pointing at the source blog,
+// and links to a downloaded image open the local copy.
+func TestPlanResolvesUnplannedAndImageLinks(t *testing.T) {
+	repo, snapshot, _ := planFixture(t, fullDecisions)
+	conv := defaultCanned()
+	owned := "https://img.example.invalid/owned.png"
+	conv.analyzed["ja-2"] = cannedEntry{
+		markdown: "## Next\n\n![p](/images/photo.png) [gone](/entry/missing) [up](../about) [same](#next)\n\n[![i](" + owned + ")](" + owned + ")\n",
+		urls: []urlRef{
+			{URL: "/images/photo.png", Kind: "image"}, {URL: "/entry/missing", Kind: "link"},
+			{URL: "../about", Kind: "link"}, {URL: "#next", Kind: "link"},
+			{URL: owned, Kind: "image"}, {URL: owned, Kind: "link"},
+		},
+		headings: []string{"next"}, fragments: map[string]string{"old": "next"},
+	}
+	out, err := runPlan(t, repo, snapshot, "decisions", conv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job rewriteEntry
+	for _, e := range conv.rewrites {
+		if e.ID == "ja-2" {
+			job = e
+		}
+	}
+	local := "./" + assetPath(digest(pngBytes), ".png")
+	want := map[string]replacement{
+		"image /images/photo.png": {URL: "https://ja.example.invalid/images/photo.png", Absolute: "https://ja.example.invalid/images/photo.png"},
+		"link /entry/missing":     {URL: "https://ja.example.invalid/entry/missing", Absolute: "https://ja.example.invalid/entry/missing"},
+		"link ../about":           {URL: "https://ja.example.invalid/entry/2020/02/about", Absolute: "https://ja.example.invalid/entry/2020/02/about"},
+		"link #next":              {URL: "#next", Absolute: "https://new.example.invalid/ja/posts/next/#next"},
+		"image " + owned:          {URL: local, Absolute: local},
+		"link " + owned:           {URL: local},
+	}
+	if !maps.Equal(job.Replacements, want) {
+		t.Errorf("replacements = %+v\nwant %+v", job.Replacements, want)
+	}
+	articles := readPlan(t, out).Articles
+	next := articles[slices.IndexFunc(articles, func(a Article) bool { return a.Variants[0].SourceID == "ja-2" })]
+	if !slices.ContainsFunc(next.Variants[0].Findings, func(f Finding) bool {
+		return f.Code == "unmapped-source-link" && strings.Contains(f.Message, "/entry/missing")
+	}) {
+		t.Errorf("findings = %+v", next.Variants[0].Findings)
 	}
 }

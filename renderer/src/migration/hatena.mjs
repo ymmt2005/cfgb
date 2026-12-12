@@ -38,10 +38,25 @@ function finding(level, code, message) {
   return { level, code, message };
 }
 
+// LITERAL_ELEMENTS keep their contents as written: text in code-like
+// elements is literal, and a link cannot contain another link.
+const LITERAL_ELEMENTS = new Set(["a", "code", "kbd", "pre", "samp", "script", "style", "textarea"]);
+
 function convertMarkdown(source, embeds, findings) {
   const tree = markdownSyntax().parse(source);
   const edits = [];
+  // Converted footnotes take numbers that the entry's own footnotes do not use.
   const footnotes = [];
+  const usedFootnotes = new Set();
+  walk(tree, (node) => {
+    if (node.type === "footnoteDefinition" || node.type === "footnoteReference") usedFootnotes.add(node.identifier);
+  });
+  let footnoteNumber = 0;
+  const nextFootnote = () => {
+    do footnoteNumber++;
+    while (usedFootnotes.has(String(footnoteNumber)));
+    return String(footnoteNumber);
+  };
   walk(tree, (node) => {
     if (node.type === "html") {
       const value = source.slice(node.position.start.offset, node.position.end.offset);
@@ -53,11 +68,23 @@ function convertMarkdown(source, embeds, findings) {
     const start = node.position.start.offset;
     const end = node.position.end.offset;
     const protectedRanges = [];
+    const openElements = new Map();
     walk(node, (child) => {
       if (child === node || !child.position) return;
       if (["inlineCode", "html", "image", "imageReference", "linkReference"].includes(child.type) ||
           (child.type === "link" && /^[[<!]/.test(source.slice(child.position.start.offset, child.position.end.offset))))
         protectedRanges.push([child.position.start.offset, child.position.end.offset]);
+      // Inline raw HTML is a node per tag: protect what lies between the
+      // tags of a literal element too.
+      const tag = child.type === "html" && child.value.match(/^<(\/?)([a-z][a-z0-9-]*)/i);
+      if (!tag || !LITERAL_ELEMENTS.has(tag[2].toLowerCase())) return;
+      const name = tag[2].toLowerCase();
+      if (!tag[1] && !/\/>$/.test(child.value)) {
+        if (!openElements.has(name)) openElements.set(name, child.position.start.offset);
+      } else if (tag[1] && openElements.has(name)) {
+        protectedRanges.push([openElements.get(name), child.position.end.offset]);
+        openElements.delete(name);
+      }
     });
     const text = source.slice(start, end);
     // A notation may contain protected nodes (code in a footnote), but it
@@ -73,9 +100,10 @@ function convertMarkdown(source, embeds, findings) {
       if (match.kind === "footnote") {
         const offset = from + 2;
         const inner = convertText(match.inner, (i) => inside(offset + i), embeds, findings);
-        footnotes.push(inner.replace(/\s*\n\s*/g, " "));
+        const label = nextFootnote();
+        footnotes.push({ label, text: inner.replace(/\s*\n\s*/g, " ") });
         findings.push(finding("info", "footnote", "converted a ((footnote)) to a Markdown footnote"));
-        replacement = `[^${footnotes.length}]`;
+        replacement = `[^${label}]`;
       } else {
         replacement = convertNotation(match, embeds, findings);
       }
@@ -89,7 +117,7 @@ function convertMarkdown(source, embeds, findings) {
   });
   let markdown = applyEdits(source, edits);
   if (footnotes.length) {
-    markdown = markdown.replace(/\n*$/, "\n\n") + footnotes.map((text, i) => `[^${i + 1}]: ${text}`).join("\n") + "\n";
+    markdown = markdown.replace(/\n*$/, "\n\n") + footnotes.map(({ label, text }) => `[^${label}]: ${text}`).join("\n") + "\n";
   }
   for (const name of unknownNotation(markdown)) findings.push(finding("review", "hatena-notation", `unconverted Hatena notation ${name}`));
   return markdown;
@@ -310,19 +338,36 @@ function textContent(node) {
   return (node.childNodes ?? []).map(textContent).join("");
 }
 
-// replaceFotolifeInHtml converts Fotolife notation inside raw HTML, such as
-// the <figure> Hatena writes around captioned images, to an img element.
+// replaceFotolifeInHtml converts Fotolife notation in the text of raw HTML,
+// such as the <figure> Hatena writes around captioned images, to an img
+// element. Comments, attribute values and the text of literal elements are
+// kept as written.
 function replaceFotolifeInHtml(html, embeds, findings) {
-  return html.replace(FOTOLIFE, (text, ...args) => {
-    const { user, id } = args.at(-1);
-    const src = embeds.fotolife.get(id);
-    if (!src) {
-      findings.push(finding("review", "fotolife", `no rendered image for [f:id:${user}:${id}]`));
-      return text;
+  if (!html.includes("[f:id:")) return html;
+  const edits = [];
+  const visit = (node, literal) => {
+    for (const child of node.childNodes ?? []) {
+      if (child.nodeName === "#text") {
+        if (literal || !child.sourceCodeLocation) continue;
+        const { startOffset, endOffset } = child.sourceCodeLocation;
+        for (const m of html.slice(startOffset, endOffset).matchAll(FOTOLIFE)) {
+          const { user, id } = m.groups;
+          const src = embeds.fotolife.get(id);
+          if (!src) {
+            findings.push(finding("review", "fotolife", `no rendered image for [f:id:${user}:${id}]`));
+            continue;
+          }
+          findings.push(finding("info", "fotolife", `converted Fotolife image ${id}`));
+          const start = startOffset + m.index;
+          edits.push({ start, end: start + m[0].length, value: `<img src="${escapeHtml(src)}" alt="">` });
+        }
+      } else if (child.childNodes) {
+        visit(child, literal || LITERAL_ELEMENTS.has(child.tagName));
+      }
     }
-    findings.push(finding("info", "fotolife", `converted Fotolife image ${id}`));
-    return `<img src="${escapeHtml(src)}" alt="">`;
-  });
+  };
+  visit(parseFragment(html, { sourceCodeLocationInfo: true }), false);
+  return applyEdits(html, edits);
 }
 
 // replaceScripts turns script-based embeds into links: the CSP allows iframes
@@ -426,7 +471,8 @@ export function fragmentMap(oldHeadings, newHeadings) {
 
 // rewriteEntry rewrites link and image URLs through resolve, which returns the
 // replacement URL or undefined to keep a URL. Bare autolinks get the absolute
-// replacement in angle brackets so they stay links.
+// replacement in angle brackets so they stay links; in a heading they become
+// links that keep their text, so the heading keeps its ID.
 export function rewriteEntry(markdown, { type, resolve }) {
   if (type === "text/html") return rewriteHtml(markdown, resolve);
   // Other source syntaxes are kept unchanged for manual conversion.
@@ -437,6 +483,12 @@ export function rewriteEntry(markdown, { type, resolve }) {
   walk(tree, (node) => {
     if (node.type === "imageReference") imageDefinitions.add(node.identifier);
   });
+  const headings = [];
+  walk(tree, (node) => {
+    if (node.type === "heading" && node.position) headings.push([node.position.start.offset, node.position.end.offset]);
+  });
+  const autolink = (start, text, next) =>
+    headings.some(([a, b]) => start >= a && start < b) ? `[${escapeLabel(text)}](${destination(next)})` : `<${next}>`;
   const edits = [];
   walk(tree, (node) => {
     if (!node.position) return;
@@ -454,12 +506,12 @@ export function rewriteEntry(markdown, { type, resolve }) {
     if (node.type === "link" && !/^[[<]/.test(raw)) {
       // A GFM literal autolink: its whole source is the URL.
       const next = resolve(node.url, kind, { absolute: true });
-      if (next !== undefined) edits.push({ start, end, value: `<${next}>` });
+      if (next !== undefined) edits.push({ start, end, value: autolink(start, raw, next) });
       return;
     }
     if (node.type === "link" && raw.startsWith("<")) {
       const next = resolve(node.url, kind, { absolute: true });
-      if (next !== undefined) edits.push({ start, end, value: `<${next}>` });
+      if (next !== undefined) edits.push({ start, end, value: autolink(start, raw.slice(1, -1), next) });
       return;
     }
     const range = destinationRange(markdown, node);

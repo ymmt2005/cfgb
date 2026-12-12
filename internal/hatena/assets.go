@@ -1,7 +1,9 @@
 package hatena
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -178,7 +180,8 @@ func fetchAsset(client *http.Client, u *url.URL) (raw []byte, mimeType, ext, pro
 }
 
 // imageType sniffs the bytes. SVG has no reliable signature, so an .svg path
-// whose bytes sniff as XML or text is accepted as SVG.
+// whose bytes sniff as XML or text is accepted as SVG when its first element
+// is svg.
 func imageType(raw []byte, urlPath string) (string, string) {
 	sniffed := http.DetectContentType(raw)
 	mediaType, _, err := mime.ParseMediaType(sniffed)
@@ -197,9 +200,26 @@ func imageType(raw []byte, urlPath string) (string, string) {
 	case "image/bmp":
 		return mediaType, ".bmp"
 	case "text/xml", "text/plain":
-		if strings.EqualFold(path.Ext(urlPath), ".svg") {
+		if strings.EqualFold(path.Ext(urlPath), ".svg") && isSVG(raw) {
 			return "image/svg+xml", ".svg"
 		}
 	}
 	return "", ""
+}
+
+// isSVG reports whether the first element of raw is svg. Entities and the
+// declared encoding do not matter for that name, so neither is checked.
+func isSVG(raw []byte) bool {
+	d := xml.NewDecoder(bytes.NewReader(raw))
+	d.Strict = false
+	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	for {
+		token, err := d.Token()
+		if err != nil {
+			return false
+		}
+		if start, ok := token.(xml.StartElement); ok {
+			return start.Name.Local == "svg"
+		}
+	}
 }

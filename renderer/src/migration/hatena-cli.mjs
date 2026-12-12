@@ -58,7 +58,9 @@ function rewrite({ entries }) {
         resolve: (url, kind, { absolute }) => {
           const target = entry.replacements?.[`${kind} ${url}`];
           if (target === undefined) return undefined;
-          return absolute ? target.absolute : target.url;
+          // A replacement without an absolute form, such as a local asset,
+          // leaves autolinks unchanged.
+          return (absolute ? target.absolute : target.url) || undefined;
         },
       }),
     })),

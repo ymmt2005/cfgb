@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -76,14 +77,40 @@ func (v *variant) articleFile() ([]byte, error) {
 }
 
 // write stores the staged content, reports and plan.json under out.
-func (p *planner) write(out string, result *MigrationPlan) error {
+func (p *planner) write(out string, result *MigrationPlan) (err error) {
 	if err := os.MkdirAll(out, snapshotDirMode); err != nil {
 		return fmt.Errorf("create plan output: %w", err)
 	}
-	put := func(rel string, raw []byte) error {
-		return writeFile(filepath.Join(out, filepath.FromSlash(rel)), raw)
+	root, err := os.OpenRoot(out)
+	if err != nil {
+		return fmt.Errorf("open plan output: %w", err)
 	}
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close %s: %w", out, closeErr))
+		}
+	}()
+	// Staged paths come from locales and article keys; the root keeps every
+	// write inside out.
+	put := func(rel string, raw []byte) error {
+		name := filepath.FromSlash(rel)
+		if err := root.MkdirAll(filepath.Dir(name), snapshotDirMode); err != nil {
+			return fmt.Errorf("create %s: %w", filepath.Join(out, filepath.Dir(name)), err)
+		}
+		// Root.WriteFile reports a failed Close as well as a failed write.
+		if err := root.WriteFile(name, raw, snapshotFileMode); err != nil {
+			return fmt.Errorf("write %s: %w", filepath.Join(out, name), err)
+		}
+		return nil
+	}
+	staged := map[string]bool{}
 	for i, g := range p.groups {
+		// Groups that share an article key are a blocker. Only the first is
+		// staged, so no proposal overwrites another; the others have no files.
+		if staged[g.key] {
+			continue
+		}
+		staged[g.key] = true
 		article := &result.Articles[i]
 		side := sidecar{SchemaVersion: 1, Variants: map[string]sidecarVariant{}}
 		for j, v := range g.variants {
@@ -184,7 +211,11 @@ func (p *planner) reviewReport(result *MigrationPlan) []byte {
 	for _, a := range result.Articles {
 		fmt.Fprintf(&b, "### %s\n\n", a.ArticleKey)
 		for _, v := range a.Variants {
-			fmt.Fprintf(&b, "- %s %s: %s\n  %s -> %s\n", v.Locale, quote(v.Title), v.File.Path, v.SourceURL, v.TargetURL)
+			file := v.File.Path
+			if file == "" {
+				file = "not staged: its article key is used by another group"
+			}
+			fmt.Fprintf(&b, "- %s %s: %s\n  %s -> %s\n", v.Locale, quote(v.Title), file, v.SourceURL, v.TargetURL)
 			info := 0
 			for _, f := range v.Findings {
 				if f.Level == "info" {

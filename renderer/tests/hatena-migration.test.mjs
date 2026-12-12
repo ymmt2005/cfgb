@@ -202,3 +202,84 @@ test("lists ids and anchor names in raw HTML", () => {
   assert.deepEqual(authoredAnchors('<p id="p"><span name="n">x</span></p>', "text/html"), ["p"]);
   assert.deepEqual(authoredAnchors('<a id="x">', "text/x-hatena-syntax"), []);
 });
+
+test("numbers converted footnotes after the entry's own footnotes", async () => {
+  const { markdown: out } = markdown("Old[^1] and new((note)).\n\n[^1]: existing\n");
+  assert.equal(out, "Old[^1] and new[^2].\n\n[^1]: existing\n\n[^2]: note\n");
+  const { code } = await renderMarkdown(out, {
+    index: { entries: { "a.md": { url: "/a/", media: "/media/a/" } }, routes: [], linkcards: {} },
+    source: "a.md",
+    onDiagnostic: () => {},
+  });
+  assert.match(code, /existing/);
+  assert.match(code, /note/);
+});
+
+test("keeps notation inside inline code-like and link elements as written", () => {
+  const body =
+    "<code>[https://example.com/a:title]</code> <a href=\"https://example.com/x\">[https://example.com/b]</a>" +
+    " <span>[https://example.com/c]</span> <kbd>((not a note))</kbd>\n";
+  assert.equal(
+    markdown(body).markdown,
+    "<code>[https://example.com/a:title]</code> <a href=\"https://example.com/x\">[https://example.com/b]</a>" +
+      " <span><https://example.com/c></span> <kbd>((not a note))</kbd>\n",
+  );
+});
+
+test("converts Fotolife notation only in the text of raw HTML", () => {
+  const formatted = '<img src="https://cdn-ak.f.st-hatena.com/images/fotolife/u/user/20200101/20200101000000.png">';
+  const body =
+    '<figure title="[f:id:user:20200101000000p:plain]"><!-- [f:id:user:20200101000000p:plain] -->' +
+    "<pre>[f:id:user:20200101000000p:plain]</pre><p>[f:id:user:20200101000000p:plain]</p></figure>\n";
+  assert.equal(
+    markdown(body, formatted).markdown,
+    '<figure title="[f:id:user:20200101000000p:plain]"><!-- [f:id:user:20200101000000p:plain] -->' +
+      '<pre>[f:id:user:20200101000000p:plain]</pre><p><img src="https://cdn-ak.f.st-hatena.com/images/fotolife/u/user/20200101/20200101000000.png" alt=""></p></figure>\n',
+  );
+});
+
+test("keeps the text and ID of a heading whose autolink is rewritten", async () => {
+  const source = "## See https://old.example/entry/a_b now\n\n## And <https://old.example/entry/a_b>\n";
+  const before = await renderedHeadings(source);
+  const out = rewriteEntry(source, {
+    type: "text/x-markdown",
+    resolve: (url) => (url === "https://old.example/entry/a_b" ? "https://new.example/ja/posts/a/" : undefined),
+  });
+  assert.equal(
+    out,
+    "## See [https://old.example/entry/a\\_b](https://new.example/ja/posts/a/) now\n\n## And [https://old.example/entry/a\\_b](https://new.example/ja/posts/a/)\n",
+  );
+  assert.deepEqual(await renderedHeadings(out), before);
+  // Outside headings, autolinks stay autolinks.
+  assert.equal(
+    rewriteEntry("https://old.example/entry/a_b\n", { type: "text/x-markdown", resolve: () => "https://new.example/x" }),
+    "<https://new.example/x>\n",
+  );
+});
+
+test("the rewrite command keeps autolinks for a replacement without an absolute URL", async () => {
+  const { execFile } = await import("node:child_process");
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { promisify } = await import("node:util");
+  const dir = await mkdtemp(join(tmpdir(), "hatena-cli-"));
+  try {
+    const image = "https://img.example/a.png";
+    const job = {
+      entries: [{
+        id: "e",
+        type: "text/x-markdown",
+        markdown: `[![i](${image})](${image}) <${image}>\n`,
+        replacements: { [`image ${image}`]: { url: "./assets/a.png", absolute: "./assets/a.png" }, [`link ${image}`]: { url: "./assets/a.png", absolute: "" } },
+      }],
+    };
+    await writeFile(join(dir, "job.json"), JSON.stringify(job));
+    const cli = new URL("../src/migration/hatena-cli.mjs", import.meta.url).pathname;
+    await promisify(execFile)(process.execPath, [cli, "rewrite", join(dir, "job.json"), join(dir, "result.json")]);
+    const result = JSON.parse(await readFile(join(dir, "result.json"), "utf8"));
+    assert.equal(result.entries[0].markdown, `[![i](./assets/a.png)](./assets/a.png) <${image}>\n`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -143,16 +143,20 @@ Planning:
   body, parsing Markdown with the renderer's own syntax and editing only source
   ranges. In Markdown entries it removes `[:contents]`, turns `[URL:title]`
   into a link titled from Hatena's rendering (the title escaped as literal
-  text), `[URL]` into an autolink, `((text))` into a numbered footnote (with
-  the notation inside it converted) and Fotolife `[f:id:...]` into the image
-  URL Hatena rendered, also inside Hatena's `<figure>` HTML. `[URL:embed]`
+  text), `[URL]` into an autolink, `((text))` into a footnote numbered after
+  the entry's own footnotes (with the notation inside it converted) and
+  Fotolife `[f:id:...]` into the image URL Hatena rendered, also in the text of
+  Hatena's `<figure>` HTML (not in comments, attribute values or literal
+  elements). `[URL:embed]`
   keeps a provider's iframe (such as a SpeakerDeck player, with `https:`) and a
   tweet's blockquote text, and becomes a titled link for a Hatena web card or
   anything else. An iframe is matched to its embed by the `<cite>` Hatena
   renders after it; without one, by order among the iframes of the same site
   that the author did not write. Gist scripts (with or without a selected file)
   and SpeakerDeck scripts become links; other scripts are removed and reported.
-  Notation inside code, raw HTML and explicit links is left alone; keyword
+  Notation inside code, raw HTML tags, explicit links and the inline
+  `<a>`, `<code>`, `<kbd>`, `<pre>`, `<samp>`, `<script>`, `<style>` and
+  `<textarea>` elements is left alone; keyword
   notation and HTTP options other than `:title` and `:embed`, such as
   `:bookmark`, are left unconverted and reported. HTML entries stay raw HTML
   with only script changes and a review finding; other formats are kept
@@ -166,17 +170,23 @@ Planning:
   hatenablog domain after a move to a custom domain) becomes its route, with
   its fragment mapped to a heading or an authored anchor; an unmappable
   fragment is a blocker. A link to the source blog's `/entry/` path that
-  matches no planned entry is a review finding. Bare autolinks keep their form
-  with the absolute new URL.
+  matches no planned entry is a review finding. A link to a downloaded image
+  opens the local copy, except in an autolink. A relative URL that names
+  nothing planned becomes the absolute URL it had on the source blog. Bare
+  autolinks keep their form with the absolute new URL; in a heading they
+  become links that keep their text, so the heading keeps its id.
 - Images decided as owned are downloaded once (a public address only, ten
-  redirects, 25 MiB, a sniffed PNG, JPEG, GIF, WebP, BMP or `.svg` image) and
+  redirects, 25 MiB, a sniffed PNG, JPEG, GIF, WebP or BMP image, or an `.svg`
+  URL whose first XML element is `svg`) and
   stored as `assets/<first 16 hex digits of SHA-256>.<ext>`, once per article.
   An image the client refuses (a non-public address, too many redirects, a
   redirect to another scheme) or that is unavailable stays remote with a review
   finding; another transport failure fails with `E_HATENA_HTTP`. Other images stay remote and are
   proposed for an ownership decision.
 - A repeated slug in one locale, a repeated article key and an existing target
-  file are blockers. Rerunning against applied content belongs to `apply`.
+  file are blockers. Of the groups that share an article key, only the first
+  is staged; the others have no files in the plan, so no proposal overwrites
+  another. Rerunning against applied content belongs to `apply`.
 
 Output:
 
@@ -193,7 +203,8 @@ Output:
 route, staged file and its SHA-256, and findings (`blocker`, `review` or
 `info`). `.cfgb.json` records each variant's import provenance. The output holds
 drafts' metadata and unpublished source, so it is created with the snapshot's
-owner-only modes.
+owner-only modes. Staged files are written through an `os.Root` of `--out`, so
+a locale or key cannot place one outside it.
 
 Pair candidates score cross-locale entry pairs from deterministic signals: a
 link to the other entry, the same custom entry path, shared outbound links,
