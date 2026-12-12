@@ -198,6 +198,8 @@ function headers() {
   // 'wasm-unsafe-eval'. That release does not create a blob worker, so the
   // script-src fallback covers the worker and blob: is not required.
   // img-src includes https: because remote article images stay external.
+  // frame-src allows HTTPS iframes, such as reviewed slide or video embeds in
+  // authored HTML; third-party scripts stay blocked by script-src.
   return (
     "/*\n" +
     Object.entries(securityHeaders)

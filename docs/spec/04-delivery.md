@@ -295,7 +295,10 @@ same-site aliases. Worker redirects/errors set their own headers; static
 DENY framing and disabled camera/microphone/geolocation. Apply a CSP consistent with local fonts,
 assets, code-copy, Pagefind and Mermaid behavior; no content-time remote scripts
 or fonts. Image sources are the site itself, data URLs, and HTTPS, so a remote
-article image that the build does not fetch can still load. Specify permitted inline-script/style handling during renderer
+article image that the build does not fetch can still load. Frame sources are
+likewise the site itself and HTTPS, so a reviewed iframe embed in authored HTML
+can render; scripts remain limited to the site. "DENY framing" above means the
+site itself cannot be framed (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). Specify permitted inline-script/style handling during renderer
 implementation, prefer generated script hashes, and test both themes, keyboard
 access and no-JS fallbacks. No tracking cookies or analytics by default; analytics
 is a future explicit opt-in.

@@ -123,7 +123,7 @@ func TestExampleCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(headers, []byte("script-src 'self' 'wasm-unsafe-eval'")) {
+	if !bytes.Contains(headers, []byte("script-src 'self' 'wasm-unsafe-eval'")) || !bytes.Contains(headers, []byte("frame-src 'self' https:")) {
 		t.Fatalf("headers = %s", headers)
 	}
 	searchPage, err := os.ReadFile(filepath.Join(out, "site", "en", "search", "index.html"))
