@@ -143,9 +143,8 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 	if err := writeBuildOutput(cfg, manifest, artifact, upload, workerName, account, preview != nil); err != nil {
 		return err
 	}
-	// cf reads the Build Output from .cloudflare/output under its working
-	// directory. Without --force, cf refuses to upload in CI after the Worker
-	// was changed outside CFGB.
+	// Without --force, cf refuses to upload in CI after the Worker was changed
+	// outside CFGB.
 	args := []string{cf, "deploy", "--prebuilt", "--force"}
 	if preview != nil {
 		args = []string{cf, "previews", "deploy", "--prebuilt", "--preview-name", branch}
@@ -287,14 +286,15 @@ func writeBuildOutput(cfg *config.File, manifest deployManifest, artifact, uploa
 		return &ExitError{Code: 1, Err: fmt.Errorf("E_ARTIFACT: base URL: %w", err)}
 	}
 	dir := filepath.Join(upload, filepath.FromSlash(buildOutputDir), "workers", "default")
-	if err := os.MkdirAll(filepath.Join(dir, "bundle"), 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("create Build Output: %w", err)}
 	}
-	module, err := os.ReadFile(filepath.Join(artifact, "worker", "index.js"))
+	src, err := os.OpenRoot(artifact)
 	if err != nil {
-		return &ExitError{Code: 3, Err: fmt.Errorf("read Worker module: %w", err)}
+		return &ExitError{Code: 3, Err: fmt.Errorf("open artifact: %w", err)}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bundle", "index.js"), module, 0o600); err != nil {
+	err = copyFromRoot(src, filepath.Join("worker", "index.js"), filepath.Join(dir, "bundle", "index.js"))
+	if err = errors.Join(err, src.Close()); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("stage Worker module: %w", err)}
 	}
 	if err := stageAssets(filepath.Join(artifact, "site"), filepath.Join(dir, "assets"), prefix); err != nil {
@@ -327,14 +327,20 @@ func writeBuildOutput(cfg *config.File, manifest deployManifest, artifact, uploa
 		"settings":     map[string]string{"accountId": account},
 		"buildContext": map[string]bool{"isPreview": preview},
 	}
-	for file, value := range map[string]any{filepath.Join(dir, "worker.config.json"): settings, filepath.Join(upload, filepath.FromSlash(buildOutputDir), "config.json"): root} {
-		raw, err := json.MarshalIndent(value, "", "  ")
-		if err != nil {
-			return &ExitError{Code: 3, Err: fmt.Errorf("encode Build Output: %w", err)}
-		}
-		if err := os.WriteFile(file, raw, 0o600); err != nil {
-			return &ExitError{Code: 3, Err: fmt.Errorf("write Build Output: %w", err)}
-		}
+	if err := writeJSON(filepath.Join(dir, "worker.config.json"), settings); err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(upload, filepath.FromSlash(buildOutputDir), "config.json"), root)
+}
+
+// writeJSON writes one Build Output settings file; failures exit 3.
+func writeJSON(file string, value any) error {
+	raw, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("encode %s: %w", filepath.Base(file), err)}
+	}
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("write Build Output: %w", err)}
 	}
 	return nil
 }

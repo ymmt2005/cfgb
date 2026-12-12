@@ -12,7 +12,7 @@ import (
 
 func TestToolchainProbePreservesCause(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	_, err := checkToolchain(releasePins{NodeRange: ">=24.15.0 <25 || >=26.0.0"})
+	_, err := checkToolchain(releasePins{NodeRange: ">=26.12.0"})
 	if !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("missing Node cause was discarded: %v", err)
 	}

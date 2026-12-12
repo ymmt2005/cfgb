@@ -23,9 +23,10 @@ for (const [name, { type }] of Object.entries(config.manifest.modules)) {
   moduleContents[name] = { type, contents: await readFile(join(bundle, name), "utf8") };
 }
 config.manifest = { mainModule: config.manifest.mainModule, modulesRoot: bundle, modules: moduleContents };
+config.assets = { ...config.assets, directory: assetsDir, hasUserWorker: true };
 // Exercise delegation even when Static Assets would handle a request without
 // invoking the Worker. This routing override belongs only to this test.
-config.assets = { ...config.assets, directory: assetsDir, hasUserWorker: true, ...(forceWorker ? { runWorkerFirst: true } : {}) };
+if (forceWorker) config.assets.runWorkerFirst = true;
 // cf: false keeps the test offline: Miniflare otherwise downloads request.cf
 // metadata from Cloudflare and caches it in the working directory.
 const mf = new Miniflare({ host: "127.0.0.1", port: 0, cf: false, logRequests: false, workers: [{ config }] });

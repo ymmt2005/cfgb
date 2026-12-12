@@ -10,7 +10,7 @@ The executed `TestExampleCorpus` and `TestExampleStaticHost` builds compare
 complete sitemap and article fixtures and validate per-locale RSS and article
 metadata against source front matter. They also decode emitted OG images;
 artifact corruption cases verify that the assertions detect incorrect output.
-These checks run in the renderer toolchain CI matrix. The Chromium job also
+These checks run in the `typescript` CI job, which also
 serves the completed artifacts and executes `tests/search/queries.yaml` through
 real Pagefind search, its rendered UI and native filter controls.
 `TestHatenaCorpusInventory` replays the Hatena corpus pages in

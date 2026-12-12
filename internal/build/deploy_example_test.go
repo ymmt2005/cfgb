@@ -78,7 +78,7 @@ func checkExampleDeployDryRun(t *testing.T, artifact string) {
 		if err := os.Mkdir(previewDir, 0o700); err != nil {
 			return err
 		}
-		if err := writeBuildOutput(cfgFile, manifest, artifact, previewDir, "cfgb-deploy-acceptance", os.Getenv("CLOUDFLARE_ACCOUNT_ID"), true); err != nil {
+		if err := writeBuildOutput(cfgFile, manifest, artifact, previewDir, os.Getenv("CFGB_CF_WORKER_NAME"), os.Getenv("CLOUDFLARE_ACCOUNT_ID"), true); err != nil {
 			return err
 		}
 		if err := command(previewDir, out, errOut, extra, name, args[0], "previews", "deploy", "--prebuilt", "--preview-name", "acceptance", "--dry-run"); err != nil {
@@ -86,6 +86,7 @@ func checkExampleDeployDryRun(t *testing.T, artifact string) {
 		}
 		// Exercise the readiness expectations against the actual Worker and
 		// Static Assets router, including static fallback entry/alias files.
+		// args[0] is <renderer>/node_modules/cf/bin/cf.
 		modules := filepath.Dir(filepath.Dir(filepath.Dir(args[0])))
 		helperArgs := []string{helper, modules, filepath.Join(dir, filepath.FromSlash(buildOutputDir)), prefix}
 		probes, err := previewProbes(artifact, manifest.BaseURL)

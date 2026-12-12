@@ -29,15 +29,15 @@ type previewHarness struct {
 		status   int
 		location string
 	}
-	serviceTokens                                     []map[string]any
-	group                                             accessPolicy
-	requests                                          []string
-	files                                             map[string]string
-	failPath, leakPath, wrongPath                     string
-	cleanupFail, noURLs, badJSON, uploadFail          bool
-	loginRedirect, authorizedRedirect, unexpectedHost bool
-	uploads                                           int
-	branch                                            string // the expected preview name
+	serviceTokens                                         []map[string]any
+	group                                                 accessPolicy
+	requests                                              []string
+	files                                                 map[string]string
+	failPath, leakPath, wrongPath                         string
+	cleanupFail, noURLs, badJSON, uploadFail, noPreviewID bool
+	loginRedirect, authorizedRedirect, unexpectedHost     bool
+	uploads                                               int
+	branch                                                string // the expected preview name
 }
 
 func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previewHarness) {
@@ -235,7 +235,11 @@ func (h *previewHarness) run(t *testing.T, manifest deployManifest) toolCommand 
 		if h.unexpectedHost {
 			urls = []string{"https://outside.invalid"}
 		}
-		return json.NewEncoder(stdout).Encode(map[string]any{"type": "preview", "version": 1, "preview_id": "preview-id", "preview_urls": urls, "deployment_id": "failed-deployment", "deployment_urls": []string{"https://deployment.example.com"}})
+		previewID := "preview-id"
+		if h.noPreviewID {
+			previewID = ""
+		}
+		return json.NewEncoder(stdout).Encode(map[string]any{"type": "preview", "version": 1, "preview_id": previewID, "preview_urls": urls, "deployment_id": "failed-deployment", "deployment_urls": []string{"https://deployment.example.com"}})
 	}
 }
 
@@ -353,7 +357,7 @@ func TestPreviewAccessFailuresBeforeMutation(t *testing.T) {
 }
 
 func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
-	for _, kind := range []string{"anonymous HTML", "anonymous media", "anonymous feed", "anonymous Pagefind", "authorized wrong bytes", "no active URLs", "invalid cf output", "upload error", "cleanup error", "unexpected host", "authorized redirect"} {
+	for _, kind := range []string{"anonymous HTML", "anonymous media", "anonymous feed", "anonymous Pagefind", "authorized wrong bytes", "no active URLs", "invalid cf output", "missing preview ID", "upload error", "cleanup error", "unexpected host", "authorized redirect"} {
 		t.Run(kind, func(t *testing.T) {
 			opts, m, workspace, h := previewFixture(t)
 			var stdout bytes.Buffer
@@ -377,6 +381,8 @@ func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
 				h.noURLs = true
 			case "invalid cf output":
 				h.badJSON = true
+			case "missing preview ID":
+				h.noPreviewID = true
 			case "upload error":
 				h.uploadFail = true
 			case "cleanup error":

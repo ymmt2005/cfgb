@@ -82,7 +82,7 @@ func TestDeployUploadsEditedArtifactAndCleansSessions(t *testing.T) {
 			opts.DryRun = dryRun
 			artifact := filepath.Join(opts.Dir, opts.From)
 			// Upload does not need an installer or the build's exact Node patch.
-			manifest.Toolchain.NodeVersion = "26.10.0"
+			manifest.Toolchain.NodeVersion = "26.12.0"
 			writeDeployManifest(t, artifact, manifest)
 			original, err := os.ReadFile(filepath.Join(artifact, "build-manifest.json"))
 			if err != nil {
