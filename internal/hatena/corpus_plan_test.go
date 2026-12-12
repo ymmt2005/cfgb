@@ -17,7 +17,7 @@ import (
 
 // TestHatenaCorpusPlan plans the synthetic corpus with its reviewed decisions
 // through the installed renderer, and compares the proposed articles with the
-// expected migrated site. It needs Node.js and npm or pnpm, like build.
+// expected migrated site. It needs Node.js and npm, like build.
 func TestHatenaCorpusPlan(t *testing.T) {
 	fixtures, dir, _ := corpusSnapshot(t)
 	convert := corpusConverter(t)

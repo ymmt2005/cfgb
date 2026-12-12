@@ -223,7 +223,7 @@ To run corpus search locally from this checkout after browser setup:
 
 ```sh
 CFGB_EXAMPLE=/path/to/cfgb-example CFGB_REQUIRE_EXAMPLE=1 CFGB_REQUIRE_SEARCH=1 \
-  CFGB_PACKAGE_MANAGER=npm go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
+  go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
 ```
 
 `renderer/tests/browser/` builds a small actual site and serves its generated

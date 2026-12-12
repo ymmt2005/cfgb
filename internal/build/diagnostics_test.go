@@ -44,7 +44,6 @@ func stubBuildProbes(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("CFGB_PACKAGE_MANAGER", "npm")
 }
 
 func TestRunSourceDiagnosticExitCodes(t *testing.T) {

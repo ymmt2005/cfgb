@@ -23,15 +23,14 @@ recommendations, R2, scheduling, or visitor-triggered AI in v1.
 Renderer, Worker, package manifest, dependency lockfile and build checks live in
 CFGB and are embedded in the released Go executable. Builds extract them into a
 disposable workspace and stage a snapshot of configured content without modifying
-its repository. Node.js and npm remain build prerequisites. pnpm is optional
-and is selected with `CFGB_PACKAGE_MANAGER=pnpm`. Embedding sources does not
+its repository. Node.js and npm remain build prerequisites. Embedding sources does not
 embed a JS runtime or node_modules.
 Dependency installation may use network; rendering and artifact tests must work
 offline. Renderer implementation and dependencies can change without adding files
 to article repositories. A release records its renderer version. The Node range and Wrangler version come
-from the embedded renderer package manifest, the npm and pnpm floors are part of
+from the embedded renderer package manifest, the npm floor is part of
 the build, and the Workers compatibility date is pinned with the Worker source.
-The embedded lockfiles are the dependency pins.
+The embedded lockfile is the dependency pin.
 Retain each external toolchain
 workspace through its upload command. Workers Builds bootstraps the exact binary
 under HOME. Available CI variables are recorded as diagnostic build metadata; see the
@@ -83,8 +82,7 @@ Cloudflare account.
   runtimes. The range is `>=24.15.0 <25 || >=26.0.0`, matching the versions
   npm >= 12 can run. Node 25 is not included.
 - Astro 7 is the selected major baseline. The pinned release is 7.3.5.
-  Pin packages and commit `package-lock.json` in CFGB.
-  `pnpm-lock.yaml` stays in CFGB for `CFGB_PACKAGE_MANAGER=pnpm`.
+  Pin packages and commit `package-lock.json` in CFGB; npm is the only installer.
   Worker Previews requires Wrangler 4.135.0+; pin one tested version in CFGB.
 - Original images live beside articles. Git branches/PRs are drafts; the configured
   `deploy.productionBranch` (default `main`) contains published content. No `draft`,

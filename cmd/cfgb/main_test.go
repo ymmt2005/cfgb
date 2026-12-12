@@ -338,8 +338,6 @@ func TestEmbeddedAssets(t *testing.T) {
 		"prompts/summary-en-v1.txt",
 		"renderer/package.json",
 		"renderer/package-lock.json",
-		"renderer/pnpm-lock.yaml",
-		"renderer/pnpm-workspace.yaml",
 		"renderer/astro.config.mjs",
 		"renderer/src/content.config.ts",
 	} {

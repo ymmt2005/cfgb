@@ -74,7 +74,7 @@ sources from command flags and its credentials as described in the migration
 contract; neither belongs in `cfgb.yaml`. `CFGB_CF_WORKER_NAME`, `CLOUDFLARE_ACCOUNT_ID` and
 `CLOUDFLARE_API_TOKEN` configure uploads; they are not visitor-runtime secrets.
 `CFGB_CF_ACCESS_API_TOKEN` is the separate read-only Access inspection token for
-preview preflight. `CFGB_VERSION`, `CFGB_SHA256`, `NODE_VERSION`, `PNPM_VERSION`
+preview preflight. `CFGB_VERSION`, `CFGB_SHA256`, `NODE_VERSION`
 and `SKIP_DEPENDENCY_INSTALL` are trusted Workers Builds bootstrap settings;
 `WORKERS_CI_*` variables remain platform-managed diagnostic metadata. These settings
 belong to the build environment, not site YAML or runtime Worker variables.

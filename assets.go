@@ -9,5 +9,5 @@ import "embed"
 //go:embed schemas/*.json prompts
 //go:embed all:renderer/src
 //go:embed all:renderer/public
-//go:embed renderer/package.json renderer/package-lock.json renderer/pnpm-lock.yaml renderer/pnpm-workspace.yaml renderer/astro.config.mjs renderer/tsconfig.json
+//go:embed renderer/package.json renderer/package-lock.json renderer/astro.config.mjs renderer/tsconfig.json
 var FS embed.FS

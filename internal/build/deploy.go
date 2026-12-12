@@ -34,7 +34,6 @@ type deployManifest struct {
 	Toolchain          struct {
 		NodeRange               string `json:"nodeRange"`
 		NodeVersion             string `json:"nodeVersion"`
-		PackageManager          string `json:"packageManager"`
 		WranglerVersion         string `json:"wranglerVersion"`
 		WorkerCompatibilityDate string `json:"workerCompatibilityDate"`
 	} `json:"toolchain"`

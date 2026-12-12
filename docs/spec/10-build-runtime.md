@@ -38,14 +38,12 @@ not read from articles or PR-controlled scripts:
 | `CFGB_VERSION` | Exact reviewed release tag, e.g. `vX.Y.Z`; no latest/range |
 | `CFGB_SHA256` | Reviewed 64-character lowercase SHA-256 for that executable |
 | `NODE_VERSION` | Exact Node release inside `>=24.15.0 <25` or `>=26.0.0`. Node 24.21.0 is the tested Active LTS. Install npm >= 12 separately; these lines bundle npm 11 |
-| `PNPM_VERSION` | Optional. A pnpm release >= 11, used only when `CFGB_PACKAGE_MANAGER=pnpm`. The tested release is recorded in `pnpmVersion` |
 | `SKIP_DEPENDENCY_INSTALL` | `1`; CFGB owns dependency installation outside the content checkout |
 
-The CFGB executable embeds the renderer `package.json`, `package-lock.json`, and
-`pnpm-lock.yaml`, and the build copies those files into the workspace. `engines.node`
-is the Node range. npm >= 12.0.0 and optional pnpm >= 11.0.0 are the installer
-floors. The tested Node, npm, and pnpm releases are `24.21.0`, `12.2.0`, and
-`12.8.1`; the manifest records them. The exact `wrangler` dependency is the
+The CFGB executable embeds the renderer `package.json` and `package-lock.json`,
+and the build copies those files into the workspace. `engines.node` is the Node
+range. npm >= 12.0.0 is the installer floor. The tested Node and npm releases
+are `24.21.0` and `12.2.0`; the manifest records them. The exact `wrangler` dependency is the
 Wrangler pin, and it must be at least 4.135.0. `workerCompatibilityDate` is the
 Workers runtime date pinned with the Worker source, in `YYYY-MM-DD` form. The
 lockfiles are the dependency pins. A compatible Node range such as `24.x` is
@@ -109,7 +107,7 @@ dependency install, `build` checks the actual Node runtime against the renderer'
 `engines.node` and requires the actual npm to be >= 12.0.0. npm 11 and older still
 run those scripts by default, so they fail `E_TOOLCHAIN`. The check does not
 require an exact npm patch, and it does not trust environment-variable values as
-proof of the installed versions. Observed Node, npm, and pnpm strings must be
+proof of the installed versions. Observed Node and npm strings must be
 valid semantic versions. Comparison uses semantic version precedence, so a
 prerelease is lower than the same numbered release and does not satisfy a
 stable range, including a prerelease whose numeric version is above the floor. Malformed output, including a numeric prefix with trailing junk,
@@ -119,13 +117,9 @@ outside npm 12's supported engines. Node 24 (Krypton) is the tested Active LTS
 release. Node 26 and newer are accepted. These releases bundle npm 11, so the
 environment also installs npm >= 12. Other environments do the same.
 
-`CFGB_PACKAGE_MANAGER` selects the installer. An empty value or `npm` runs
-`npm ci` and `npm exec`. `pnpm` requires pnpm >= 11.0.0, then runs
-`pnpm install --frozen-lockfile`. pnpm 10 and older are rejected. Any other value fails
-with `E_TOOLCHAIN`, exit 2. The variable is a build-environment setting. It is
-not a field in the content repository's `cfgb.yaml`. Workers Builds sets
-`PNPM_VERSION` only for that optional path. Unsupported or missing runtimes fail
-with `E_TOOLCHAIN`, exit 2, before rendering or upload.
+The build installs with `npm ci` and runs tools with `npm exec`; npm is the only
+supported installer. Unsupported or missing runtimes fail with `E_TOOLCHAIN`,
+exit 2, before rendering or upload.
 
 `build` creates a fresh toolchain workspace outside the content repository:
 
@@ -160,13 +154,10 @@ successfully. After upload completion or failure, remove that workspace. Disposa
 of the build environment also ends its lifetime.
 Preflight failures and upload `--dry-run` invocations retain the build session; an actual
 upload attempt consumes it whether it succeeds or fails. The workspace contains
-extracted package and lockfile sources, `npm ci` dependencies
-by default (or the frozen pnpm install when selected), including the pinned
-Wrangler, and private session metadata. The renderer `package.json` `allowScripts`
-field permits install scripts for `esbuild` and `workerd`. The pnpm
-path permits the same two packages through `allowBuilds` in
-`pnpm-workspace.yaml`, and sets `fsevents` to false. sharp 0.35 has no
-install script. Every other dependency install script stays blocked.
+extracted package and lockfile sources, `npm ci` dependencies, including the
+pinned Wrangler, and private session metadata. The renderer `package.json`
+`allowScripts` field permits install scripts for `esbuild` and `workerd`. sharp
+0.35 has no install script. Every other dependency install script stays blocked.
 Dependency installation is allowed network access;
 content rendering, indexing and integration checks subsequently run offline.
 
@@ -194,17 +185,15 @@ artifact, including its diagnostic metadata, stays unchanged.
 Upload rechecks the actual Node version against the recorded supported range
 and verifies the exact installed Wrangler. Build observations remain diagnostic;
 another compatible Node version can run the retained upload toolchain. Upload
-invokes Wrangler directly through Node and does not invoke or require npm/pnpm.
-A future recreated upload session would need the appropriate installer to recreate
-its frozen dependencies, while recording that session's runtime separately. The
-manifest's `toolchain` records `nodeRange`, `testedNodeVersion`, `packageManager`
-(the installer this build used), `npmVersion`, `pnpmVersion`, `wranglerVersion`,
-`workerCompatibilityDate`, `rendererVersion`, and observed `nodeVersion`,
-`observedNpmVersion` and `observedPnpmVersion`. `nodeRange` is the renderer's
+invokes Wrangler directly through Node and does not invoke or require npm.
+A future recreated upload session would need npm to recreate its frozen
+dependencies, while recording that session's runtime separately. The
+manifest's `toolchain` records `nodeRange`, `testedNodeVersion`, `npmVersion`,
+`wranglerVersion`, `workerCompatibilityDate`, `rendererVersion`, and observed
+`nodeVersion` and `observedNpmVersion`. `nodeRange` is the renderer's
 `engines.node`. `wranglerVersion` is its exact `wrangler` dependency.
 `workerCompatibilityDate` is the date pinned with the Worker source.
-An npm build records the observed npm version and requires npm >= 12.0.0.
-A pnpm build records the observed pnpm version and requires pnpm >= 11.0.0.
+A build records the observed npm version and requires npm >= 12.0.0.
 Observed Wrangler must match its exact required
 version. The artifact's `workerCompatibilityDate` must match the release pin
 used to generate Wrangler configuration. A mismatch fails with `E_ARTIFACT`, exit 1.
@@ -263,7 +252,7 @@ No Wrangler configuration or runtime-date override belongs in a content reposito
 Upload checks that `site/`, `worker/index.js`, and `build-manifest.json` are
 present, that the artifact format is one this release can upload, and that the
 recorded `workerCompatibilityDate` matches the release pin used to generate
-Wrangler configuration. It also checks the Node, package-manager, and Wrangler
+Wrangler configuration. It also checks the Node and Wrangler
 versions required to run that toolchain, the publication snapshot against the
 command's date rule, the current invocation's branch, and Preview Access. The
 upload sends the supplied bytes. An edit made after the build remains in that
@@ -335,8 +324,7 @@ a hash of source content.
 
 Before relying on this integration, test the bootstrap and separate command shells
 in a disposable Workers Build: exact binary hash reuse of the CFGB executable,
-retained session and Wrangler, Node and npm version checks, the optional pnpm >= 11
-path, no toolchain files in the artifact, a detached HEAD that records an
+retained session and Wrangler, Node and npm version checks, no toolchain files in the artifact, a detached HEAD that records an
 available CI branch, and opaque build-ID and session isolation. Missing, partial,
 and differing diagnostic metadata stay successful, as does a dirty checkout.
 Test transferred-artifact upload toolchain recreation separately, asserting

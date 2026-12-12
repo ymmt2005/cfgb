@@ -260,8 +260,8 @@ For changes crossing repositories, keep ownership explicit:
   observable state; fail on unexpected runtime/resource/CSP errors.
 - Isolate both Astro and Vite caches in each build workspace. Sharing installed
   dependencies in tests must not share mutable `node_modules/.vite` state.
-- Pin dependencies and tooling, maintain both renderer lockfiles, and preserve
-  frozen installs. Test the CI-supported Node/npm/pnpm combinations. Workers
+- Pin dependencies and tooling, maintain the renderer lockfile, and preserve
+  frozen installs. Test the CI-supported Node/npm combinations. Workers
   compatibility dates come from tested release values, not the build clock.
 - Pin GitHub Actions to full commit SHAs and keep the example corpus ref in the
   shared workflow variable. Run commands after setup rather than moving domain
@@ -299,14 +299,14 @@ silently skip in CI:
 node --test renderer/tests/*.test.mjs
 node --test renderer/tests/browser/*.test.mjs
 CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
-  CFGB_PACKAGE_MANAGER=npm go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
+  go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
 ```
 
 For Hatena migration changes, also run the corpus replay in
 `internal/hatena/testdata/corpus/`, which installs the renderer:
 
 ```sh
-CFGB_REQUIRE_EXAMPLE=1 CFGB_PACKAGE_MANAGER=npm \
+CFGB_REQUIRE_EXAMPLE=1 \
   go test ./internal/hatena -run '^TestHatenaCorpus(Plan|Apply)$' -count=1
 node --test renderer/tests/hatena-migration.test.mjs
 ```

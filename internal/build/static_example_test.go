@@ -11,11 +11,7 @@ import (
 )
 
 func TestExampleStaticHost(t *testing.T) {
-	manager := os.Getenv("CFGB_PACKAGE_MANAGER")
-	if manager == "" {
-		manager = "npm"
-	}
-	if _, err := exec.LookPath("node"); err != nil || !packageManagerPresent(manager) {
+	if _, err := exec.LookPath("node"); err != nil || exec.Command("npm", "-v").Run() != nil {
 		if os.Getenv("CFGB_REQUIRE_EXAMPLE") == "1" {
 			t.Fatal("renderer toolchain is required")
 		}

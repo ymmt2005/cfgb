@@ -19,15 +19,11 @@ import (
 )
 
 func TestExampleCorpus(t *testing.T) {
-	manager := strings.TrimSpace(os.Getenv("CFGB_PACKAGE_MANAGER"))
-	if manager == "" {
-		manager = "npm"
-	}
-	if _, err := exec.LookPath("node"); err != nil || !packageManagerPresent(manager) {
+	if _, err := exec.LookPath("node"); err != nil || exec.Command("npm", "-v").Run() != nil {
 		if os.Getenv("CFGB_REQUIRE_EXAMPLE") == "1" {
-			t.Fatalf("node and %s are required", manager)
+			t.Fatal("node and npm are required")
 		}
-		t.Skipf("node or %s is not installed", manager)
+		t.Skip("node or npm is not installed")
 	}
 	root := exampletest.Root(t)
 	out := filepath.Join(t.TempDir(), "artifact")
@@ -198,25 +194,14 @@ func TestExampleCorpus(t *testing.T) {
 	}
 	var manifest struct {
 		Toolchain struct {
-			PackageManager      string `json:"packageManager"`
-			ObservedNpmVersion  string `json:"observedNpmVersion"`
-			ObservedPnpmVersion string `json:"observedPnpmVersion"`
+			ObservedNpmVersion string `json:"observedNpmVersion"`
 		} `json:"toolchain"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	switch manager {
-	case "npm":
-		if manifest.Toolchain.PackageManager != "npm" || !npmAtLeast12(manifest.Toolchain.ObservedNpmVersion) || manifest.Toolchain.ObservedPnpmVersion != "" {
-			t.Fatalf("toolchain = %+v", manifest.Toolchain)
-		}
-	case "pnpm":
-		if manifest.Toolchain.PackageManager != "pnpm" || !pnpmAtLeast11(manifest.Toolchain.ObservedPnpmVersion) || manifest.Toolchain.ObservedNpmVersion != "" {
-			t.Fatalf("toolchain = %+v", manifest.Toolchain)
-		}
-	default:
-		t.Fatalf("CFGB_PACKAGE_MANAGER = %s", manager)
+	if !npmAtLeast12(manifest.Toolchain.ObservedNpmVersion) {
+		t.Fatalf("toolchain = %+v", manifest.Toolchain)
 	}
 	t.Run("final output failure retains artifact and toolchain", func(t *testing.T) {
 		failedOut := filepath.Join(t.TempDir(), "artifact")
@@ -462,27 +447,8 @@ process.stdout.write(JSON.stringify(added.file.meta));
 	return meta["published"]
 }
 
-func packageManagerPresent(manager string) bool {
-	switch manager {
-	case "npm":
-		return exec.Command("npm", "-v").Run() == nil
-	case "pnpm":
-		return exec.Command("pnpm", "-v").Run() == nil
-	default:
-		return false
-	}
-}
-
 func npmAtLeast12(version string) bool {
-	return versionAtLeast(version, 12)
-}
-
-func pnpmAtLeast11(version string) bool {
-	return versionAtLeast(version, 11)
-}
-
-func versionAtLeast(version string, major int) bool {
 	got, _, _ := strings.Cut(version, ".")
 	n, err := strconv.Atoi(got)
-	return err == nil && n >= major
+	return err == nil && n >= 12
 }
