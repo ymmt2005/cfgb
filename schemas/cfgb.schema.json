@@ -155,35 +155,6 @@
       },
       "required": []
     },
-    "hatena": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "blogs": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "url": {
-                "type": "string",
-                "format": "uri",
-                "pattern": "^https?://"
-              },
-              "locale": {
-                "$ref": "locale-id.schema.json"
-              }
-            },
-            "required": [
-              "url",
-              "locale"
-            ]
-          },
-          "minItems": 1
-        }
-      },
-      "required": []
-    },
     "deploy": {
       "type": "object",
       "additionalProperties": false,

@@ -4,7 +4,7 @@ A Git-native publishing system for multilingual technical blogs.
 CFGB is an independent open-source project and is not affiliated with Cloudflare,
 Inc.
 
-**Status: `cfgb build` renders content repositories with the embedded renderer and Pagefind search. `cfgb deploy` uploads an existing artifact to Cloudflare. `cfgb preview` uploads private branch previews after Cloudflare Access checks.**
+**Status: `cfgb build` renders content repositories with the embedded renderer and Pagefind search. `cfgb deploy` uploads an existing artifact to Cloudflare. `cfgb preview` uploads private branch previews after Cloudflare Access checks. `cfgb import hatena inventory` captures a local Hatena Blog snapshot for migration.**
 
 Cloudflare is optional. Build and publish `dist/site/` on GitHub Pages or another
 static host with `--static`; rendering, search, social images, feeds and Mermaid
@@ -172,6 +172,30 @@ reviewed changes to a checkout without credentials, or deploy it behind
 Cloudflare Access to edit a GitHub draft branch through a GitHub App.
 [Editor setup](editor/README.md)
 
+## Hatena Blog inventory
+
+Migration from Hatena Blog is a one-time job, so its sources are command flags,
+not `cfgb.yaml` settings. It starts with a read-only snapshot. Supply your
+Hatena ID and the AtomPub API key from the blog's 詳細設定 (advanced settings)
+page, and name each blog as `LOCALE=BLOG_ID`. The blog ID is the blog's
+hatenablog domain, also for a blog that uses a custom domain:
+
+```sh
+export CFGB_HATENA_USER=<Hatena ID>
+export CFGB_HATENA_API_KEY=<API key>
+cfgb import hatena inventory --blog ja=example.hatenablog.com \
+  --blog en=example-en.hatenablog.com --out .cfgb-work/hatena/inventory
+```
+
+The command only sends GET requests. It stores the raw Atom pages, each entry's
+source and Hatena-formatted HTML with SHA-256 checksums, and `inventory.json`.
+`--out` is relative to the working directory. The snapshot includes drafts, so
+only its owner can read it; keep it outside the content repository or add
+`.cfgb-work/` to `.gitignore`. A `hatena:` section left in `cfgb.yaml` from
+earlier releases is now an unknown field: remove it and pass `--blog` instead. Planning
+and applying the migration are not implemented yet. See the
+[implementation notes](docs/implementation/hatena.md).
+
 ## Implementation specifications
 
 | Document | Scope |
@@ -182,7 +206,7 @@ Cloudflare Access to edit a GitHub draft branch through a GitHub App.
 | [Content and rendering](docs/spec/03-content.md) | Frontmatter, identity, routes, Markdown, search and SEO |
 | [Delivery](docs/spec/04-delivery.md) | GitHub PR preparation and Cloudflare production/private previews |
 | [AI](docs/spec/05-ai.md) | Gateway adapter, hashes, manual-edit protection and evaluation |
-| [Hatena migration](docs/spec/06-migration.md) | Inventory, pairing, links/assets, checkpoints and conflicts |
+| [Hatena migration](docs/spec/06-migration.md) | Inventory, pairing, links/assets, checkpoints and conflicts; [implemented inventory](docs/implementation/hatena.md) |
 | [Acceptance](docs/spec/07-acceptance.md) | Traceable implementation gates and fixture semantics |
 | [References](docs/spec/08-references.md) | Primary platform documentation reviewed for the design |
 | [GitHub Action](https://github.com/ymmt2005/cfgb-action#readme) | CLI setup Action documentation, inputs/outputs and installation |
@@ -200,7 +224,8 @@ to that repository unless explicitly described as CFGB tool paths.
 The personal reference site will use `https://ymmt2005.dev`. The reusable example
 uses a reserved origin so its metadata cannot impersonate the real site. No
 account resources, credentials or active deployment workflows are included.
-The executable currently implements `version`, `build`, `deploy` and `preview`; later commands are
+The executable currently implements `version`, `build`, `deploy`, `preview` and
+`import hatena inventory`; later commands are
 documented design work.
 
 ## Releasing

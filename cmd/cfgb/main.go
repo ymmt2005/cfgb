@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/ymmt2005/cfgb/internal/build"
+	"github.com/ymmt2005/cfgb/internal/hatena"
 	"github.com/ymmt2005/cfgb/internal/version"
 )
 
@@ -62,7 +63,7 @@ func (w *checkedWriter) Write(p []byte) (int, error) {
 }
 
 // Construct each invocation independently: commands/flags must not retain
-// parsed values across calls. Domain behavior stays in internal/build.
+// parsed values across calls. Domain behavior stays in internal packages.
 func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 	var configPath string
 	root := &cobra.Command{
@@ -73,7 +74,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview)")
+			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview, import hatena inventory)")
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
@@ -162,5 +163,55 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 	previewCmd.Flags().StringVar(&previewFrom, "from", "", "existing build artifact, relative to the working directory")
 	previewCmd.Flags().BoolVar(&previewDryRun, "dry-run", false, "inspect Access and validate locally without changing Cloudflare")
 	root.AddCommand(previewCmd)
+	root.AddCommand(newImportCommand())
 	return root
+}
+
+// newImportCommand returns the one-time migration commands. They read their
+// sources from flags, not from cfgb.yaml.
+func newImportCommand() *cobra.Command {
+	importCmd := &cobra.Command{
+		Use: "import", Short: "Import content from another blog service",
+		Version: version.Version, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return fmt.Errorf("cfgb import: a source is required (implemented: hatena inventory)")
+		},
+	}
+	hatenaCmd := &cobra.Command{
+		Use: "hatena", Short: "Migrate Hatena blogs",
+		Version: version.Version, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return fmt.Errorf("cfgb import hatena: a command is required (implemented: inventory)")
+		},
+	}
+	var out string
+	var blogs []string
+	var force bool
+	inventoryCmd := &cobra.Command{
+		Use:   "inventory --blog LOCALE=BLOG_ID... --out DIR",
+		Short: "Capture a local snapshot of Hatena blogs through AtomPub",
+		Long: "Capture every entry of each --blog through Hatena Blog AtomPub.\n" +
+			"BLOG_ID is the blog's hatenablog domain, such as example.hatenablog.com, also for a blog with a custom domain.\n" +
+			"Credentials come from " + hatena.UserEnv + " (Hatena ID) and " + hatena.APIKeyEnv + " (AtomPub API key).\n" +
+			"cfgb.yaml is not read, so the global --config flag is ignored; --out is relative to the working directory.\n" +
+			"Only GET requests are sent. The snapshot contains drafts and unpublished source and is readable only by its owner; keep it out of Git.",
+		Version: version.Version, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := os.Getwd()
+			if err != nil {
+				return &build.ExitError{Code: 3, Err: err}
+			}
+			return hatena.Inventory(hatena.InventoryOptions{
+				Dir: dir, Out: out, Blogs: blogs, Force: force,
+				User: os.Getenv(hatena.UserEnv), APIKey: os.Getenv(hatena.APIKeyEnv),
+				Stdin: cmd.InOrStdin(), Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
+			})
+		},
+	}
+	inventoryCmd.Flags().StringArrayVar(&blogs, "blog", nil, "blog to capture as LOCALE=BLOG_ID, e.g. ja=example.hatenablog.com (repeatable)")
+	inventoryCmd.Flags().StringVar(&out, "out", "", "snapshot directory to replace, relative to the working directory")
+	inventoryCmd.Flags().BoolVarP(&force, "force", "f", false, "replace existing output without confirmation")
+	hatenaCmd.AddCommand(inventoryCmd)
+	importCmd.AddCommand(hatenaCmd)
+	return importCmd
 }

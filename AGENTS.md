@@ -177,7 +177,7 @@ For changes crossing repositories, keep ownership explicit:
 
 - Decode `cfgb.yaml` directly into the complete Go configuration struct with
   `goccy/go-yaml` and unknown-field rejection. Set defaults before decoding;
-  preserve explicitly supplied values. Keep Hatena settings typed too. Do not
+  preserve explicitly supplied values. Do not
   add an AST policy, reject otherwise decodable documents/tags, or run JSON
   Schema validation as a prerequisite to loading configuration. Configuration
   schemas are optional standalone/editor tools. Keep checks actually needed by
@@ -293,6 +293,14 @@ node --test renderer/tests/*.test.mjs
 node --test renderer/tests/browser/*.test.mjs
 CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
   CFGB_PACKAGE_MANAGER=npm go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
+```
+
+For Hatena migration changes, also run the corpus replay against the pinned
+example:
+
+```sh
+CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
+  go test ./internal/hatena -run '^TestExampleHatenaInventory$' -count=1
 ```
 
 Run browser tests when browser behavior or their shared fixture changes. Verify

@@ -17,6 +17,13 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27.1"
+      # Go-only corpus checks, such as the Hatena inventory replay, use the
+      # pinned example corpus.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ymmt2005/cfgb-example
+          ref: ${{ env.CFGB_EXAMPLE_REF }}
+          path: cfgb-example
       - name: Build
         run: go build ./...
       - name: Vet
@@ -24,6 +31,9 @@ jobs:
       # TestExampleCorpus builds the Astro renderer, so it needs Node and npm
       # or pnpm. Those combinations run in the typescript jobs.
       - name: Test
+        env:
+          CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
+          CFGB_REQUIRE_EXAMPLE: "1"
         run: go test ./... -skip '^TestExample(Corpus|StaticHost)$'
       - name: Staticcheck
         run: go tool staticcheck ./...

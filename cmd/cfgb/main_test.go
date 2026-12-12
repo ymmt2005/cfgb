@@ -24,7 +24,7 @@ func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 func TestCLIOutputErrorsFailIncludingFrameworkHelp(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	broken := errors.New("output unavailable")
-	for _, args := range [][]string{{"version"}, {"--version"}, {"build", "--version"}, {"deploy", "--version"}, {"--help"}, {"build", "--help"}, {"deploy", "--help"}, {"help", "build"}} {
+	for _, args := range [][]string{{"version"}, {"--version"}, {"build", "--version"}, {"deploy", "--version"}, {"--help"}, {"build", "--help"}, {"deploy", "--help"}, {"help", "build"}, {"import", "hatena", "inventory", "--help"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			var stderr bytes.Buffer
 			if code := run(args, failingWriter{broken}, &stderr); code != 3 || !strings.Contains(stderr.String(), broken.Error()) {
@@ -34,6 +34,113 @@ func TestCLIOutputErrorsFailIncludingFrameworkHelp(t *testing.T) {
 	}
 	if code := run([]string{"unknown"}, io.Discard, failingWriter{broken}); code != 3 {
 		t.Fatalf("failed diagnostic write: exit=%d", code)
+	}
+}
+
+func TestImportCommandsRequireAnImplementedSubcommand(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"import"}, "a source is required"},
+		{[]string{"import", "nothatena"}, `unknown command "nothatena" for "cfgb import"`},
+		{[]string{"import", "hatena"}, "a command is required"},
+		{[]string{"import", "hatena", "plan"}, `unknown command "plan" for "cfgb import hatena"`},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := run(tc.args, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), tc.want) {
+				t.Fatalf("exit=%d stderr=%q", code, &stderr)
+			}
+		})
+	}
+	for _, args := range [][]string{{"import", "--version"}, {"import", "hatena", "-v"}, {"import", "hatena", "inventory", "--version"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 0 || stdout.String() != "cfgb "+version.Version+"\n" {
+			t.Errorf("%q: exit=%d stdout=%q stderr=%q", args, code, &stdout, &stderr)
+		}
+	}
+}
+
+// TestHatenaInventoryFlags checks that flags and credentials reach the
+// inventory, using only failures that occur before any network request.
+func TestHatenaInventoryFlags(t *testing.T) {
+	newOutput := func(t *testing.T) (string, string) {
+		out := filepath.Join(t.TempDir(), "snapshot")
+		marker := filepath.Join(out, "marker")
+		if err := os.MkdirAll(out, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(marker, []byte("keep"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return out, marker
+	}
+	execute := func(stdin io.Reader, stdout io.Writer, args ...string) (string, error) {
+		var stderr bytes.Buffer
+		cmd := newRootCommand(build.Run)
+		cmd.SetIn(stdin)
+		cmd.SetOut(stdout)
+		cmd.SetErr(&stderr)
+		cmd.SetArgs(append([]string{"import", "hatena", "inventory"}, args...))
+		err := cmd.Execute()
+		return stderr.String(), err
+	}
+
+	t.Run("credentials from the environment", func(t *testing.T) {
+		t.Setenv("CFGB_HATENA_USER", "")
+		t.Setenv("CFGB_HATENA_API_KEY", "")
+		out, marker := newOutput(t)
+		_, err := execute(strings.NewReader(""), io.Discard, "--blog", "ja=example.hatenablog.com", "--out", out, "-f")
+		if err == nil || !strings.Contains(err.Error(), "E_HATENA_CREDENTIALS") {
+			t.Fatalf("err = %v", err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Errorf("output was touched: %v", err)
+		}
+	})
+
+	t.Setenv("CFGB_HATENA_USER", "synthetic-user")
+	t.Setenv("CFGB_HATENA_API_KEY", "synthetic-key")
+	t.Run("blog values", func(t *testing.T) {
+		out, marker := newOutput(t)
+		_, err := execute(strings.NewReader(""), io.Discard, "--blog", "ja=example.hatenablog.com", "--blog", "bad", "--out", out, "-f")
+		if err == nil || !strings.Contains(err.Error(), `--blog "bad": want LOCALE=BLOG_ID`) {
+			t.Fatalf("err = %v", err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Errorf("output was touched: %v", err)
+		}
+	})
+	t.Run("missing out", func(t *testing.T) {
+		_, err := execute(strings.NewReader(""), io.Discard, "--blog", "ja=example.hatenablog.com")
+		if err == nil || !strings.Contains(err.Error(), "requires --out DIR") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("without force", func(t *testing.T) {
+		out, marker := newOutput(t)
+		stderr, err := execute(strings.NewReader(""), io.Discard, "--blog", "ja=example.hatenablog.com", "--out", out)
+		if err == nil || !strings.Contains(err.Error(), "inventory cancelled") || !strings.Contains(stderr, "will be removed") {
+			t.Fatalf("err = %v, stderr = %q", err, stderr)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Errorf("cancelled output was touched: %v", err)
+		}
+	})
+	// With --force the output is replaced without a prompt; the failing
+	// first progress line then stops the run before any request.
+	for _, flag := range []string{"--force", "-f"} {
+		t.Run(flag, func(t *testing.T) {
+			out, marker := newOutput(t)
+			stderr, err := execute(strings.NewReader(""), failingWriter{errors.New("stdout closed")}, "--blog", "ja=example.hatenablog.com", "--out", out, flag)
+			if err == nil || !strings.Contains(err.Error(), "write inventory progress: stdout closed") || strings.Contains(stderr, "will be removed") {
+				t.Fatalf("err = %v, stderr = %q", err, stderr)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Errorf("forced output was not replaced: %v", err)
+			}
+		})
 	}
 }
 

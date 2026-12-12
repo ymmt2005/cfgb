@@ -54,17 +54,8 @@ type File struct {
 	Security struct {
 		PreviewAccess bool `yaml:"previewAccess"`
 	} `yaml:"security"`
-	Hatena struct {
-		Blogs []HatenaBlog `yaml:"blogs"`
-	} `yaml:"hatena"`
 	path string
 	root string
-}
-
-// HatenaBlog is one configured source blog.
-type HatenaBlog struct {
-	URL    string `yaml:"url"`
-	Locale string `yaml:"locale"`
 }
 
 // SummaryConfig selects one locale's summary model.

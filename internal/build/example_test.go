@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ymmt2005/cfgb/internal/exampletest"
 )
 
 func TestExampleCorpus(t *testing.T) {
@@ -27,7 +29,7 @@ func TestExampleCorpus(t *testing.T) {
 		}
 		t.Skipf("node or %s is not installed", manager)
 	}
-	root := exampleRoot(t)
+	root := exampletest.Root(t)
 	out := filepath.Join(t.TempDir(), "artifact")
 	t.Cleanup(func() {
 		if err := os.RemoveAll(out); err != nil {
@@ -483,27 +485,4 @@ func versionAtLeast(version string, major int) bool {
 	got, _, _ := strings.Cut(version, ".")
 	n, err := strconv.Atoi(got)
 	return err == nil && n >= major
-}
-
-func exampleRoot(t *testing.T) string {
-	t.Helper()
-	if value := os.Getenv("CFGB_EXAMPLE"); value != "" {
-		return value
-	}
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate test file")
-	}
-	module := filepath.Join(filepath.Dir(file), "..", "..")
-	for _, rel := range []string{filepath.Join("..", "cfgb-example"), "cfgb-example"} {
-		candidate := filepath.Clean(filepath.Join(module, rel))
-		if _, err := os.Stat(filepath.Join(candidate, "cfgb.yaml")); err == nil {
-			return candidate
-		}
-	}
-	if os.Getenv("CFGB_REQUIRE_EXAMPLE") == "1" {
-		t.Fatal("cfgb-example checkout was not found")
-	}
-	t.Skip("cfgb-example checkout was not found")
-	return ""
 }

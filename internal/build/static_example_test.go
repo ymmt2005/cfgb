@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ymmt2005/cfgb/internal/exampletest"
 )
 
 func TestExampleStaticHost(t *testing.T) {
@@ -19,7 +21,7 @@ func TestExampleStaticHost(t *testing.T) {
 		}
 		t.Skip("renderer toolchain is unavailable")
 	}
-	root := exampleRoot(t)
+	root := exampletest.Root(t)
 	out := filepath.Join(t.TempDir(), "artifact")
 	if err := Run(Options{Dir: root, Out: out, Static: true, BaseURL: "https://example.invalid/blog/"}); err != nil {
 		t.Fatal(err)
