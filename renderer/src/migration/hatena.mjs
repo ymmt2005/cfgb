@@ -7,7 +7,7 @@
 // links. Heading IDs come from the renderer itself.
 import { parseFragment } from "parse5";
 import { renderMarkdown } from "../markdown/index.mjs";
-import { transformAttributes, walkElements } from "../markdown/html-attributes.mjs";
+import { escapeHtml, transformAttributes, walkElements } from "../markdown/html-attributes.mjs";
 import { transformSrcset } from "../markdown/srcset.mjs";
 import { markdownSyntax, walk } from "../markdown/syntax.mjs";
 
@@ -18,6 +18,8 @@ const HATENA_PARTS = "hatenablog-parts.com";
 // converted and what still needs a human decision.
 export function convertEntry({ type, body, formatted }) {
   const embeds = formattedEmbeds(formatted ?? "");
+  // An iframe the author wrote is part of the body, not an embed to match.
+  embeds.uncited = embeds.uncited.filter((iframe) => !body.includes(iframe.rawSrc));
   const findings = [];
   if (type === "text/html") {
     findings.push(finding("review", "html-source", "HTML entry kept as raw HTML; check its rendering"));
@@ -67,7 +69,16 @@ function convertMarkdown(source, embeds, findings) {
       const to = from + match.text.length;
       if (from < last || inside(from) || inside(to - 1)) continue;
       last = to;
-      const replacement = convertNotation(match, embeds, footnotes, findings);
+      let replacement;
+      if (match.kind === "footnote") {
+        const offset = from + 2;
+        const inner = convertText(match.inner, (i) => inside(offset + i), embeds, findings);
+        footnotes.push(inner.replace(/\s*\n\s*/g, " "));
+        findings.push(finding("info", "footnote", "converted a ((footnote)) to a Markdown footnote"));
+        replacement = `[^${footnotes.length}]`;
+      } else {
+        replacement = convertNotation(match, embeds, findings);
+      }
       if (replacement === undefined) continue;
       if (replacement === "" && text.trim() === match.text && node.type === "paragraph") {
         edits.push({ start, end: blockEnd(source, end), value: "" });
@@ -84,24 +95,45 @@ function convertMarkdown(source, embeds, findings) {
   return markdown;
 }
 
+// convertText converts the notation in text outside protected offsets, such as
+// the inside of a footnote.
+function convertText(text, isProtected, embeds, findings) {
+  const edits = [];
+  let last = -1;
+  for (const match of notationMatches(text)) {
+    const end = match.index + match.text.length;
+    if (match.index < last || isProtected(match.index) || isProtected(end - 1)) continue;
+    last = end;
+    const replacement = convertNotation(match, embeds, findings);
+    if (replacement !== undefined) edits.push({ start: match.index, end, value: replacement });
+  }
+  return applyEdits(text, edits);
+}
+
 // blockEnd extends a removed paragraph over the blank line that follows it.
 function blockEnd(source, end) {
   const rest = source.slice(end).match(/^[ \t]*\r?\n(?:[ \t]*\r?\n)?/);
   return end + (rest ? rest[0].length : 0);
 }
 
+const FOTOLIFE_SOURCE = String.raw`\[f:id:(?<user>[^:\]\s]+):(?<id>\d{14})[a-z]?(?::(?:plain|image|movie)[^\]]*)?\]`;
+const FOTOLIFE = new RegExp(FOTOLIFE_SOURCE, "g");
+
+// HTTP notation options other than :title and :embed (with :cite) have no
+// conversion; such a notation is reported, not read as a bare URL.
 const NOTATION = new RegExp(
   [
-    String.raw`\[:contents\]`,
-    String.raw`\[(https?:\/\/[^\s\]]+?):(embed|title)(?::cite)?(?:=([^\]]*))?\]`,
-    String.raw`\[(https?:\/\/[^\s\]]+)\]`,
-    String.raw`\[f:id:([^:\]\s]+):(\d{14})[a-z]?(?::(?:plain|image|movie)[^\]]*)?\]`,
+    String.raw`(?<contents>\[:contents\])`,
+    String.raw`\[(?<url>https?:\/\/[^\s\]]+?):(?<kind>embed|title)(?::cite)?(?:=(?<label>[^\]]*))?\]`,
+    String.raw`(?<options>\[https?:\/\/[^\s\]]+?(?::(?:title|embed|cite|bookmark|image|barcode|detail|movie)(?:=[^\]:]*)?)+\])`,
+    String.raw`\[(?<bare>https?:\/\/[^\s\]]+)\]`,
+    FOTOLIFE_SOURCE,
   ].join("|"),
   "gs",
 );
 
 function notationMatches(text) {
-  return [...text.matchAll(NOTATION)].map((m) => ({ index: m.index, text: m[0], groups: m }));
+  return [...text.matchAll(NOTATION)].map((m) => ({ index: m.index, text: m[0], ...m.groups }));
 }
 
 // footnoteMatches finds ((footnotes)) whose delimiters are outside code.
@@ -117,20 +149,22 @@ function footnoteMatches(text, isProtected) {
     while (close >= 0 && isProtected(close)) close = text.indexOf("))", close + 1);
     if (close < 0) break;
     if (close > open + 2) {
-      const raw = text.slice(open, close + 2);
-      matches.push({ index: open, text: raw, groups: [raw, undefined, undefined, undefined, undefined, undefined, undefined, text.slice(open + 2, close)] });
+      matches.push({ index: open, kind: "footnote", text: text.slice(open, close + 2), inner: text.slice(open + 2, close) });
     }
     open = text.indexOf("((", close + 2);
   }
   return matches;
 }
 
-function convertNotation({ text, groups }, embeds, footnotes, findings) {
-  if (text === "[:contents]") {
+function convertNotation({ text, contents, url, kind, label, options, bare, user, id }, embeds, findings) {
+  if (contents) {
     findings.push(finding("info", "contents", "removed [:contents]; the layout renders a table of contents"));
     return "";
   }
-  const [, url, kind, label, bare, fotolifeUser, fotolifeId, footnote] = groups;
+  if (options) {
+    findings.push(finding("review", "hatena-notation", `unconverted Hatena notation ${options}`));
+    return undefined;
+  }
   if (url && kind === "title") {
     const title = label ?? embeds.titles.get(url) ?? url;
     findings.push(finding("info", "title-link", `converted [${url}:title] to a link`));
@@ -138,25 +172,20 @@ function convertNotation({ text, groups }, embeds, footnotes, findings) {
   }
   if (url && kind === "embed") return convertEmbed(url, embeds, findings);
   if (bare) return `<${bare}>`;
-  if (fotolifeId) {
-    const src = embeds.fotolife.get(fotolifeId);
+  if (id) {
+    const src = embeds.fotolife.get(id);
     if (!src) {
-      findings.push(finding("review", "fotolife", `no rendered image for [f:id:${fotolifeUser}:${fotolifeId}]`));
+      findings.push(finding("review", "fotolife", `no rendered image for [f:id:${user}:${id}]`));
       return undefined;
     }
-    findings.push(finding("info", "fotolife", `converted Fotolife image ${fotolifeId}`));
+    findings.push(finding("info", "fotolife", `converted Fotolife image ${id}`));
     return `![](${destination(src)})`;
-  }
-  if (footnote !== undefined) {
-    footnotes.push(footnote.replace(/\s*\n\s*/g, " "));
-    findings.push(finding("info", "footnote", "converted a ((footnote)) to a Markdown footnote"));
-    return `[^${footnotes.length}]`;
   }
   return undefined;
 }
 
 function convertEmbed(url, embeds, findings) {
-  const embed = embeds.byUrl.get(url);
+  const embed = embeds.byUrl.get(url) ?? takeUncited(embeds, url);
   if (embed?.kind === "iframe") {
     findings.push(finding("review", "iframe", `kept the ${new URL(embed.src).host} iframe for ${url}`));
     return embed.html;
@@ -170,8 +199,23 @@ function convertEmbed(url, embeds, findings) {
   return title ? `[${escapeLabel(title)}](${destination(url)})` : `<${url}>`;
 }
 
+// takeUncited matches an embed whose rendering has no <cite> to the first
+// unmatched iframe of the same site, in document order.
+function takeUncited(embeds, url) {
+  const site = siteOf(hostOf(url));
+  const i = embeds.uncited.findIndex((iframe) => site && siteOf(hostOf(iframe.src)) === site);
+  return i < 0 ? undefined : embeds.uncited.splice(i, 1)[0];
+}
+
+// siteOf is the last two labels of a host name.
+function siteOf(host) {
+  return host.split(".").slice(-2).join(".");
+}
+
+// escapeLabel makes text literal link text: Markdown punctuation and HTML
+// syntax are escaped, and whitespace becomes single spaces.
 function escapeLabel(text) {
-  return text.replace(/[\\[\]]/g, (c) => `\\${c}`).replace(/\s+/g, " ").trim();
+  return text.replace(/[\\[\]*_`<>&~|]/g, (c) => `\\${c}`).replace(/\s+/g, " ").trim();
 }
 
 function destination(url) {
@@ -186,11 +230,13 @@ function unknownNotation(markdown) {
 }
 
 // formattedEmbeds reads Hatena's rendering of an entry: link titles, Fotolife
-// image URLs and the HTML of each embed keyed by its source URL.
+// image URLs, the HTML of each embed keyed by its source URL, and the iframes
+// that have no <cite> naming their source URL.
 export function formattedEmbeds(formatted) {
   const titles = new Map();
   const fotolife = new Map();
   const byUrl = new Map();
+  const uncited = [];
   const fragment = parseFragment(formatted, { sourceCodeLocationInfo: true });
   const slice = (node) => formatted.slice(node.sourceCodeLocation.startOffset, node.sourceCodeLocation.endOffset);
   walkElements(fragment, (node) => {
@@ -211,8 +257,10 @@ export function formattedEmbeds(formatted) {
         if (target) byUrl.set(target, { kind: "card", title: attr("title") ?? "" });
         return;
       }
+      const iframe = { kind: "iframe", src, rawSrc: attr("src"), html: transformAttributes(slice(node), (a) => (a.name === "src" ? src : undefined)) };
       const cite = citationAfter(node);
-      if (cite) byUrl.set(cite, { kind: "iframe", src, html: transformAttributes(slice(node), (a) => (a.name === "src" ? src : undefined)) });
+      if (cite) byUrl.set(cite, iframe);
+      else uncited.push(iframe);
     }
     if (node.tagName === "blockquote" && /\btwitter-tweet\b/.test(attr("class") ?? "")) {
       let status;
@@ -227,7 +275,7 @@ export function formattedEmbeds(formatted) {
       }
     }
   });
-  return { titles, fotolife, byUrl };
+  return { titles, fotolife, byUrl, uncited };
 }
 
 function citationAfter(node) {
@@ -265,18 +313,17 @@ function textContent(node) {
 // replaceFotolifeInHtml converts Fotolife notation inside raw HTML, such as
 // the <figure> Hatena writes around captioned images, to an img element.
 function replaceFotolifeInHtml(html, embeds, findings) {
-  return html.replace(FOTOLIFE, (text, user, id) => {
+  return html.replace(FOTOLIFE, (text, ...args) => {
+    const { user, id } = args.at(-1);
     const src = embeds.fotolife.get(id);
     if (!src) {
       findings.push(finding("review", "fotolife", `no rendered image for [f:id:${user}:${id}]`));
       return text;
     }
     findings.push(finding("info", "fotolife", `converted Fotolife image ${id}`));
-    return `<img src="${src.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}" alt="">`;
+    return `<img src="${escapeHtml(src)}" alt="">`;
   });
 }
-
-const FOTOLIFE = /\[f:id:([^:\]\s]+):(\d{14})[a-z]?(?::(?:plain|image|movie)[^\]]*)?\]/g;
 
 // replaceScripts turns script-based embeds into links: the CSP allows iframes
 // but not third-party scripts. Other scripts are removed and reported.
@@ -289,12 +336,13 @@ function replaceScripts(html, embeds, findings) {
     const src = absoluteSrc(node.attrs.find((a) => a.name === "src")?.value ?? "");
     const dataId = node.attrs.find((a) => a.name === "data-id")?.value;
     let value = "";
-    if (/^https:\/\/gist\.github\.com\/.+\.js$/.test(src)) {
-      value = `<a href="${src.replace(/\.js$/, "")}">${src.replace(/\.js$/, "")}</a>`;
+    const gist = src.match(/^(https:\/\/gist\.github\.com\/[^?#]+)\.js(?:[?#].*)?$/);
+    if (gist) {
+      value = `<a href="${escapeHtml(gist[1])}">${escapeHtml(gist[1])}</a>`;
       findings.push(finding("info", "gist", `replaced the Gist script ${src} with a link`));
     } else if (/speakerdeck\.com\/assets\/embed\.js$/.test(src) && dataId) {
-      const player = `https://speakerdeck.com/player/${dataId}`;
-      value = `<a href="${player}">${player}</a>`;
+      const player = `https://speakerdeck.com/player/${encodeURIComponent(dataId)}`;
+      value = `<a href="${escapeHtml(player)}">${escapeHtml(player)}</a>`;
       findings.push(finding("review", "speakerdeck-script", `replaced the SpeakerDeck script with a link to ${player}`));
     } else if (/platform\.twitter\.com\/widgets\.js$/.test(src)) {
       findings.push(finding("info", "tweet", "removed the Twitter widgets script"));
@@ -330,6 +378,25 @@ export function sourceHeadings(formatted) {
   return headings;
 }
 
+// authoredAnchors lists the ids of elements, and the names of <a> elements, in
+// raw HTML: in-page link targets that are not headings.
+export function authoredAnchors(markdown, type) {
+  const anchors = new Set();
+  const collect = (html) =>
+    walkElements(parseFragment(html), (node) => {
+      for (const attr of node.attrs ?? []) {
+        if (attr.name === "id" || (attr.name === "name" && node.tagName === "a")) anchors.add(attr.value);
+      }
+    });
+  if (type === "text/html") collect(markdown);
+  else if (type === "text/x-markdown") {
+    walk(markdownSyntax().parse(markdown), (node) => {
+      if (node.type === "html") collect(node.value);
+    });
+  }
+  return [...anchors];
+}
+
 // renderedHeadings returns the heading IDs the renderer assigns to markdown.
 export async function renderedHeadings(markdown) {
   const source = "migration.md";
@@ -362,7 +429,14 @@ export function fragmentMap(oldHeadings, newHeadings) {
 // replacement in angle brackets so they stay links.
 export function rewriteEntry(markdown, { type, resolve }) {
   if (type === "text/html") return rewriteHtml(markdown, resolve);
+  // Other source syntaxes are kept unchanged for manual conversion.
+  if (type !== "text/x-markdown") return markdown;
   const tree = markdownSyntax().parse(markdown);
+  // A definition that an image reference uses names an image.
+  const imageDefinitions = new Set();
+  walk(tree, (node) => {
+    if (node.type === "imageReference") imageDefinitions.add(node.identifier);
+  });
   const edits = [];
   walk(tree, (node) => {
     if (!node.position) return;
@@ -375,7 +449,7 @@ export function rewriteEntry(markdown, { type, resolve }) {
       return;
     }
     if (!["link", "image", "definition"].includes(node.type) || !node.url) return;
-    const kind = node.type === "image" ? "image" : "link";
+    const kind = node.type === "image" || (node.type === "definition" && imageDefinitions.has(node.identifier)) ? "image" : "link";
     const raw = markdown.slice(start, end);
     if (node.type === "link" && !/^[[<]/.test(raw)) {
       // A GFM literal autolink: its whole source is the URL.

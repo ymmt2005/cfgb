@@ -7,6 +7,7 @@
 // URLs through the plan's URL and asset maps. The Go side owns every decision.
 import { readFile, writeFile } from "node:fs/promises";
 import {
+  authoredAnchors,
   convertEntry,
   fragmentMap,
   renderedHeadings,
@@ -38,6 +39,7 @@ async function analyze({ entries }) {
       markdown,
       findings,
       headings: headings.map((h) => h.slug),
+      anchors: authoredAnchors(markdown, entry.type),
       fragments: fragmentMap(sourceHeadings(entry.formatted), headings),
       urls,
     });

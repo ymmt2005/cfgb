@@ -15,6 +15,7 @@ import (
 
 	"github.com/ymmt2005/cfgb/internal/build"
 	"github.com/ymmt2005/cfgb/internal/config"
+	"github.com/ymmt2005/cfgb/internal/frontmatter"
 )
 
 type planner struct {
@@ -55,6 +56,7 @@ type variant struct {
 	findings  []Finding
 	fragments map[string]string
 	headings  []string
+	anchors   []string
 	urls      []urlRef
 }
 
@@ -73,7 +75,8 @@ func decisionError(format string, args ...any) error {
 
 // newPlanner checks decisions against the snapshot and settles groups, slugs,
 // article keys, routes and topics. Errors are *build.ExitError values.
-func newPlanner(cfg *config.File, contentRoot string, entries []sourceEntry, d Decisions) (*planner, error) {
+func newPlanner(cfg *config.File, contentRoot string, snapshot loadedSnapshot, d Decisions) (*planner, error) {
+	entries := snapshot.entries
 	p := &planner{
 		cfg: cfg, contentRoot: contentRoot, now: time.Now(), decisions: d,
 		siteURL:   strings.TrimRight(cfg.Site.BaseURL, "/"),
@@ -81,14 +84,21 @@ func newPlanner(cfg *config.File, contentRoot string, entries []sourceEntry, d D
 		byID: map[string]*variant{}, urlIndex: map[string]*variant{}, sourceHosts: map[string]bool{},
 		images: map[string][]string{}, categories: map[[2]string]int{}, users: map[string]bool{}, assetData: map[string][]byte{},
 	}
+	for _, blog := range snapshot.Blogs {
+		if u, err := url.Parse(blog.ServiceURL); err == nil {
+			if user, _, ok := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/"); ok {
+				p.users[user] = true
+			}
+		}
+	}
 	sources := map[string]sourceEntry{}
 	for _, e := range entries {
 		if _, ok := cfg.Locales[e.Locale]; !ok {
 			return nil, decisionError("entry %s is in locale %q, which cfgb.yaml does not enable", e.ID, e.Locale)
 		}
 		sources[e.ID] = e
-		if u, err := url.Parse(e.AlternateURL); err == nil && u.Host != "" {
-			p.sourceHosts[strings.ToLower(u.Hostname())] = true
+		for _, host := range e.hosts() {
+			p.sourceHosts[host] = true
 		}
 	}
 	for _, e := range d.Entries.Entries {
@@ -97,6 +107,9 @@ func newPlanner(cfg *config.File, contentRoot string, entries []sourceEntry, d D
 		}
 		if _, dup := p.entryDecs[e.SourceID]; dup {
 			return nil, decisionError("entries.yaml: sourceId %q appears twice", e.SourceID)
+		}
+		if strings.Contains(e.Slug, "/") || e.Slug == "." || e.Slug == ".." {
+			return nil, decisionError("entries.yaml: %s: slug %q cannot name a directory: it contains / or is . or ..", e.SourceID, e.Slug)
 		}
 		p.entryDecs[e.SourceID] = e
 	}
@@ -179,8 +192,10 @@ func newPlanner(cfg *config.File, contentRoot string, entries []sourceEntry, d D
 			} else {
 				slugs[k] = v
 			}
-			if key, err := urlKey(v.entry.AlternateURL); err == nil {
-				p.urlIndex[key] = v
+			for _, alias := range v.entry.urlAliases() {
+				if key, err := urlKey(alias); err == nil {
+					p.urlIndex[key] = v
+				}
 			}
 			for _, c := range v.entry.Categories {
 				p.categories[[2]string{v.entry.Locale, c}]++
@@ -231,15 +246,54 @@ func newPlanner(cfg *config.File, contentRoot string, entries []sourceEntry, d D
 
 var datePath = regexp.MustCompile(`^(\d{4})/(\d{2})/(\d{2})/(\d{6})$`)
 
+// entryPath is the entry's Hatena path after /entry/, and whether it is a
+// date path.
+func entryPath(e sourceEntry) (string, bool) {
+	u, err := url.Parse(e.AlternateURL)
+	if err != nil {
+		return "", false
+	}
+	p := strings.TrimPrefix(u.Path, "/entry/")
+	return p, datePath.MatchString(p)
+}
+
+// hosts are the lowercase host names that serve the entry's blog: the one of
+// its URL and, after a move to a custom domain, the hatenablog domain that
+// remains its blog ID.
+func (e sourceEntry) hosts() []string {
+	var hosts []string
+	if u, err := url.Parse(e.AlternateURL); err == nil && u.Host != "" {
+		hosts = append(hosts, strings.ToLower(u.Hostname()))
+	}
+	if id := strings.ToLower(e.BlogID); id != "" && !slices.Contains(hosts, id) {
+		hosts = append(hosts, id)
+	}
+	return hosts
+}
+
+// urlAliases are the entry's URL under each of its blog's hosts.
+func (e sourceEntry) urlAliases() []string {
+	u, err := url.Parse(e.AlternateURL)
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	var aliases []string
+	for _, host := range e.hosts() {
+		alias := *u
+		alias.Host = host
+		if port := u.Port(); port != "" && strings.EqualFold(host, u.Hostname()) {
+			alias.Host = host + ":" + port
+		}
+		aliases = append(aliases, alias.String())
+	}
+	return aliases
+}
+
 // derivedSlug proposes a slug from the entry's Hatena path: a custom path is
 // lowercased with other characters as single hyphens; a date path keeps its
 // digits. entries.yaml replaces it.
 func derivedSlug(e sourceEntry) string {
-	p := e.AlternateURL
-	if u, err := url.Parse(p); err == nil {
-		p = u.Path
-	}
-	p = strings.TrimPrefix(p, "/entry/")
+	p, _ := entryPath(e)
 	if m := datePath.FindStringSubmatch(p); m != nil {
 		return m[1] + m[2] + m[3] + "-" + m[4]
 	}
@@ -256,14 +310,14 @@ func derivedSlug(e sourceEntry) string {
 			hyphen = true
 		}
 	}
-	if b.Len() == 0 && e.Published != nil {
-		return e.Published.Format("20060102-150405")
+	if posted := e.postedAt(); b.Len() == 0 && posted != nil {
+		return posted.Format("20060102-150405")
 	}
 	return b.String()
 }
 
 // derivedKey names a group <YYYY>/<YYYY-MM-DD>-<slug> from its earliest
-// publication and the slug of the default locale's variant, if any.
+// posting date and the slug of the default locale's variant, if any.
 func (p *planner) derivedKey(g *group) string {
 	slug := g.variants[0].slug
 	var first *time.Time
@@ -271,7 +325,7 @@ func (p *planner) derivedKey(g *group) string {
 		if v.entry.Locale == p.cfg.Site.DefaultLocale {
 			slug = v.slug
 		}
-		if t := v.entry.Published; t != nil && (first == nil || t.Before(*first)) {
+		if t := v.entry.postedAt(); t != nil && (first == nil || t.Before(*first)) {
 			first = t
 		}
 	}
@@ -283,7 +337,7 @@ func (p *planner) derivedKey(g *group) string {
 
 func checkArticleKey(key string) error {
 	year, name, ok := strings.Cut(key, "/")
-	if !ok || len(year) != 4 || strings.Trim(year, "0123456789") != "" || name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+	if !ok || !frontmatter.IsYear(year) || name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
 		return fmt.Errorf("articleKey %q: want <YYYY>/<article key>", key)
 	}
 	return nil
@@ -339,6 +393,7 @@ type analyzeResult struct {
 		Markdown  string            `json:"markdown"`
 		Findings  []Finding         `json:"findings"`
 		Headings  []string          `json:"headings"`
+		Anchors   []string          `json:"anchors"`
 		Fragments map[string]string `json:"fragments"`
 		URLs      []urlRef          `json:"urls"`
 	} `json:"entries"`
@@ -348,11 +403,7 @@ type analyzeResult struct {
 func (p *planner) convert(env planEnv) error {
 	job := analyzeJob{Entries: []analyzeEntry{}}
 	for _, v := range p.variantsInOrder() {
-		typ := ""
-		if v.entry.Content != nil {
-			typ = v.entry.Content.Type
-		}
-		job.Entries = append(job.Entries, analyzeEntry{ID: v.entry.ID, Type: typ, Body: v.entry.Body, Formatted: v.entry.Formatted})
+		job.Entries = append(job.Entries, analyzeEntry{ID: v.entry.ID, Type: v.entry.contentType(), Body: v.entry.Body, Formatted: v.entry.Formatted})
 	}
 	var result analyzeResult
 	if err := env.convert("analyze", job, &result); err != nil {
@@ -363,7 +414,7 @@ func (p *planner) convert(env planEnv) error {
 		if v == nil {
 			return &build.ExitError{Code: 3, Err: fmt.Errorf("converter returned unknown entry %q", r.ID)}
 		}
-		v.markdown, v.headings, v.urls = r.Markdown, r.Headings, r.URLs
+		v.markdown, v.headings, v.anchors, v.urls = r.Markdown, r.Headings, r.Anchors, r.URLs
 		v.fragments = r.Fragments
 		if v.fragments == nil {
 			v.fragments = map[string]string{}
@@ -408,7 +459,7 @@ func (p *planner) rewrite(env planEnv) error {
 				repl[ref.Kind+" "+ref.URL] = r
 			}
 		}
-		job.Entries = append(job.Entries, rewriteEntry{ID: v.entry.ID, Type: v.entry.Content.Type, Markdown: v.markdown, Replacements: repl})
+		job.Entries = append(job.Entries, rewriteEntry{ID: v.entry.ID, Type: v.entry.contentType(), Markdown: v.markdown, Replacements: repl})
 	}
 	var result rewriteResult
 	if err := env.convert("rewrite", job, &result); err != nil {
@@ -448,7 +499,7 @@ func (p *planner) resolve(v *variant, ref urlRef) (replacement, bool) {
 		}
 		id, ok := mapFragment(v, u.Fragment)
 		if !ok {
-			v.note("blocker", "unresolved-fragment", "in-page link #%s matches no heading", u.Fragment)
+			v.note("blocker", "unresolved-fragment", "in-page link #%s matches no heading or anchor", u.Fragment)
 			return replacement{}, false
 		}
 		return replacement{URL: "#" + id, Absolute: p.siteURL + v.route + "#" + id}, true
@@ -469,7 +520,7 @@ func (p *planner) resolve(v *variant, ref urlRef) (replacement, bool) {
 	if abs.Fragment != "" {
 		id, ok := mapFragment(target, abs.Fragment)
 		if !ok {
-			v.note("blocker", "unresolved-fragment", "#%s of %s matches no heading", abs.Fragment, target.entry.AlternateURL)
+			v.note("blocker", "unresolved-fragment", "#%s of %s matches no heading or anchor", abs.Fragment, target.entry.AlternateURL)
 			return replacement{}, false
 		}
 		route += "#" + id
@@ -477,11 +528,14 @@ func (p *planner) resolve(v *variant, ref urlRef) (replacement, bool) {
 	return replacement{URL: route, Absolute: p.siteURL + route}, true
 }
 
+// mapFragment maps a fragment of v's source URL: an old heading id to its new
+// one, and a heading id or an authored anchor (an id or name in raw HTML) to
+// itself.
 func mapFragment(v *variant, fragment string) (string, bool) {
 	if id, ok := v.fragments[fragment]; ok {
 		return id, true
 	}
-	if slices.Contains(v.headings, fragment) {
+	if slices.Contains(v.headings, fragment) || slices.Contains(v.anchors, fragment) {
 		return fragment, true
 	}
 	return "", false

@@ -56,15 +56,13 @@ func (v *variant) articleFile() ([]byte, error) {
 	fm := frontMatter{
 		Title:       v.entry.Title,
 		Slug:        v.slug,
-		PublishedAt: formatTime(v.entry.Published),
+		PublishedAt: formatTime(v.entry.postedAt()),
+		UpdatedAt:   formatTime(v.entry.editedAt()),
 		Topics:      v.topics,
 		Summary:     v.summary,
 	}
 	if fm.Topics == nil {
 		fm.Topics = []string{}
-	}
-	if v.entry.Updated != nil && v.entry.Published != nil && !v.entry.Updated.Equal(*v.entry.Published) {
-		fm.UpdatedAt = formatTime(v.entry.Updated)
 	}
 	meta, err := yaml.MarshalWithOptions(fm, yaml.IndentSequence(false))
 	if err != nil {
@@ -83,14 +81,7 @@ func (p *planner) write(out string, result *MigrationPlan) error {
 		return fmt.Errorf("create plan output: %w", err)
 	}
 	put := func(rel string, raw []byte) error {
-		target := filepath.Join(out, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(target), snapshotDirMode); err != nil {
-			return fmt.Errorf("create %s: %w", filepath.Dir(target), err)
-		}
-		if err := os.WriteFile(target, raw, snapshotFileMode); err != nil {
-			return fmt.Errorf("write %s: %w", target, err)
-		}
-		return nil
+		return writeFile(filepath.Join(out, filepath.FromSlash(rel)), raw)
 	}
 	for i, g := range p.groups {
 		article := &result.Articles[i]
@@ -104,9 +95,9 @@ func (p *planner) write(out string, result *MigrationPlan) error {
 			if err := put(path.Join("content", rel), raw); err != nil {
 				return err
 			}
-			article.Variants[j].File = PlannedFile{Path: rel, SHA256: sha256Hex(raw)}
+			article.Variants[j].File = PlannedFile{Path: rel, SHA256: digest(raw)}
 			side.Variants[v.entry.Locale] = sidecarVariant{Import: importRecord{
-				Provider: "hatena", SourceID: v.entry.ID, SourceURL: v.entry.AlternateURL, SourceHash: "sha256:" + v.entry.Content.SHA256,
+				Provider: "hatena", SourceID: v.entry.ID, SourceURL: v.entry.AlternateURL, SourceHash: v.entry.sourceHash(),
 			}}
 		}
 		raw, err := json.MarshalIndent(side, "", "  ")
@@ -118,7 +109,7 @@ func (p *planner) write(out string, result *MigrationPlan) error {
 		if err := put(path.Join("content", rel), raw); err != nil {
 			return err
 		}
-		article.Sidecar = PlannedFile{Path: rel, SHA256: sha256Hex(raw)}
+		article.Sidecar = PlannedFile{Path: rel, SHA256: digest(raw)}
 	}
 	for _, g := range p.groups {
 		for _, a := range g.assets {
@@ -131,22 +122,17 @@ func (p *planner) write(out string, result *MigrationPlan) error {
 			}
 		}
 	}
-	files := []struct {
+	for _, f := range []struct {
 		name string
-		make func() ([]byte, error)
+		raw  []byte
 	}{
-		{"review.md", func() ([]byte, error) { return p.reviewReport(result), nil }},
-		{"candidates.yaml", p.candidatesReport},
-		{"proposed/entries.yaml", p.proposedEntries},
-		{"proposed/categories.yaml", p.proposedCategories},
-		{"proposed/assets.yaml", p.proposedAssets},
-	}
-	for _, f := range files {
-		raw, err := f.make()
-		if err != nil {
-			return fmt.Errorf("%s: %w", f.name, err)
-		}
-		if err := put(f.name, raw); err != nil {
+		{"review.md", p.reviewReport(result)},
+		{"candidates.yaml", p.candidatesReport()},
+		{"proposed/entries.yaml", p.proposedEntries()},
+		{"proposed/categories.yaml", p.proposedCategories()},
+		{"proposed/assets.yaml", p.proposedAssets()},
+	} {
+		if err := put(f.name, f.raw); err != nil {
 			return err
 		}
 	}
@@ -162,11 +148,16 @@ func (p *planner) write(out string, result *MigrationPlan) error {
 func quote(s string) string {
 	raw, err := json.Marshal(s)
 	if err != nil {
-		// json.Marshal of a string fails only for invalid UTF-8, which the
-		// snapshot loader and XML decoder have already rejected.
+		// json.Marshal of a string cannot fail: it replaces invalid UTF-8
+		// with U+FFFD.
 		return `""`
 	}
 	return string(raw)
+}
+
+// commentText puts text on one YAML comment line.
+func commentText(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func (p *planner) reviewReport(result *MigrationPlan) []byte {
@@ -214,24 +205,24 @@ func (p *planner) reviewReport(result *MigrationPlan) []byte {
 	return b.Bytes()
 }
 
-func (p *planner) proposedEntries() ([]byte, error) {
+func (p *planner) proposedEntries() []byte {
 	var b bytes.Buffer
 	// bytes.Buffer writes never return errors.
 	b.WriteString("# Proposed entries.yaml: the slug, topics and summary of each planned entry.\n# Copy it to the decisions directory and edit it.\nschemaVersion: 1\nentries:\n")
 	for _, v := range p.variantsInOrder() {
-		fmt.Fprintf(&b, "# %s %s\n# %s\n- sourceId: %s\n  slug: %s\n", v.entry.Locale, v.entry.Title, v.entry.AlternateURL, quote(v.entry.ID), quote(v.slug))
+		fmt.Fprintf(&b, "# %s %s\n# %s\n- sourceId: %s\n  slug: %s\n", v.entry.Locale, commentText(v.entry.Title), commentText(v.entry.AlternateURL), quote(v.entry.ID), quote(v.slug))
 		topics := make([]string, len(v.topics))
 		for i, t := range v.topics {
 			topics[i] = quote(t)
 		}
 		fmt.Fprintf(&b, "  topics: [%s]\n  summary: %s\n", strings.Join(topics, ", "), quote(v.summary))
 	}
-	return b.Bytes(), nil
+	return b.Bytes()
 }
 
 var topicWord = regexp.MustCompile(`[a-z0-9]+`)
 
-func (p *planner) proposedCategories() ([]byte, error) {
+func (p *planner) proposedCategories() []byte {
 	topicOf := map[[2]string]string{}
 	for _, m := range p.decisions.Categories.Mappings {
 		topicOf[[2]string{m.Locale, m.Category}] = m.Topic
@@ -253,10 +244,10 @@ func (p *planner) proposedCategories() ([]byte, error) {
 		}
 		fmt.Fprintf(&b, "# %d entries\n- locale: %s\n  category: %s\n  topic: %s\n", p.categories[k], quote(k[0]), quote(k[1]), quote(topic))
 	}
-	return b.Bytes(), nil
+	return b.Bytes()
 }
 
-func (p *planner) proposedAssets() ([]byte, error) {
+func (p *planner) proposedAssets() []byte {
 	var b bytes.Buffer
 	// bytes.Buffer writes never return errors.
 	b.WriteString("# Proposed assets.yaml: owned images are downloaded into their articles; others stay remote.\n# Owned means uploaded or controlled by the author, not merely hosted by Hatena.\nschemaVersion: 1\nassets:\n")
@@ -278,7 +269,7 @@ func (p *planner) proposedAssets() ([]byte, error) {
 		}
 		fmt.Fprintf(&b, "# %s; used by %s\n- sourceUrl: %s\n  owned: %t\n", note, strings.Join(p.images[u], ", "), quote(u), owned)
 	}
-	return b.Bytes(), nil
+	return b.Bytes()
 }
 
 func (p *planner) fotolifeOfUser(raw string) bool {

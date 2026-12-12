@@ -93,10 +93,10 @@ func (p *planner) candidates() []candidate {
 			if c.score == 0 {
 				continue
 			}
-			if a.entry.Published != nil && b.entry.Published != nil {
-				if d := a.entry.Published.Sub(*b.entry.Published); d < 7*24*time.Hour && d > -7*24*time.Hour {
+			if ta, tb := a.entry.postedAt(), b.entry.postedAt(); ta != nil && tb != nil {
+				if d := ta.Sub(*tb); d < 7*24*time.Hour && d > -7*24*time.Hour {
 					c.score++
-					c.signals = append(c.signals, "published within 7 days")
+					c.signals = append(c.signals, "posted within 7 days")
 				}
 			}
 			out = append(out, c)
@@ -108,20 +108,17 @@ func (p *planner) candidates() []candidate {
 	return out
 }
 
-// customPath is the entry's Hatena path when it is not a date path.
+// customPath is the last segment of the entry's Hatena path when it is not a
+// date path.
 func customPath(v *variant) string {
-	u, err := url.Parse(v.entry.AlternateURL)
-	if err != nil {
+	p, dated := entryPath(v.entry)
+	if dated {
 		return ""
 	}
-	path := strings.TrimPrefix(u.Path, "/entry/")
-	if datePath.MatchString(path) {
-		return ""
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		p = p[i+1:]
 	}
-	if i := strings.LastIndex(path, "/"); i >= 0 {
-		path = path[i+1:]
-	}
-	return path
+	return p
 }
 
 // outboundLinks are the normalized absolute link targets of v.
@@ -146,17 +143,17 @@ func (p *planner) outboundLinks(v *variant) map[string]bool {
 	return set
 }
 
-func (p *planner) candidatesReport() ([]byte, error) {
+func (p *planner) candidatesReport() []byte {
 	var b bytes.Buffer
 	// bytes.Buffer writes never return errors.
 	b.WriteString("# Translation pair candidates from deterministic signals; scores are advisory.\n# Approve a pair by adding it to pairs.yaml, or silence it under rejected.\nschemaVersion: 1\ncandidates:\n")
 	for _, c := range p.candidates() {
 		fmt.Fprintf(&b, "- score: %d\n  signals: [%s]\n", c.score, strings.Join(quoteAll(c.signals), ", "))
 		for _, v := range []*variant{c.a, c.b} {
-			fmt.Fprintf(&b, "  # %s %s\n  %s: %s\n", v.entry.Locale, v.entry.Title, v.entry.Locale, quote(v.entry.ID))
+			fmt.Fprintf(&b, "  # %s %s\n  %s: %s\n", v.entry.Locale, commentText(v.entry.Title), v.entry.Locale, quote(v.entry.ID))
 		}
 	}
-	return b.Bytes(), nil
+	return b.Bytes()
 }
 
 func quoteAll(list []string) []string {

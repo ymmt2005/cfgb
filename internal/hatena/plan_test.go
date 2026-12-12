@@ -6,14 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/goccy/go-yaml"
+
+	"github.com/ymmt2005/cfgb/internal/build"
 )
 
 const planConfig = `schemaVersion: 1
@@ -42,21 +48,44 @@ func planEntry(id, alternate, published, contentType, content, draft string, cat
 		id, alternate, id, published, published, cats, contentType, html.EscapeString(content), draft)
 }
 
+// testBlog is a captured blog: locale, Hatena blog ID and Atom entries.
+type testBlog struct {
+	locale, id string
+	entries    []string
+}
+
 // planFixture captures a ja blog and an en blog and returns the repository
 // directory and snapshot path.
 func planFixture(t *testing.T, decisions map[string]string) (repo, snapshot, decisionsDir string) {
 	t.Helper()
+	return planRepo(t, decisions, defaultBlogs("ja")...)
+}
+
+// defaultBlogs are the fixture's blogs; jaID is the ja blog's ID.
+func defaultBlogs(jaID string) []testBlog {
+	return []testBlog{
+		{"ja", jaID, []string{
+			planEntry("ja-1", "https://ja.example.invalid/entry/2020/01/02/030405", "2020-01-02T03:04:05+09:00", "text/x-markdown", "one", "no", "技術", "Go"),
+			planEntry("ja-2", "https://ja.example.invalid/entry/2020/02/03/040506", "2020-02-03T04:05:06+09:00", "text/x-markdown", "two", "no", "技術"),
+			planEntry("ja-draft", "https://ja.example.invalid/entry/2020/03/01/000000", "2020-03-01T00:00:00+09:00", "text/x-markdown", "draft", "yes"),
+		}},
+		{"en", "en", []string{
+			planEntry("en-1", "https://en.example.invalid/entry/intro", "2020-01-03T03:04:05+09:00", "text/x-markdown", "one", "no", "Engineering"),
+		}},
+	}
+}
+
+// planRepo captures blogs into a new repository with decisions.
+func planRepo(t *testing.T, decisions map[string]string, blogs ...testBlog) (repo, snapshot, decisionsDir string) {
+	t.Helper()
 	run := newTestRun()
-	singlePageBlog(run.server, "ja", feed("",
-		planEntry("ja-1", "https://ja.example.invalid/entry/2020/01/02/030405", "2020-01-02T03:04:05+09:00", "text/x-markdown", "one", "no", "技術", "Go"),
-		planEntry("ja-2", "https://ja.example.invalid/entry/2020/02/03/040506", "2020-02-03T04:05:06+09:00", "text/x-markdown", "two", "no", "技術"),
-		planEntry("ja-draft", "https://ja.example.invalid/entry/2020/03/01/000000", "2020-03-01T00:00:00+09:00", "text/x-markdown", "draft", "yes"),
-	))
-	singlePageBlog(run.server, "en", feed("",
-		planEntry("en-1", "https://en.example.invalid/entry/intro", "2020-01-03T03:04:05+09:00", "text/x-markdown", "one", "no", "Engineering"),
-	))
+	var specs []string
+	for _, b := range blogs {
+		singlePageBlog(run.server, b.id, feed("", b.entries...))
+		specs = append(specs, b.locale+"="+b.id)
+	}
 	repo = t.TempDir()
-	if err := run.inventory(repo, "snapshot", "ja=ja", "en=en"); err != nil {
+	if err := run.inventory(repo, "snapshot", specs...); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "cfgb.yaml"), []byte(planConfig), 0o644); err != nil {
@@ -95,6 +124,7 @@ type cannedEntry struct {
 	markdown  string
 	urls      []urlRef
 	headings  []string
+	anchors   []string
 	fragments map[string]string
 	findings  []Finding
 }
@@ -114,7 +144,7 @@ func (c *cannedConverter) convert(mode string, job, result any) error {
 			}
 			out.Entries = append(out.Entries, map[string]any{
 				"id": e.ID, "markdown": canned.markdown, "urls": canned.urls, "headings": canned.headings,
-				"fragments": canned.fragments, "findings": canned.findings,
+				"anchors": canned.anchors, "fragments": canned.fragments, "findings": canned.findings,
 			})
 		}
 		raw, err = json.Marshal(out)
@@ -166,12 +196,16 @@ func runPlan(t *testing.T, repo, snapshot, decisions string, conv *cannedConvert
 		assets = newFakeServer()
 		assets.ok("https://img.example.invalid/owned.png", string(pngBytes))
 	}
+	return runPlanWith(repo, snapshot, decisions, conv, &http.Client{Transport: assets})
+}
+
+func runPlanWith(repo, snapshot, decisions string, conv *cannedConverter, client *http.Client) (string, error) {
 	out := filepath.Join(repo, "plan")
 	var stdout, stderr bytes.Buffer
 	err := plan(PlanOptions{
 		Dir: repo, Config: filepath.Join(repo, "cfgb.yaml"), Input: snapshot, Decisions: decisions, Out: out,
 		Force: true, Stdout: &stdout, Stderr: &stderr,
-	}, planEnv{convert: conv.convert, client: &http.Client{Transport: assets}})
+	}, planEnv{convert: conv.convert, client: client})
 	return out, err
 }
 
@@ -209,7 +243,7 @@ func TestPlanWritesProposedArticles(t *testing.T) {
 		t.Errorf("variants = %+v", intro.Variants)
 	}
 	// One owned image shared by both variants is stored once.
-	sha := sha256Hex(pngBytes)
+	sha := digest(pngBytes)
 	if len(intro.Assets) != 1 || intro.Assets[0].Path != "posts/2020/2020-01-02-intro/assets/"+sha[:16]+".png" || intro.Assets[0].MIME != "image/png" {
 		t.Errorf("assets = %+v", intro.Assets)
 	}
@@ -219,7 +253,7 @@ func TestPlanWritesProposedArticles(t *testing.T) {
 	if ja != want {
 		t.Errorf("ja.md =\n%s\nwant\n%s", ja, want)
 	}
-	if got := sha256Hex([]byte(ja)); intro.Variants[1].File.SHA256 != got {
+	if got := digest([]byte(ja)); intro.Variants[1].File.SHA256 != got {
 		t.Errorf("recorded hash %s, file hash %s", intro.Variants[1].File.SHA256, got)
 	}
 	if en := readOutput(t, out, filepath.Join("content", "posts", "2020", "2020-01-02-intro", "en.md")); !strings.Contains(en, "topics:\n- english\n") {
@@ -294,6 +328,8 @@ func TestPlanRejectsInconsistentDecisions(t *testing.T) {
 		{"article key", "pairs.yaml", "schemaVersion: 1\napproved:\n- {ja: ja-1, articleKey: intro}\n", `articleKey "intro"`},
 		{"unknown entry", "entries.yaml", "schemaVersion: 1\nentries:\n- {sourceId: nope, slug: x}\n", `unknown sourceId "nope"`},
 		{"duplicate entry", "entries.yaml", "schemaVersion: 1\nentries:\n- {sourceId: ja-1}\n- {sourceId: ja-1}\n", "appears twice"},
+		{"slug with a slash", "entries.yaml", "schemaVersion: 1\nentries:\n- {sourceId: ja-1, slug: ../../escaped}\n", `slug "../../escaped" cannot name a directory`},
+		{"dot-dot slug", "entries.yaml", "schemaVersion: 1\nentries:\n- {sourceId: ja-2, slug: ..}\n", `slug ".." cannot name a directory`},
 		{"category conflict", "categories.yaml", "schemaVersion: 1\nmappings:\n- {locale: ja, category: Go, topic: a}\n- {locale: ja, category: Go, topic: b}\n", `maps to both "a" and "b"`},
 		{"asset conflict", "assets.yaml", "schemaVersion: 1\nassets:\n- {sourceUrl: u, owned: true}\n- {sourceUrl: u, owned: false}\n", "both owned and not owned"},
 		{"unknown field", "pairs.yaml", "schemaVersion: 1\napprove: []\n", "unknown field"},
@@ -359,6 +395,165 @@ func TestPlanKeepsUnavailableAssetsRemote(t *testing.T) {
 	assets.add("https://img.example.invalid/owned.png", fakeResponse{err: errors.New("connection reset")})
 	_, err = runPlan(t, repo, snapshot, "decisions", defaultCanned(), assets)
 	requireExit(t, err, 3, "connection reset")
+
+	// An image the client refuses to fetch stays remote.
+	refused := "http://127.0.0.1:9/owned.png"
+	repo, snapshot, _ = planFixture(t, map[string]string{
+		"assets.yaml": "schemaVersion: 1\nassets:\n- {sourceUrl: '" + refused + "', owned: true}\n",
+	})
+	conv := defaultCanned()
+	conv.analyzed["ja-2"] = cannedEntry{markdown: "![i](" + refused + ")\n", urls: []urlRef{{URL: refused, Kind: "image"}}}
+	out, err = runPlanWith(repo, snapshot, "decisions", conv, assetClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	articles := readPlan(t, out).Articles
+	next := articles[slices.IndexFunc(articles, func(a Article) bool { return a.Variants[0].SourceID == "ja-2" })]
+	if len(next.Assets) != 0 || !slices.ContainsFunc(next.Variants[0].Findings, func(f Finding) bool {
+		return f.Code == "asset-unavailable" && strings.Contains(f.Message, "refused: non-public address 127.0.0.1")
+	}) {
+		t.Errorf("article = %+v", next)
+	}
+}
+
+// Hatena's updated is the posting date the author sets; app:edited is the
+// last modification.
+func TestPlanUsesPostingDates(t *testing.T) {
+	entry := func(id, path, published, updated, edited string) string {
+		return fmt.Sprintf(`<entry><id>%[1]s</id><link rel="alternate" type="text/html" href="https://ja.example.invalid/entry/%[2]s"/><title>Title %[1]s</title><published>%[3]s</published><updated>%[4]s</updated><app:edited>%[5]s</app:edited><content type="text/x-markdown">x</content><app:control><app:draft>no</app:draft></app:control></entry>`,
+			id, path, published, updated, edited)
+	}
+	repo, snapshot, _ := planRepo(t, nil, testBlog{"ja", "ja", []string{
+		entry("backdated", "2008/01/01/000000", "2013-09-02T11:28:23+09:00", "2008-01-01T00:00:00+09:00", "2013-09-03T00:00:00+09:00"),
+		entry("unedited", "2020/05/06/070809", "2020-05-06T07:08:09+09:00", "2020-05-06T07:08:09+09:00", "2020-05-06T07:08:09+09:00"),
+	}})
+	out, err := runPlan(t, repo, snapshot, "", &cannedConverter{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := readPlan(t, out)
+	if keys := []string{p.Articles[0].ArticleKey, p.Articles[1].ArticleKey}; !slices.Equal(keys, []string{"2008/2008-01-01-20080101-000000", "2020/2020-05-06-20200506-070809"}) {
+		t.Fatalf("article keys = %q", keys)
+	}
+	backdated := readOutput(t, out, filepath.Join("content", "posts", "2008", "2008-01-01-20080101-000000", "ja.md"))
+	if !strings.Contains(backdated, "publishedAt: \"2008-01-01T00:00:00+09:00\"\nupdatedAt: \"2013-09-03T00:00:00+09:00\"\n") {
+		t.Errorf("backdated entry =\n%s", backdated)
+	}
+	if unedited := readOutput(t, out, filepath.Join("content", "posts", "2020", "2020-05-06-20200506-070809", "ja.md")); strings.Contains(unedited, "updatedAt") {
+		t.Errorf("unedited entry =\n%s", unedited)
+	}
+}
+
+// After a move to a custom domain, links that still use the hatenablog
+// domain (the blog ID) are mapped like links to the custom domain.
+func TestPlanMapsLinksThroughTheBlogID(t *testing.T) {
+	repo, snapshot, _ := planRepo(t, nil, defaultBlogs("ja.hatenablog.example")...)
+	conv := defaultCanned()
+	conv.analyzed["ja-1"] = cannedEntry{
+		markdown: "[next](https://ja.hatenablog.example/entry/2020/02/03/040506) [gone](https://ja.hatenablog.example/entry/2019/01/01/000000)",
+		urls: []urlRef{
+			{URL: "https://ja.hatenablog.example/entry/2020/02/03/040506", Kind: "link"},
+			{URL: "https://ja.hatenablog.example/entry/2019/01/01/000000", Kind: "link"},
+		},
+	}
+	out, err := runPlan(t, repo, snapshot, "", conv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := readPlan(t, out)
+	ja := readOutput(t, out, filepath.Join("content", p.Articles[0].Variants[0].File.Path))
+	if !strings.Contains(ja, "[next](/ja/posts/20200203-040506/)") {
+		t.Errorf("ja-1 =\n%s", ja)
+	}
+	if !slices.ContainsFunc(p.Articles[0].Variants[0].Findings, func(f Finding) bool {
+		return f.Code == "unmapped-source-link" && strings.Contains(f.Message, "2019/01/01")
+	}) {
+		t.Errorf("findings = %+v", p.Articles[0].Variants[0].Findings)
+	}
+}
+
+// Links to an id or anchor name in raw HTML resolve like heading links.
+func TestPlanResolvesAuthoredAnchors(t *testing.T) {
+	repo, snapshot, _ := planFixture(t, nil)
+	conv := defaultCanned()
+	conv.analyzed["ja-1"] = cannedEntry{
+		markdown: "[here](#top) [there](https://ja.example.invalid/entry/2020/02/03/040506#detail)",
+		urls: []urlRef{
+			{URL: "#top", Kind: "link"},
+			{URL: "https://ja.example.invalid/entry/2020/02/03/040506#detail", Kind: "link"},
+		},
+		anchors: []string{"top"},
+	}
+	conv.analyzed["ja-2"] = cannedEntry{markdown: "<a id=\"detail\"></a>", anchors: []string{"detail"}}
+	out, err := runPlan(t, repo, snapshot, "", conv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := readPlan(t, out)
+	if len(p.Blockers) != 0 {
+		t.Errorf("blockers = %+v", p.Blockers)
+	}
+	if ja := readOutput(t, out, filepath.Join("content", p.Articles[0].Variants[0].File.Path)); !strings.Contains(ja, "[there](/ja/posts/20200203-040506/#detail)") {
+		t.Errorf("ja-1 =\n%s", ja)
+	}
+}
+
+// An entry without a captured body is planned with an empty one.
+func TestPlanEntryWithoutContent(t *testing.T) {
+	repo, snapshot, _ := planRepo(t, nil, testBlog{"ja", "ja", []string{
+		`<entry><id>empty</id><link rel="alternate" type="text/html" href="https://ja.example.invalid/entry/empty"/><title>Empty</title><updated>2020-01-02T03:04:05+09:00</updated><app:control><app:draft>no</app:draft></app:control></entry>`,
+	}})
+	out, err := runPlan(t, repo, snapshot, "", &cannedConverter{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := readPlan(t, out).Articles[0].Variants[0]; v.SourceHash != prefixedDigest(nil) {
+		t.Errorf("variant = %+v", v)
+	}
+}
+
+// The proposed decision files load as decisions and keep what plan proposed,
+// whatever the titles and categories contain.
+func TestPlanProposalsAreDecisionFiles(t *testing.T) {
+	odd := `C: #"x" 'y'`
+	entry := func(id, title string) string {
+		return fmt.Sprintf(`<entry><id>%[1]s</id><link rel="alternate" type="text/html" href="https://ja.example.invalid/entry/%[1]s"/><title>%[2]s</title><updated>2020-01-02T03:04:05+09:00</updated><category term="%[3]s"/><content type="text/x-markdown">x</content><app:control><app:draft>no</app:draft></app:control></entry>`,
+			id, html.EscapeString(title), html.EscapeString(odd))
+	}
+	repo, snapshot, _ := planRepo(t, nil,
+		testBlog{"ja", "ja", []string{entry("ja-odd", "Title: \"quoted\" #1\n- second: line")}},
+		testBlog{"en", "en", []string{entry("en-odd", "Title: \"quoted\" #1\n- second: line")}},
+	)
+	conv := &cannedConverter{analyzed: map[string]cannedEntry{
+		"ja-odd": {markdown: "![i](https://img.example.invalid/owned.png)", urls: []urlRef{{URL: "https://img.example.invalid/owned.png", Kind: "image"}}},
+	}}
+	out, err := runPlan(t, repo, snapshot, "", conv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := loadDecisions(filepath.Join(out, "proposed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var slugs []string
+	for _, e := range d.Entries.Entries {
+		slugs = append(slugs, e.SourceID+" "+e.Slug)
+	}
+	if !slices.Equal(slugs, []string{"en-odd en-odd", "ja-odd ja-odd"}) {
+		t.Errorf("entries = %q", slugs)
+	}
+	if len(d.Categories.Mappings) != 2 || d.Categories.Mappings[0].Category != odd || d.Categories.Mappings[0].Topic != "c-x-y" {
+		t.Errorf("categories = %+v", d.Categories.Mappings)
+	}
+	if len(d.Assets.Assets) != 1 || d.Assets.Assets[0].SourceURL != "https://img.example.invalid/owned.png" {
+		t.Errorf("assets = %+v", d.Assets.Assets)
+	}
+	var candidates struct {
+		Candidates []map[string]any `yaml:"candidates"`
+	}
+	if err := yaml.Unmarshal([]byte(readOutput(t, out, "candidates.yaml")), &candidates); err != nil || len(candidates.Candidates) != 1 {
+		t.Errorf("candidates = %+v, %v", candidates, err)
+	}
 }
 
 func TestPlanCandidates(t *testing.T) {
@@ -378,7 +573,7 @@ func TestPlanCandidates(t *testing.T) {
 	}
 	got := readOutput(t, out, "candidates.yaml")
 	if !strings.Contains(got, `- score: 5
-  signals: ["en links to ja", "1 shared outbound links", "published within 7 days"]
+  signals: ["en links to ja", "1 shared outbound links", "posted within 7 days"]
   # en Title en-1
   en: "en-1"
   # ja Title ja-1
@@ -403,8 +598,8 @@ func TestDerivedSlug(t *testing.T) {
 		"https://b.example/entry/2021/07/25/Caching_Unstructured_Objects_using": "2021-07-25-caching-unstructured-objects-using",
 		"https://b.example/entry/%E6%97%A5%E6%9C%AC":                            "20200102-030405",
 	} {
-		published := mustTime(t, "2020-01-02T03:04:05+09:00")
-		if got := derivedSlug(sourceEntry{Entry: Entry{AlternateURL: alternate, Published: &published}}); got != want {
+		posted := mustTime(t, "2020-01-02T03:04:05+09:00")
+		if got := derivedSlug(sourceEntry{Entry: Entry{AlternateURL: alternate, Updated: &posted}}); got != want {
 			t.Errorf("derivedSlug(%s) = %q, want %q", alternate, got, want)
 		}
 	}
@@ -461,4 +656,29 @@ func mustTime(t *testing.T, value string) time.Time {
 		t.Fatal(err)
 	}
 	return parsed
+}
+
+// A failed converter run or an unusable result is an I/O failure (exit 3).
+func TestRunConverterFailures(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the node stub is a shell script")
+	}
+	for _, tc := range []struct {
+		name, script, want string
+	}{
+		{"node fails", "exit 1", "E_TOOLCHAIN: node src/migration/hatena-cli.mjs"},
+		{"no result", "exit 0", "result.json"},
+		{"bad result", `printf 'not json' > "$4"`, "decode analyze result"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := t.TempDir()
+			if err := os.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\n"+tc.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", tools)
+			var result analyzeResult
+			err := runConverter(&build.Renderer{Dir: t.TempDir()}, io.Discard, "analyze", analyzeJob{}, &result)
+			requireExit(t, err, 3, tc.want)
+		})
+	}
 }

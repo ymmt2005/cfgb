@@ -105,10 +105,10 @@ func decodeDecision(path string, value any) error {
 	}
 	text, err := textinput.Normalize(raw)
 	if err != nil {
-		return &build.ExitError{Code: 1, Err: fmt.Errorf("E_HATENA_DECISION: %s: %w", path, err)}
+		return decisionError("%s: %w", path, err)
 	}
 	if err := yaml.UnmarshalWithOptions(text, value, yaml.DisallowUnknownField()); err != nil {
-		return &build.ExitError{Code: 1, Err: fmt.Errorf("E_HATENA_DECISION: %s: %w", path, err)}
+		return decisionError("%s: %w", path, err)
 	}
 	return nil
 }

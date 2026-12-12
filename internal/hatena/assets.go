@@ -2,8 +2,7 @@ package hatena
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -18,17 +17,15 @@ import (
 	"time"
 
 	"github.com/ymmt2005/cfgb/internal/build"
-	"github.com/ymmt2005/cfgb/internal/version"
 )
 
 // maxAssetBytes bounds one downloaded image (25 MiB); larger sources stay
 // remote and are reported.
 const maxAssetBytes = 25 << 20
 
-func sha256Hex(raw []byte) string {
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
+// errRefused marks a request the asset client declined to make or follow;
+// the image stays remote with a finding.
+var errRefused = errors.New("refused")
 
 // assetClient downloads owned images. Its dialer refuses non-public
 // addresses at connect time, after DNS resolution, including on redirects.
@@ -41,10 +38,10 @@ func assetClient() *http.Client {
 	}
 	return &http.Client{Transport: transport, Timeout: 2 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
-			return errTooManyRedirects
+			return fmt.Errorf("%w: %w", errRefused, errTooManyRedirects)
 		}
 		if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-			return fmt.Errorf("redirect to %s", req.URL.Scheme)
+			return fmt.Errorf("%w: redirect to %s", errRefused, req.URL.Scheme)
 		}
 		return nil
 	}}
@@ -56,7 +53,7 @@ func publicAddressOnly(_, address string, _ syscall.RawConn) error {
 		return err
 	}
 	if !publicAddress(addrPort.Addr()) {
-		return fmt.Errorf("refusing non-public address %s", addrPort.Addr())
+		return fmt.Errorf("%w: non-public address %s", errRefused, addrPort.Addr())
 	}
 	return nil
 }
@@ -122,7 +119,7 @@ func (p *planner) fetchAssets(client *http.Client, progress io.Writer) error {
 					v.note("review", "asset-unavailable", "%s stays remote: %s", abs.Redacted(), f.err)
 					continue
 				}
-				sha := sha256Hex(f.raw)
+				sha := digest(f.raw)
 				p.assetData[sha] = f.raw
 				local, ok := byHash[sha]
 				if !ok {
@@ -138,15 +135,23 @@ func (p *planner) fetchAssets(client *http.Client, progress io.Writer) error {
 }
 
 // fetchAsset returns the image bytes, or a problem that keeps the image
-// remote (an HTTP status, a size or type the plan cannot store). err is set
-// only for transport failures, which stop the plan.
+// remote (an HTTP status, a size or type the plan cannot store, or a request
+// the client refused). err is set only for transport failures, which stop the
+// plan.
 func fetchAsset(client *http.Client, u *url.URL) (raw []byte, mimeType, ext, problem string, err error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, "", "", err.Error(), nil
 	}
-	req.Header.Set("User-Agent", "cfgb/"+strings.TrimPrefix(version.Version, "v"))
+	req.Header.Set("User-Agent", userAgent())
 	resp, err := client.Do(req)
+	if errors.Is(err, errRefused) {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return nil, "", "", err.Error(), nil
+	}
 	if err != nil {
 		return nil, "", "", "", &build.ExitError{Code: 3, Err: fmt.Errorf("E_HATENA_HTTP: GET %s: %w", u.Redacted(), err)}
 	}

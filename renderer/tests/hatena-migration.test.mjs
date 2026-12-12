@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderMarkdown } from "../src/markdown/index.mjs";
 import {
+  authoredAnchors,
   convertEntry,
   fragmentMap,
   renderedHeadings,
@@ -119,4 +121,84 @@ test("maps old heading ids to the renderer's ids by text, in order", async () =>
   const headings = await renderedHeadings("## Intro\n\n## Intro\n\n### 見出し & 例\n");
   assert.deepEqual(headings.map((h) => h.slug), ["intro", "intro-1", "見出し--例"]);
   assert.deepEqual(fragmentMap(sourceHeadings(formatted), headings), { Intro: "intro", "Intro-1": "intro-1", 見出し: "見出し--例" });
+});
+
+test("escapes Markdown and HTML syntax in page titles used as link text", async () => {
+  const formatted = '<a href="https://example.com/a">Array&lt;T&gt; and *stars* _u_ `c` a|b &amp;amp;</a>';
+  const { markdown: out } = markdown("[https://example.com/a:title]\n", formatted);
+  assert.equal(out, "[Array\\<T\\> and \\*stars\\* \\_u\\_ \\`c\\` a\\|b \\&amp;](https://example.com/a)\n");
+  const index = { entries: { "a.md": { url: "/a/", media: "/media/a/" } }, routes: [], linkcards: {} };
+  const { code } = await renderMarkdown(out, { index, source: "a.md", onDiagnostic: () => {} });
+  assert.match(code, />Array&#x3C;T> and \*stars\* _u_ `c` a\|b &#x26;amp;<\/a>/);
+});
+
+test("reports HTTP notation options it cannot convert", () => {
+  const body = "[https://example.com/a:bookmark] [https://example.com/b:title:bookmark] [https://example.com:8080/c]\n";
+  const { markdown: out, findings } = markdown(body);
+  assert.equal(out, "[https://example.com/a:bookmark] [https://example.com/b:title:bookmark] <https://example.com:8080/c>\n");
+  assert.deepEqual(
+    findings.map((f) => f.message),
+    ["unconverted Hatena notation [https://example.com/a:bookmark]", "unconverted Hatena notation [https://example.com/b:title:bookmark]"],
+  );
+});
+
+test("converts notation inside footnotes", () => {
+  const formatted = '<a href="https://example.com/a">Example</a>';
+  const { markdown: out, findings } = markdown("A((see [https://example.com/a:title] and `[:contents]`)).\n", formatted);
+  assert.equal(out, "A[^1].\n\n[^1]: see [Example](https://example.com/a) and `[:contents]`\n");
+  assert.deepEqual(codes(findings), ["info title-link", "info footnote"]);
+});
+
+test("keeps an embed iframe without a citation and leaves authored iframes alone", () => {
+  const formatted =
+    '<p><iframe src="https://www.youtube.com/embed/mine"></iframe></p>' +
+    '<p><iframe width="560" src="https://www.youtube.com/embed/abc?feature=oembed"></iframe></p>';
+  const { markdown: out, findings } = markdown(
+    '<iframe src="https://www.youtube.com/embed/mine"></iframe>\n\n[https://www.youtube.com/watch?v=abc:embed]\n\n[https://www.youtube.com/watch?v=zzz:embed]\n',
+    formatted,
+  );
+  assert.equal(
+    out,
+    '<iframe src="https://www.youtube.com/embed/mine"></iframe>\n\n' +
+      '<iframe width="560" src="https://www.youtube.com/embed/abc?feature=oembed"></iframe>\n\n<https://www.youtube.com/watch?v=zzz>\n',
+  );
+  assert.deepEqual(codes(findings), ["review iframe", "info embed-link"]);
+});
+
+test("links a Gist script that selects a file", () => {
+  const body = '<script src="https://gist.github.com/u/1.js?file=a&amp;b.go"></script>\n';
+  const { markdown: out } = convertEntry({ type: "text/html", body, formatted: "" });
+  assert.equal(out, '<a href="https://gist.github.com/u/1">https://gist.github.com/u/1</a>\n');
+});
+
+test("reports a definition used by an image reference as an image", () => {
+  const calls = [];
+  const out = rewriteEntry("![a][img] [b][doc]\n\n[img]: https://old.example/i.png\n[doc]: https://old.example/d\n", {
+    type: "text/x-markdown",
+    resolve: (url, kind) => {
+      calls.push(`${kind} ${url}`);
+      return kind === "image" ? "./assets/i.png" : undefined;
+    },
+  });
+  assert.deepEqual(calls, ["image https://old.example/i.png", "link https://old.example/d"]);
+  assert.equal(out, "![a][img] [b][doc]\n\n[img]: ./assets/i.png\n[doc]: https://old.example/d\n");
+});
+
+test("keeps entries in other syntaxes unchanged", () => {
+  const body = ">|go|\n// https://ja.example.invalid/entry/foo\n||<\n[https://example.com/a:title]\n";
+  const { markdown: out, findings } = convertEntry({ type: "text/x-hatena-syntax", body, formatted: "" });
+  assert.equal(out, body);
+  assert.deepEqual(codes(findings), ["review unsupported-syntax"]);
+  const calls = [];
+  assert.equal(rewriteEntry(body, { type: "text/x-hatena-syntax", resolve: (url) => calls.push(url) }), body);
+  assert.deepEqual(calls, []);
+});
+
+test("lists ids and anchor names in raw HTML", () => {
+  assert.deepEqual(
+    authoredAnchors('## Head\n\n<a id="detail"></a> <a name="old">x</a>\n\n<h2 id="raw">R</h2>\n\n`<a id="code">`\n', "text/x-markdown"),
+    ["detail", "old", "raw"],
+  );
+  assert.deepEqual(authoredAnchors('<p id="p"><span name="n">x</span></p>', "text/html"), ["p"]);
+  assert.deepEqual(authoredAnchors('<a id="x">', "text/x-hatena-syntax"), []);
 });

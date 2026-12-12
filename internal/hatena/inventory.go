@@ -468,6 +468,17 @@ func digest(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// prefixedDigest is digest in the "sha256:<hex>" form of sidecars, plans and
+// the migration manifest.
+func prefixedDigest(raw []byte) string {
+	return "sha256:" + digest(raw)
+}
+
+// userAgent identifies CFGB in every Hatena and asset request.
+func userAgent() string {
+	return "cfgb/" + version.Version
+}
+
 // store writes raw at the slash-separated name below out and records its hash.
 func store(out, name string, raw []byte) (Stored, error) {
 	if err := writeFile(filepath.Join(out, filepath.FromSlash(name)), raw); err != nil {
@@ -645,7 +656,7 @@ func (f *fetcher) attempt(target *url.URL) (body []byte, final *url.URL, retryAf
 	if err != nil {
 		return nil, nil, -1, err
 	}
-	req.Header.Set("User-Agent", "cfgb/"+version.Version)
+	req.Header.Set("User-Agent", userAgent())
 	if f.authorized(target) {
 		req.SetBasicAuth(f.user, f.key)
 	}

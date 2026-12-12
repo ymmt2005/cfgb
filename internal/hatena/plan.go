@@ -6,15 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ymmt2005/cfgb/internal/build"
-	"github.com/ymmt2005/cfgb/internal/config"
 	"github.com/ymmt2005/cfgb/internal/version"
 )
 
@@ -181,7 +178,7 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 	if opts.Out == "" {
 		return &build.ExitError{Code: 2, Err: fmt.Errorf("cfgb import hatena plan requires --out DIR")}
 	}
-	cfg, err := loadConfig(opts.Dir, opts.Config)
+	cfg, err := build.LoadConfig(opts.Dir, opts.Config)
 	if err != nil {
 		return err
 	}
@@ -193,7 +190,7 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 		return filepath.Join(base, p)
 	}
 	input, decisionsDir, out := resolve(opts.Input), resolve(opts.Decisions), resolve(opts.Out)
-	snapshot, entries, err := loadSnapshot(input)
+	snapshot, err := loadSnapshot(input)
 	if err != nil {
 		return err
 	}
@@ -205,21 +202,14 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 	if filepath.IsAbs(cfg.Content.Root) {
 		contentRoot = cfg.Content.Root
 	}
-	p, err := newPlanner(cfg, contentRoot, entries, decisions)
+	p, err := newPlanner(cfg, contentRoot, snapshot, decisions)
 	if err != nil {
 		return err
-	}
-	for _, blog := range snapshot.Blogs {
-		if u, err := url.Parse(blog.ServiceURL); err == nil {
-			if user, _, ok := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/"); ok {
-				p.users[user] = true
-			}
-		}
 	}
 	if err := build.ConfirmReplace("plan", out, opts.Force, opts.Stdin, opts.Stderr); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(opts.Stdout, "planning %d entries\n", len(entries)); err != nil {
+	if _, err := fmt.Fprintf(opts.Stdout, "planning %d entries\n", len(snapshot.entries)); err != nil {
 		return &build.ExitError{Code: 3, Err: fmt.Errorf("write plan progress: %w", err)}
 	}
 	if err := p.convert(env); err != nil {
@@ -231,11 +221,7 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 	if err := p.rewrite(env); err != nil {
 		return err
 	}
-	inventoryHash, err := fileSHA256(filepath.Join(input, InventoryFile))
-	if err != nil {
-		return &build.ExitError{Code: 3, Err: err}
-	}
-	result := p.result(SnapshotRef{CapturedAt: snapshot.CapturedAt, InventorySHA256: inventoryHash})
+	result := p.result(SnapshotRef{CapturedAt: snapshot.CapturedAt, InventorySHA256: snapshot.inventoryHash})
 	if err := os.RemoveAll(out); err != nil {
 		return &build.ExitError{Code: 3, Err: fmt.Errorf("reset plan output: %w", err)}
 	}
@@ -255,28 +241,6 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 		return &build.ExitError{Code: 3, Err: fmt.Errorf("write plan result: %w", err)}
 	}
 	return nil
-}
-
-func loadConfig(dir, file string) (*config.File, error) {
-	var cfg *config.File
-	var err error
-	if file != "" {
-		if !filepath.IsAbs(file) {
-			file = filepath.Join(dir, file)
-		}
-		cfg, err = config.LoadFile(file)
-	} else {
-		cfg, err = config.Load(dir)
-	}
-	if err != nil {
-		code := 2
-		var ioErr *config.IOError
-		if errors.As(err, &ioErr) {
-			code = 3
-		}
-		return nil, &build.ExitError{Code: code, Err: err}
-	}
-	return cfg, nil
 }
 
 func (p *planner) result(ref SnapshotRef) MigrationPlan {
@@ -302,7 +266,7 @@ func (p *planner) result(ref SnapshotRef) MigrationPlan {
 			}
 			article.Variants = append(article.Variants, Variant{
 				Locale: v.entry.Locale, SourceID: v.entry.ID, SourceURL: v.entry.AlternateURL,
-				SourceHash: "sha256:" + v.entry.Content.SHA256, Title: v.entry.Title,
+				SourceHash: v.entry.sourceHash(), Title: v.entry.Title,
 				TargetURL: v.route, Findings: findings,
 			})
 			for _, f := range findings {
@@ -319,13 +283,4 @@ func (p *planner) result(ref SnapshotRef) MigrationPlan {
 		result.URLMap = append(result.URLMap, URLMapRow{SourceURL: v.entry.AlternateURL, TargetURL: v.route, Fragments: v.fragments})
 	}
 	return result
-}
-
-// fileSHA256 hashes a file's bytes.
-func fileSHA256(path string) (string, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return sha256Hex(raw), nil
 }
