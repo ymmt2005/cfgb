@@ -31,8 +31,9 @@ after any redirect.
 
 Requests are GET only and spaced by one second across the whole run, redirect
 hops included. Transport errors, response read/close errors, 429 and 5xx are
-retried up to four attempts, honoring a delay-seconds `Retry-After` up to five
-minutes and otherwise backing off 2, 4 and 8 seconds. 401, 403, 404 and other
+retried up to four attempts, honoring a `Retry-After` delay in seconds or an
+HTTP date (at least one second away) up to five minutes and otherwise backing
+off 2, 4 and 8 seconds. 401, 403, 404 and other
 statuses fail immediately, as does a chain of ten or more redirects. Basic
 credentials go only to HTTPS URLs on the service document's origin (scheme and
 host compared case-insensitively, default port ignored). net/http copies

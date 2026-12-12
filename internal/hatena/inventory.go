@@ -672,14 +672,27 @@ func (f *fetcher) attempt(target *url.URL) (body []byte, final *url.URL, retryAf
 		readErr:         readErr,
 	}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-		return nil, nil, parseRetryAfter(resp.Header.Get("Retry-After")), status
+		return nil, nil, parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()), status
 	}
 	return nil, nil, -1, status
 }
 
-// parseRetryAfter accepts the delay-seconds form, capped at maxRetryAfter;
-// anything else uses the default backoff.
-func parseRetryAfter(value string) time.Duration {
+// parseRetryAfter accepts the delay-seconds form and an HTTP date after now,
+// capped at maxRetryAfter; a date less than requestInterval away waits
+// requestInterval. Anything else uses the default backoff.
+func parseRetryAfter(value string, now time.Time) time.Duration {
+	if date, err := http.ParseTime(strings.TrimSpace(value)); err == nil {
+		delay := date.Sub(now)
+		switch {
+		case delay <= 0:
+			return 0
+		case delay < requestInterval:
+			return requestInterval
+		case delay > maxRetryAfter:
+			return maxRetryAfter
+		}
+		return delay
+	}
 	seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if errors.Is(err, strconv.ErrRange) && seconds > 0 {
 		return maxRetryAfter

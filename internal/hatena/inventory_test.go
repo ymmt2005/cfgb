@@ -407,6 +407,9 @@ func TestInventoryRetriesTransientFailures(t *testing.T) {
 			{status: http.StatusInternalServerError},
 			{status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"3600"}}},
 		}, []time.Duration{7 * time.Second, 4 * time.Second, maxRetryAfter}},
+		{"HTTP date", []fakeResponse{
+			{status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"Fri, 31 Dec 9999 23:59:59 GMT"}}},
+		}, []time.Duration{maxRetryAfter}},
 		{"transport error", []fakeResponse{{err: errors.New("connection reset")}}, []time.Duration{2 * time.Second}},
 		{"body read failure", []fakeResponse{{status: http.StatusOK, reader: io.NopCloser(iotest.ErrReader(errors.New("truncated")))}}, []time.Duration{2 * time.Second}},
 	} {
@@ -480,20 +483,26 @@ func TestInventoryReportsErrorResponseReadFailure(t *testing.T) {
 }
 
 func TestParseRetryAfter(t *testing.T) {
+	now := time.Date(2026, 10, 21, 7, 28, 0, 500_000_000, time.UTC)
 	for value, want := range map[string]time.Duration{
-		"":                              0,
-		"soon":                          0,
-		"Wed, 21 Oct 2026 07:28:00 GMT": 0,
-		"-1":                            0,
-		"0":                             0,
-		"7":                             7 * time.Second,
-		" 300 ":                         maxRetryAfter,
-		"301":                           maxRetryAfter,
-		"9223372037":                    maxRetryAfter,
-		"18446744074":                   maxRetryAfter,
-		"99999999999999999999":          maxRetryAfter,
+		"":                                  0,
+		"soon":                              0,
+		"Wed, 21 Oct 2026 07:28:00 GMT":     0,
+		"Wed, 21 Oct 2026 07:28:01 GMT":     requestInterval,
+		"Wed, 21 Oct 2026 07:29:00 GMT":     59*time.Second + 500*time.Millisecond,
+		"Wednesday, 21-Oct-26 07:29:00 GMT": 59*time.Second + 500*time.Millisecond,
+		"Wed Oct 21 07:29:00 2026":          59*time.Second + 500*time.Millisecond,
+		"Wed, 21 Oct 2026 08:28:00 GMT":     maxRetryAfter,
+		"-1":                                0,
+		"0":                                 0,
+		"7":                                 7 * time.Second,
+		" 300 ":                             maxRetryAfter,
+		"301":                               maxRetryAfter,
+		"9223372037":                        maxRetryAfter,
+		"18446744074":                       maxRetryAfter,
+		"99999999999999999999":              maxRetryAfter,
 	} {
-		if got := parseRetryAfter(value); got != want {
+		if got := parseRetryAfter(value, now); got != want {
 			t.Errorf("parseRetryAfter(%q) = %v, want %v", value, got, want)
 		}
 	}
