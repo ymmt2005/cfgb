@@ -109,23 +109,9 @@ func Run(opts Options) (err error) {
 	if opts.Stderr == nil {
 		opts.Stderr = io.Discard
 	}
-	var cfg *config.File
-	if opts.Config != "" {
-		file := opts.Config
-		if !filepath.IsAbs(file) {
-			file = filepath.Join(opts.Dir, file)
-		}
-		cfg, err = config.LoadFile(file)
-	} else {
-		cfg, err = config.Load(opts.Dir)
-	}
+	cfg, err := LoadConfig(opts.Dir, opts.Config)
 	if err != nil {
-		code := 2
-		var ioErr *config.IOError
-		if errors.As(err, &ioErr) {
-			code = 3
-		}
-		return &ExitError{Code: code, Err: err}
+		return err
 	}
 	if opts.BaseURL != "" {
 		cfg.Site.BaseURL = opts.BaseURL
@@ -141,13 +127,9 @@ func Run(opts Options) (err error) {
 	if err != nil {
 		return &ExitError{Code: 2, Err: err}
 	}
-	pins, err := loadToolchain()
+	pins, tc, err := usableToolchain()
 	if err != nil {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
-	}
-	tc, err := checkToolchain(pins)
-	if err != nil {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
+		return err
 	}
 	// No output or workspace cleanup has begun when confirmation fails.
 	if err := ConfirmReplace("build", out, opts.Force, opts.Stdin, opts.Stderr); err != nil {
@@ -209,11 +191,8 @@ func Run(opts Options) (err error) {
 		return &ExitError{Code: 3, Err: err}
 	}
 	routesPath := filepath.Join(workspace, "routes.json")
-	if _, err := fmt.Fprintf(opts.Stdout, "installing renderer dependencies with %s\n", tc.PackageManager); err != nil {
-		return &ExitError{Code: 3, Err: fmt.Errorf("write build progress: %w", err)}
-	}
-	if err := installRenderer(rendererDir, opts.Stdout, opts.Stderr, tc); err != nil {
-		return &ExitError{Code: 3, Err: err}
+	if err := installDependencies(rendererDir, opts.Stdout, opts.Stderr, tc); err != nil {
+		return err
 	}
 	markdownIndexPath := filepath.Join(workspace, "markdown-index.json")
 	env := []string{"CFGB_SITE_JSON=" + sitePath, "CFGB_ROUTES_OUT=" + routesPath, "CFGB_MARKDOWN_INDEX_OUT=" + markdownIndexPath}
@@ -246,6 +225,57 @@ func Run(opts Options) (err error) {
 	built = true
 	if _, err := fmt.Fprintf(opts.Stdout, "built %s\n", out); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("write build result: %w", err)}
+	}
+	return nil
+}
+
+// LoadConfig loads the cfgb.yaml named by file, relative to dir, or else the
+// one discovered from dir. Errors are *ExitError values: 3 when the file
+// cannot be read, 2 when it is not a usable configuration.
+func LoadConfig(dir, file string) (*config.File, error) {
+	var cfg *config.File
+	var err error
+	if file != "" {
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(dir, file)
+		}
+		cfg, err = config.LoadFile(file)
+	} else {
+		cfg, err = config.Load(dir)
+	}
+	if err != nil {
+		code := 2
+		var ioErr *config.IOError
+		if errors.As(err, &ioErr) {
+			code = 3
+		}
+		return nil, &ExitError{Code: code, Err: err}
+	}
+	return cfg, nil
+}
+
+// usableToolchain loads the release pins and checks the installed toolchain
+// against them; failures exit 2.
+func usableToolchain() (releasePins, toolchainCheck, error) {
+	pins, err := loadToolchain()
+	if err != nil {
+		return pins, toolchainCheck{}, &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
+	}
+	tc, err := checkToolchain(pins)
+	if err != nil {
+		return pins, toolchainCheck{}, &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
+	}
+	return pins, tc, nil
+}
+
+// installDependencies reports progress and installs the renderer's pinned
+// dependencies in dir; failures exit 3.
+func installDependencies(dir string, stdout, stderr io.Writer, tc toolchainCheck) error {
+	if _, err := fmt.Fprintf(stdout, "installing renderer dependencies with %s\n", tc.PackageManager); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("write progress: %w", err)}
+	}
+	if err := installRenderer(dir, stdout, stderr, tc); err != nil {
+		return &ExitError{Code: 3, Err: err}
 	}
 	return nil
 }

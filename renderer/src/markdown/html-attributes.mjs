@@ -67,3 +67,8 @@ function encodeAttributeValue(value, quote) {
     .replaceAll("&", "&amp;")
     .replaceAll(quote, quote === '"' ? "&quot;" : "&apos;");
 }
+
+// escapeHtml escapes text for HTML content and double-quoted attributes.
+export function escapeHtml(value) {
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}

@@ -215,7 +215,7 @@ func collectPosts(contentRoot string, root *os.Root, locales []string) (result [
 	}
 	var posts []Post
 	for _, year := range years {
-		if !year.IsDir() || !isYear(year.Name()) {
+		if !year.IsDir() || !IsYear(year.Name()) {
 			continue
 		}
 		keys, err := readDir(postsRoot, year.Name())
@@ -374,7 +374,9 @@ func readDir(root *os.Root, name string) (entries []os.DirEntry, err error) {
 	return file.ReadDir(-1)
 }
 
-func isYear(name string) bool {
+// IsYear reports whether name is a year directory of content/posts: four
+// ASCII digits.
+func IsYear(name string) bool {
 	if len(name) != 4 {
 		return false
 	}

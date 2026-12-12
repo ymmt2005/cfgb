@@ -1,3 +1,4 @@
+import { escapeHtml } from "../markdown/html-attributes.mjs";
 import { sitePath } from "../markdown/site-path.mjs";
 import { copyFor, rootNotFoundTitle } from "./load-site.mjs";
 
@@ -30,8 +31,4 @@ ${copy}
 </body>
 </html>
 `;
-}
-
-function escapeHtml(value) {
-  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }

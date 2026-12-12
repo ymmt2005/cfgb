@@ -4,7 +4,7 @@ A Git-native publishing system for multilingual technical blogs.
 CFGB is an independent open-source project and is not affiliated with Cloudflare,
 Inc.
 
-**Status: `cfgb build` renders content repositories with the embedded renderer and Pagefind search. `cfgb deploy` uploads an existing artifact to Cloudflare. `cfgb preview` uploads private branch previews after Cloudflare Access checks. `cfgb import hatena inventory` captures a local Hatena Blog snapshot for migration.**
+**Status: `cfgb build` renders content repositories with the embedded renderer and Pagefind search. `cfgb deploy` uploads an existing artifact to Cloudflare. `cfgb preview` uploads private branch previews after Cloudflare Access checks. `cfgb import hatena inventory` captures a local Hatena Blog snapshot for migration, and `cfgb import hatena plan` proposes the migrated articles.**
 
 Cloudflare is optional. Build and publish `dist/site/` on GitHub Pages or another
 static host with `--static`; rendering, search, social images, feeds and Mermaid
@@ -172,7 +172,7 @@ reviewed changes to a checkout without credentials, or deploy it behind
 Cloudflare Access to edit a GitHub draft branch through a GitHub App.
 [Editor setup](editor/README.md)
 
-## Hatena Blog inventory
+## Hatena Blog migration
 
 Migration from Hatena Blog is a one-time job, so its sources are command flags,
 not `cfgb.yaml` settings. It starts with a read-only snapshot. Supply your
@@ -192,8 +192,21 @@ source and Hatena-formatted HTML with SHA-256 checksums, and `inventory.json`.
 `--out` is relative to the working directory. The snapshot includes drafts, so
 only its owner can read it; keep it outside the content repository or add
 `.cfgb-work/` to `.gitignore`. A `hatena:` section left in `cfgb.yaml` from
-earlier releases is now an unknown field: remove it and pass `--blog` instead. Planning
-and applying the migration are not implemented yet. See the
+earlier releases is now an unknown field: remove it and pass `--blog` instead.
+
+Next, plan the migration in the content repository. Planning reads the snapshot
+and optional reviewed decisions, and stages proposed articles without changing
+the repository. Like `build`, it needs Node.js and npm or pnpm:
+
+```sh
+cfgb import hatena plan --input .cfgb-work/hatena/inventory \
+  --decisions migration/hatena/decisions --out .cfgb-work/hatena/plan
+```
+
+Review `review.md`, `candidates.yaml` and the staged articles under `content/`.
+Copy the files in `proposed/` to the decisions directory, edit the slugs,
+topics, summaries, translation pairs and image ownership, and plan again.
+Applying the plan is not implemented yet. See the
 [implementation notes](docs/implementation/hatena.md).
 
 ## Implementation specifications
@@ -206,7 +219,7 @@ and applying the migration are not implemented yet. See the
 | [Content and rendering](docs/spec/03-content.md) | Frontmatter, identity, routes, Markdown, search and SEO |
 | [Delivery](docs/spec/04-delivery.md) | GitHub PR preparation and Cloudflare production/private previews |
 | [AI](docs/spec/05-ai.md) | Gateway adapter, hashes, manual-edit protection and evaluation |
-| [Hatena migration](docs/spec/06-migration.md) | Inventory, pairing, links/assets, checkpoints and conflicts; [implemented inventory](docs/implementation/hatena.md) |
+| [Hatena migration](docs/spec/06-migration.md) | Inventory, pairing, links/assets, checkpoints and conflicts; [implemented inventory and plan](docs/implementation/hatena.md) |
 | [Acceptance](docs/spec/07-acceptance.md) | Traceable implementation gates and fixture semantics |
 | [References](docs/spec/08-references.md) | Primary platform documentation reviewed for the design |
 | [GitHub Action](https://github.com/ymmt2005/cfgb-action#readme) | CLI setup Action documentation, inputs/outputs and installation |

@@ -163,25 +163,25 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 	previewCmd.Flags().StringVar(&previewFrom, "from", "", "existing build artifact, relative to the working directory")
 	previewCmd.Flags().BoolVar(&previewDryRun, "dry-run", false, "inspect Access and validate locally without changing Cloudflare")
 	root.AddCommand(previewCmd)
-	root.AddCommand(newImportCommand())
+	root.AddCommand(newImportCommand(&configPath))
 	return root
 }
 
-// newImportCommand returns the one-time migration commands. They read their
-// sources from flags, not from cfgb.yaml.
-func newImportCommand() *cobra.Command {
+// newImportCommand returns the one-time migration commands. inventory reads
+// its sources from flags; plan works in the content repository's cfgb.yaml.
+func newImportCommand(configPath *string) *cobra.Command {
 	importCmd := &cobra.Command{
 		Use: "import", Short: "Import content from another blog service",
 		Version: version.Version, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb import: a source is required (implemented: hatena inventory)")
+			return fmt.Errorf("cfgb import: a source is required (implemented: hatena inventory, hatena plan)")
 		},
 	}
 	hatenaCmd := &cobra.Command{
 		Use: "hatena", Short: "Migrate Hatena blogs",
 		Version: version.Version, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb import hatena: a command is required (implemented: inventory)")
+			return fmt.Errorf("cfgb import hatena: a command is required (implemented: inventory, plan)")
 		},
 	}
 	var out string
@@ -212,6 +212,31 @@ func newImportCommand() *cobra.Command {
 	inventoryCmd.Flags().StringVar(&out, "out", "", "snapshot directory to replace, relative to the working directory")
 	inventoryCmd.Flags().BoolVarP(&force, "force", "f", false, "replace existing output without confirmation")
 	hatenaCmd.AddCommand(inventoryCmd)
+	var planOpts hatena.PlanOptions
+	planCmd := &cobra.Command{
+		Use:   "plan --input SNAPSHOT [--decisions DIR] --out DIR",
+		Short: "Propose migrated articles from an inventory snapshot",
+		Long: "Read an inventory snapshot and reviewed decisions, and write proposed articles, reports and plan.json to --out.\n" +
+			"Nothing in the content repository changes. Paths are relative to the directory of the selected cfgb.yaml.\n" +
+			"Markdown conversion runs in the embedded renderer, so Node.js and npm or pnpm are required as for build.\n" +
+			"Images decided as owned in assets.yaml are downloaded; nothing else is fetched.",
+		Version: version.Version, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := os.Getwd()
+			if err != nil {
+				return &build.ExitError{Code: 3, Err: err}
+			}
+			opts := planOpts
+			opts.Dir, opts.Config = dir, *configPath
+			opts.Stdin, opts.Stdout, opts.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
+			return hatena.Plan(opts)
+		},
+	}
+	planCmd.Flags().StringVar(&planOpts.Input, "input", "", "inventory snapshot directory")
+	planCmd.Flags().StringVar(&planOpts.Decisions, "decisions", "", "directory of reviewed decision files (pairs.yaml, categories.yaml, entries.yaml, assets.yaml)")
+	planCmd.Flags().StringVar(&planOpts.Out, "out", "", "plan directory to replace")
+	planCmd.Flags().BoolVarP(&planOpts.Force, "force", "f", false, "replace existing output without confirmation")
+	hatenaCmd.AddCommand(planCmd)
 	importCmd.AddCommand(hatenaCmd)
 	return importCmd
 }

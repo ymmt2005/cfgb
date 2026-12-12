@@ -1,4 +1,4 @@
-import { transformAttributes } from "./html-attributes.mjs";
+import { escapeHtml, transformAttributes } from "./html-attributes.mjs";
 import { cardForLink, contentUrls } from "./site-index.mjs";
 import { transformSrcset } from "./srcset.mjs";
 import { alertMarker, walk } from "./syntax.mjs";
@@ -96,14 +96,6 @@ function referenceIdentifier(value) {
 
 function html(value) {
   return { type: "html", value };
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
 
 function mermaidBlock(source) {

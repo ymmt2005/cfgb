@@ -24,7 +24,7 @@ func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 func TestCLIOutputErrorsFailIncludingFrameworkHelp(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	broken := errors.New("output unavailable")
-	for _, args := range [][]string{{"version"}, {"--version"}, {"build", "--version"}, {"deploy", "--version"}, {"--help"}, {"build", "--help"}, {"deploy", "--help"}, {"help", "build"}, {"import", "hatena", "inventory", "--help"}} {
+	for _, args := range [][]string{{"version"}, {"--version"}, {"build", "--version"}, {"deploy", "--version"}, {"--help"}, {"build", "--help"}, {"deploy", "--help"}, {"help", "build"}, {"import", "hatena", "inventory", "--help"}, {"import", "hatena", "plan", "--help"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			var stderr bytes.Buffer
 			if code := run(args, failingWriter{broken}, &stderr); code != 3 || !strings.Contains(stderr.String(), broken.Error()) {
@@ -45,7 +45,9 @@ func TestImportCommandsRequireAnImplementedSubcommand(t *testing.T) {
 		{[]string{"import"}, "a source is required"},
 		{[]string{"import", "nothatena"}, `unknown command "nothatena" for "cfgb import"`},
 		{[]string{"import", "hatena"}, "a command is required"},
-		{[]string{"import", "hatena", "plan"}, `unknown command "plan" for "cfgb import hatena"`},
+		{[]string{"import", "hatena", "apply"}, `unknown command "apply" for "cfgb import hatena"`},
+		{[]string{"import", "hatena", "plan", "--out", "plan"}, "requires --input DIR"},
+		{[]string{"import", "hatena", "plan", "--input", "snapshot"}, "requires --out DIR"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -54,11 +56,27 @@ func TestImportCommandsRequireAnImplementedSubcommand(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"import", "--version"}, {"import", "hatena", "-v"}, {"import", "hatena", "inventory", "--version"}} {
+	for _, args := range [][]string{{"import", "--version"}, {"import", "hatena", "-v"}, {"import", "hatena", "inventory", "--version"}, {"import", "hatena", "plan", "--version"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 0 || stdout.String() != "cfgb "+version.Version+"\n" {
 			t.Errorf("%q: exit=%d stdout=%q stderr=%q", args, code, &stdout, &stderr)
 		}
+	}
+}
+
+// TestHatenaPlanPaths checks that plan resolves --input relative to the
+// selected cfgb.yaml, not the working directory.
+func TestHatenaPlanPaths(t *testing.T) {
+	repo := t.TempDir()
+	config := filepath.Join(repo, "cfgb.yaml")
+	if err := os.WriteFile(config, []byte("schemaVersion: 1\nsite:\n  baseUrl: https://example.invalid\n  defaultLocale: ja\nlocales:\n  ja: {label: 日本語}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--config", config, "import", "hatena", "plan", "--input", "snapshot", "--out", "plan"}, &stdout, &stderr)
+	want := filepath.Join(repo, "snapshot") + " has no inventory.json"
+	if code != 1 || !strings.Contains(stderr.String(), want) {
+		t.Fatalf("exit=%d stderr=%q, want %q", code, &stderr, want)
 	}
 }
 

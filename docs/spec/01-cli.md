@@ -39,7 +39,7 @@ use exact content bytes as specified there. Do not normalize artifact output byt
 | `summarize ARTICLE --lang LOCALE --replace-manual` | One explicit variant | Deliberately replace a manual summary; flag never used in CI |
 | `ai eval summary --corpus PATH --candidates PATH --out DIR` | Candidate config and review corpus | Generate anonymized review bundle; do not modify articles |
 | `import hatena inventory --blog LOCALE=BLOG_ID... --out DIR [--force\|-f]` | Blogs from flags; authenticated online read; reads no `cfgb.yaml`, `--out` relative to the working directory | Confirm replacement of existing output unless forced; fetch paginated inventory, source and rendered snapshots |
-| `import hatena plan --input DIR --out DIR` | Captured source, category and pairing decisions | Produce complete URL/asset plan; no live writes |
+| `import hatena plan --input DIR [--decisions DIR] --out DIR [--force\|-f]` | Inventory snapshot, reviewed decision files, `cfgb.yaml`; Node.js and npm or pnpm as for `build` | Confirm replacement of existing output unless forced; stage proposed articles, URL/fragment map, owned assets, reports and `plan.json`; download only images decided as owned; no repository writes |
 | `import hatena apply --plan PATH [--dry-run]` | Reviewed plan, hash preconditions | Apply local changes atomically with manifest checkpoints |
 | `hatena mark-moved --plan PATH --apply` | Separate reviewed remote edit plan | Explicit old-site update; never invoked by import |
 | `migrate schema --to N [--dry-run]` | Supported schema migration | Require clean worktree, show diff; no silent migration |
@@ -288,6 +288,11 @@ retries, `E_HATENA_FEED` (exit 1) for an undecodable service document or feed,
 a service document without a collection, an invalid collection or next URL, or
 a pagination loop, and
 `E_HATENA_DUPLICATE_ID` (exit 1) for one entry ID recorded with differing data.
+Hatena plan codes: `E_HATENA_SNAPSHOT` (exit 1) for a missing, undecodable or
+modified snapshot, `E_HATENA_DECISION` (exit 1) for an undecodable decision file
+or a decision that contradicts the snapshot or `cfgb.yaml`, and `E_HATENA_HTTP`
+(exit 3) for a transport failure while downloading an owned image. Plan blockers
+are recorded in `plan.json` without failing the command.
 
 Alias uniqueness is a semantic check on the decoded aliases, without a mandatory
 Schema pass.
