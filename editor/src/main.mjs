@@ -46,13 +46,26 @@ function status(message) { $("status").textContent = message; }
 // The page address names the draft branch, so reloading resumes it. Without
 // one, the editor starts from the publication branch.
 const draftParam = () => new URLSearchParams(location.search).get("draft");
-const sessionPath = () => "session" + (draftParam() === null ? "" : "?" + new URLSearchParams({ draft: draftParam() }));
+const draftSearch = (name) => name ? "?" + new URLSearchParams({ draft: name }) : "";
+const sessionPath = () => "session" + draftSearch(draftParam());
+
+// Load the selected draft. A merged draft's branch can be deleted; then start
+// a new draft from the publication branch instead.
+async function loadSession() {
+  try { return { session: await api(sessionPath()), gone: false }; }
+  catch (error) {
+    if (error.status !== 404 || draftParam() === null) throw error;
+    window.history.replaceState(null, "", location.pathname);
+    return { session: await api(sessionPath()), gone: true };
+  }
+}
 
 function showDraft() {
-  $("branch").textContent = isLocal() ? session.branch : session.branch ?? `New draft from ${session.base}`;
+  const fresh = `New draft from ${session.base}`;
+  $("branch").textContent = session.branch ?? fresh;
   $("pull").disabled = !session.branch;
   if (isLocal()) return;
-  $("drafts").replaceChildren(new Option(`New draft from ${session.base}`, ""),
+  $("drafts").replaceChildren(new Option(fresh, ""),
     ...session.drafts.map((name) => new Option(name, name)));
   $("drafts").value = session.branch ?? "";
   $("draft-picker").hidden = false;
@@ -295,7 +308,10 @@ $("review").onclick = () => run(async () => {
 // Switching drafts loads another branch. The browser asks before leaving
 // unsaved edits.
 $("drafts").onchange = () => {
-  location.search = $("drafts").value ? "?" + new URLSearchParams({ draft: $("drafts").value }) : "";
+  const selected = $("drafts").value;
+  // Keep showing the current draft if the author stays to keep edits.
+  $("drafts").value = session.branch ?? "";
+  location.search = draftSearch(selected);
 };
 $("cancel").onclick = () => $("diff-dialog").close();
 $("save-form").onsubmit = (event) => {
@@ -310,7 +326,7 @@ $("save-form").onsubmit = (event) => {
     if (!local && !session.branch) {
       session.branch = result.branch;
       session.drafts = [result.branch, ...session.drafts];
-      window.history.replaceState(null, "", "?" + new URLSearchParams({ draft: result.branch }));
+      window.history.replaceState(null, "", draftSearch(result.branch));
       showDraft();
     }
     for (const { path, encoding, content } of reviewed) {
@@ -359,7 +375,7 @@ function loadGroups() {
 $("reload").onclick = () => run(async () => {
   capture();
 
-  const refreshed = await api(sessionPath());
+  const { session: refreshed, gone } = await loadSession();
   const current = new Set(refreshed.files.map(({ path }) => path));
   const replaced = new Map();
   // Fetch new bases before replacing the current session. Keep the author's
@@ -390,19 +406,15 @@ $("reload").onclick = () => run(async () => {
   }
   status(isLocal()
     ? "Reloaded files from disk. Review the diff before saving your edits."
-    : "Updated the draft base. Review the diff before committing your edits.");
+    : gone
+      ? "That draft branch no longer exists. Your edits start a new draft; review the diff before committing."
+      : "Updated the draft base. Review the diff before committing your edits.");
 });
 
 void run(async () => {
-  let gone = false;
-  try { session = await api(sessionPath()); }
-  catch (error) {
-    // A merged draft's branch can be deleted. Start a new draft instead.
-    if (error.status !== 404 || draftParam() === null) throw error;
-    window.history.replaceState(null, "", location.pathname);
-    session = await api(sessionPath());
-    gone = true;
-  }
+  const loaded = await loadSession();
+  session = loaded.session;
+  const gone = loaded.gone;
   loadGroups();
   showDraft();
   if (isLocal()) {

@@ -106,7 +106,6 @@ jobs:
           CFGB_REPOSITORY: example/blog
           CFGB_APP_ID: "1"
           CFGB_INSTALLATION_ID: "1"
-          CF_DELEGATION: "1"
           CF_SEND_TELEMETRY: "false"
         run: |
           npm ci

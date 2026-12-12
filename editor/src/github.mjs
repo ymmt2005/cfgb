@@ -73,7 +73,13 @@ export async function connectRepository(env, send = fetch) {
   const repo = "/repos/" + env.CFGB_REPOSITORY.split("/").map(encodeURIComponent).join("/");
   const api = (path, method, body) => request(send, repo + path, token, method, body);
   const ref = (branch) => "heads/" + branch.split("/").map(encodeURIComponent).join("/");
-  const head = async (branch) => (await api("/git/ref/" + ref(branch))).object.sha;
+  const head = async (branch) => {
+    const found = await api("/git/ref/" + ref(branch));
+    // fetch resolves dot segments, so a name such as edit/../main reaches
+    // another ref. Git branch names never contain them.
+    if (found.ref !== "refs/heads/" + branch) throw new GitHubError(404, "GET");
+    return found.object.sha;
+  };
   const commit = (sha) => api("/git/commits/" + sha);
   const treeAt = async (sha) => {
     // Reuse one immutable snapshot per isolate. Authorization still runs for
@@ -93,15 +99,18 @@ export async function connectRepository(env, send = fetch) {
   return {
     head, blob, branches,
     async tree(sha) { return (await treeAt(sha)).entries; },
-    async save(branch, base, expected, changes, message) {
-      let current;
-      try {
-        current = await head(branch);
-      } catch (error) {
-        if (!(error instanceof GitHubError) || error.status !== 404) throw error;
+    // Create a new branch at a child of expected, or move an existing branch
+    // from expected to it. A deleted branch is a conflict, like a moved one.
+    async save(branch, expected, changes, message, create) {
+      if (!create) {
+        let current;
+        try {
+          current = await head(branch);
+        } catch (error) {
+          if (!(error instanceof GitHubError) || error.status !== 404) throw error;
+        }
+        if (current !== expected) throw new GitHubError(409, "save: branch moved");
       }
-      if ((current ?? await head(base)) !== expected)
-        throw new GitHubError(409, "save: branch moved");
       const parent = await treeAt(expected);
       const entries = await Promise.all(changes.map(async ({ path, content, encoding }) => {
         const { sha } = await api("/git/blobs", "POST", {
@@ -112,10 +121,10 @@ export async function connectRepository(env, send = fetch) {
       const { sha: treeSHA } = await api("/git/trees", "POST", { base_tree: parent.treeSHA, tree: entries });
       const { sha } = await api("/git/commits", "POST", { message, tree: treeSHA, parents: [expected] });
       try {
-        if (current)
-          await api("/git/refs/" + ref(branch), "PATCH", { sha, force: false });
-        else
+        if (create)
           await api("/git/refs", "POST", { sha, ref: "refs/heads/" + branch });
+        else
+          await api("/git/refs/" + ref(branch), "PATCH", { sha, force: false });
       } catch (error) {
         if (error instanceof GitHubError && [409, 422].includes(error.status))
           throw new GitHubError(409, "save: branch moved");

@@ -8,9 +8,9 @@ const draftPrefix = "edit/";
 const regularBlob = (entry) => entry?.type === "blob" && ["100644", "100755"].includes(entry.mode);
 
 // Each draft is its own branch under edit/, named for when it started and
-// for its page. The page part only helps people tell drafts apart.
-export function draftName(path, now) {
-  const page = path.split("/").at(-2).replace(/[^A-Za-z0-9._-]+/g, "-")
+// for its page directory. The page part only helps people tell drafts apart.
+export function draftName(directory, now) {
+  const page = directory.split("/").at(-1).replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/\.{2,}/g, ".").replace(/^[-.]+|[-.]+$/g, "").slice(0, 60).replace(/[-.]+$/, "");
   const stamp = now.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   return draftPrefix + stamp + (page && !page.endsWith(".lock") ? "-" + page : "");
@@ -121,8 +121,10 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
               return reply({ error: "A change is outside the editable content or uses an unsupported encoding." }, 400);
             paths.add(path);
           }
-          const branch = draft ?? draftName(changes[0].path, new Date());
-          return reply({ branch, head: await repo.save(branch, base, head, changes, message) });
+          // Saves always include the page's Markdown; an image alone names no page.
+          const page = changes.find(({ path }) => contentPath(path, index) !== "asset");
+          const branch = draft ?? draftName(page ? page.path.slice(0, page.path.lastIndexOf("/")) : "", new Date());
+          return reply({ branch, head: await repo.save(branch, head, changes, message, draft === null) });
         }
         if (request.method === "POST" && url.pathname === "/api/pull-request") {
           const { draft, title } = await request.json();

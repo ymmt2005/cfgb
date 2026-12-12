@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
+import { json } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { createServer } from "vite";
@@ -60,6 +61,8 @@ test("article workflow previews and commits edits across languages", async () =>
   };
   const saved = [];
   const pulled = [];
+  const sessions = [];
+  let deleted = false;
   const draftBranch = "edit/20261213-031245-guide";
   let currentHead = head;
   let conflict = true;
@@ -72,11 +75,13 @@ test("article workflow previews and commits edits across languages", async () =>
         vite.middlewares.use("/api", async (request, response) => {
           const url = new URL(request.url, "https://editor.invalid");
           let result;
-          if (url.pathname === "/session" && url.searchParams.get("draft") === "edit/gone") {
+          if (url.pathname === "/session" && (url.searchParams.get("draft") === "edit/gone" ||
+              (deleted && url.searchParams.get("draft") === draftBranch))) {
             response.writeHead(404, { "Content-Type": "application/json" });
             response.end(JSON.stringify({ error: "This draft branch no longer exists." }));
             return;
           }
+          if (url.pathname === "/session") sessions.push(url.searchParams.get("draft"));
           if (url.pathname === "/session") result = {
             index, base: "main", head: currentHead, branch: url.searchParams.get("draft"),
             drafts: saved.length ? [draftBranch] : [],
@@ -84,9 +89,12 @@ test("article workflow previews and commits edits across languages", async () =>
           };
           else if (url.pathname === "/file") result = { text: files.get(url.searchParams.get("path")) };
           else if (url.pathname === "/save") {
-            const chunks = [];
-            for await (const chunk of request) chunks.push(chunk);
-            const data = JSON.parse(Buffer.concat(chunks));
+            const data = await json(request);
+            if (deleted && data.draft === draftBranch) {
+              response.writeHead(409, { "Content-Type": "application/json" });
+              response.end(JSON.stringify({ error: "The branch changed." }));
+              return;
+            }
             if (conflict) {
               conflict = false;
               currentHead = "c".repeat(40);
@@ -99,9 +107,7 @@ test("article workflow previews and commits edits across languages", async () =>
             for (const change of data.changes) files.set(change.path, change.content);
             result = { branch: draftBranch, head: "b".repeat(40) };
           } else if (url.pathname === "/pull-request") {
-            const chunks = [];
-            for await (const chunk of request) chunks.push(chunk);
-            pulled.push(JSON.parse(Buffer.concat(chunks)).draft);
+            pulled.push((await json(request)).draft);
             result = { url: "https://github.com/example/blog/pull/1" };
           }
           else {
@@ -214,6 +220,55 @@ test("article workflow previews and commits edits across languages", async () =>
     await page.getByText("Select a page to edit.").waitFor();
     assert.equal(await page.locator("#branch").textContent(), draftBranch);
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).isDisabled(), false);
+    // A conflict on a resumed draft reloads that draft, then commits to it.
+    await page.getByRole("button", { name: "posts/2026/guide", exact: true }).click();
+    await prose.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("を再開");
+    conflict = true;
+    sessions.length = 0;
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    await page.getByText("The branch changed.").waitFor();
+    await page.getByRole("button", { name: "Reload changed files" }).click();
+    await page.getByText("Updated the draft base.", { exact: false }).waitFor();
+    assert.deepEqual(sessions, [draftBranch]);
+    assert.equal(await page.locator("#drafts").inputValue(), draftBranch);
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    await page.getByText(`Committed to ${draftBranch}.`).waitFor();
+    assert.equal(saved.length, 2);
+    assert.equal(saved[1].draft, draftBranch);
+    await Promise.all([page.waitForURL((url) => url.search === ""), page.locator("#drafts").selectOption("")]);
+    await page.getByText("Select a page to edit.").waitFor();
+    assert.equal(await page.locator("#branch").textContent(), "New draft from main");
+    await Promise.all([page.waitForURL(/\?draft=/), page.locator("#drafts").selectOption(draftBranch)]);
+    await page.getByText("Select a page to edit.").waitFor();
+    // Staying on the page to keep unsaved edits keeps the current draft selected.
+    await page.getByRole("button", { name: "posts/2026/guide", exact: true }).click();
+    await prose.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("を保留");
+    const dismissed = new Promise((resolve) => page.once("dialog", (dialog) => resolve(dialog.dismiss())));
+    await page.locator("#drafts").selectOption("");
+    await dismissed;
+    assert.equal(await page.locator("#drafts").inputValue(), draftBranch);
+    assert.equal(new URL(page.url()).searchParams.get("draft"), draftBranch);
+    // A deleted draft conflicts; reloading moves the edits to a new draft.
+    deleted = true;
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    await page.getByText("The branch changed.").waitFor();
+    await page.getByRole("button", { name: "Reload changed files" }).click();
+    await page.getByText("Your edits start a new draft", { exact: false }).waitFor();
+    assert.equal(new URL(page.url()).search, "");
+    assert.equal(await page.locator("#branch").textContent(), "New draft from main");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("dialog").getByText(/を保留/).waitFor();
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    await page.getByText(`Committed to ${draftBranch}.`).waitFor();
+    assert.equal(saved.length, 3);
+    assert.equal(saved[2].draft, null);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

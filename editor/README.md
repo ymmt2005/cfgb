@@ -55,9 +55,9 @@ commits go to the same branch. **Open draft PR** opens the draft's pull request,
 or links the one already open. The branch's build checks and preview run there.
 
 The **Draft** menu lists every `edit/` branch in the repository, newest first.
-Select one to resume it; the page address keeps the selected draft. Merging or
-deleting a branch removes its draft. Enable GitHub's automatic deletion of head
-branches to drop merged drafts from the menu.
+Select one to resume it; the page address keeps the selected draft. Deleting a
+branch removes its draft. Enable GitHub's automatic deletion of head branches so
+merged drafts leave the menu.
 
 ## Build and deploy the Worker
 
@@ -76,6 +76,7 @@ install it on the content repository only. The Worker requests installation
 tokens scoped to that repository. Saves use a non-force branch update and report
 a conflict after a concurrent move. Use **Reload changed files** after a
 conflict to refresh the comparison base while retaining your edited text.
+If the draft's branch was deleted, reloading moves your edits to a new draft.
 Review the new diff before committing again.
 
 `cloudflare.config.ts` reads each deployment's values from the environment, and
@@ -97,14 +98,12 @@ JSON secrets file outside the checkout; `cf deploy` uploads it with the version.
 Use the PEM file GitHub downloads unchanged:
 
 ```sh
-umask 077
-jq -n --rawfile key /path/to/app.private-key.pem \
-  '{CFGB_APP_PRIVATE_KEY: $key}' > ~/.config/cfgb/editor-secrets.json
+(umask 077; jq -n --rawfile key /path/to/app.private-key.pem \
+  '{CFGB_APP_PRIVATE_KEY: $key}' > ~/.config/cfgb/editor-secrets.json)
 ```
 
 From the CFGB checkout, sign in with `cf auth login` or set
-`CLOUDFLARE_API_TOKEN`, then deploy. `CF_DELEGATION=1` keeps the editor's
-pinned `cf`.
+`CLOUDFLARE_API_TOKEN`, then deploy with the editor's pinned `cf`.
 
 ```sh
 npm --prefix renderer ci
@@ -113,7 +112,7 @@ mkdir -p editor/public
 cp /path/to/blog/dist/markdown-index.json editor/public/
 set -a; . ~/.config/cfgb/editor.env; set +a
 cd editor
-CF_DELEGATION=1 npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.json
+npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.json
 ```
 
 ## Verify
@@ -122,7 +121,7 @@ CF_DELEGATION=1 npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.j
 npm --prefix editor test
 npm --prefix editor run build:local
 cd editor
-CF_DELEGATION=1 npm exec -- cf deploy --dry-run
+npm exec -- cf deploy --dry-run
 ```
 
 The dry run builds and validates the Worker without credentials or uploads. It

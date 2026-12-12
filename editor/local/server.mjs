@@ -41,7 +41,7 @@ export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
       throw new Error("The editor build is missing index.html.");
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    throw new Error("Build the editor first with npm --prefix editor run build.", { cause: error });
+    throw new Error("Build the editor first with npm --prefix editor run build:local.", { cause: error });
   }
 
   let index;
