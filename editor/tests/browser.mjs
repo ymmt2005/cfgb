@@ -11,7 +11,7 @@ import { chromium } from "../../renderer/tests/browser/node_modules/playwright/i
 const root = fileURLToPath(new URL("../", import.meta.url));
 const example = process.env.CFGB_EXAMPLE;
 test("pinned Milkdown preserves CFGB articles and edits targeted syntax", async () => {
-  const server = await createServer({ root, server: { host: "127.0.0.1", port: 0 } });
+  const server = await createServer({ root, mode: "checkout", server: { host: "127.0.0.1", port: 0 } });
   await server.listen();
   let browser;
   try {
@@ -59,19 +59,27 @@ test("article workflow previews and commits edits across languages", async () =>
     linkcards: {},
   };
   const saved = [];
+  const pulled = [];
+  const draftBranch = "edit/20261213-031245-guide";
   let currentHead = head;
   let conflict = true;
   const files = new Map([[ja, '---\r\ntitle: 記事\r\n---\r\n\r\n元の本文\r\n\r\n> [!NOTE]\r\n> 注記\r\n']]);
   const server = await createServer({
-    root, server: { host: "127.0.0.1", port: 0 },
+    root, mode: "checkout", server: { host: "127.0.0.1", port: 0 },
     plugins: [{
       name: "editor-provider-fixture",
       configureServer(vite) {
         vite.middlewares.use("/api", async (request, response) => {
           const url = new URL(request.url, "https://editor.invalid");
           let result;
+          if (url.pathname === "/session" && url.searchParams.get("draft") === "edit/gone") {
+            response.writeHead(404, { "Content-Type": "application/json" });
+            response.end(JSON.stringify({ error: "This draft branch no longer exists." }));
+            return;
+          }
           if (url.pathname === "/session") result = {
-            index, head: currentHead, branch: "draft", hasDraft: currentHead !== head,
+            index, base: "main", head: currentHead, branch: url.searchParams.get("draft"),
+            drafts: saved.length ? [draftBranch] : [],
             files: [...files.keys()].map((path) => ({ path, kind: "article" })),
           };
           else if (url.pathname === "/file") result = { text: files.get(url.searchParams.get("path")) };
@@ -89,8 +97,13 @@ test("article workflow previews and commits edits across languages", async () =>
             }
             saved.push(data);
             for (const change of data.changes) files.set(change.path, change.content);
-            result = { head: "b".repeat(40) };
-          } else if (url.pathname === "/pull-request") result = { url: "https://github.com/example/blog/pull/1" };
+            result = { branch: draftBranch, head: "b".repeat(40) };
+          } else if (url.pathname === "/pull-request") {
+            const chunks = [];
+            for await (const chunk of request) chunks.push(chunk);
+            pulled.push(JSON.parse(Buffer.concat(chunks)).draft);
+            result = { url: "https://github.com/example/blog/pull/1" };
+          }
           else {
             response.writeHead(404).end();
             return;
@@ -110,6 +123,8 @@ test("article workflow previews and commits edits across languages", async () =>
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    assert.equal(await page.locator("#branch").textContent(), "New draft from main");
+    assert.equal(await page.getByRole("button", { name: "Open draft PR" }).isDisabled(), true);
     const prose = page.locator("#milkdown .ProseMirror");
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
@@ -176,9 +191,13 @@ test("article workflow previews and commits edits across languages", async () =>
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("dialog").getByText(/別の編集/).waitFor();
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
-    await page.getByText("Committed to the draft branch.").waitFor();
+    await page.getByText(`Committed to ${draftBranch}.`).waitFor();
     assert.equal(saved.length, 1);
+    assert.equal(saved[0].draft, null);
     assert.equal(saved[0].head, "c".repeat(40));
+    assert.equal(await page.locator("#branch").textContent(), draftBranch);
+    assert.equal(await page.locator("#drafts").inputValue(), draftBranch);
+    assert.equal(new URL(page.url()).searchParams.get("draft"), draftBranch);
     assert.deepEqual(saved[0].changes.filter(({ encoding }) => encoding === "utf-8").map(({ path }) => path).sort(), [en, ja]);
     assert.equal(saved[0].changes.filter(({ encoding }) => encoding === "base64").length, 1);
     assert.match(saved[0].changes.find(({ encoding }) => encoding === "base64").path, /\/assets\/.*-図\.svg$/);
@@ -186,6 +205,15 @@ test("article workflow previews and commits edits across languages", async () =>
     assert.match(files.get(en), /^---\ntitle: Guide after retry\n---\n/);
     await page.getByRole("button", { name: "Open draft PR" }).click();
     await page.getByRole("link", { name: "View pull request" }).waitFor();
+    assert.deepEqual(pulled, [draftBranch]);
+    await page.goto(server.resolvedUrls.local[0] + "?draft=edit/gone");
+    await page.getByText("That draft branch no longer exists.", { exact: false }).waitFor();
+    assert.equal(new URL(page.url()).search, "");
+    assert.equal(await page.locator("#branch").textContent(), "New draft from main");
+    await Promise.all([page.waitForURL(/\?draft=/), page.locator("#drafts").selectOption(draftBranch)]);
+    await page.getByText("Select a page to edit.").waitFor();
+    assert.equal(await page.locator("#branch").textContent(), draftBranch);
+    assert.equal(await page.getByRole("button", { name: "Open draft PR" }).isDisabled(), false);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

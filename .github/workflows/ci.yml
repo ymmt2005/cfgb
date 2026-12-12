@@ -99,10 +99,20 @@ jobs:
         working-directory: editor
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
+          # Placeholder deployment values; the build bakes them in without uploading.
+          CFGB_EDITOR_HOSTNAME: editor.example.invalid
+          CFGB_ACCESS_ISSUER: https://team.example.invalid
+          CFGB_ACCESS_AUD: placeholder
+          CFGB_REPOSITORY: example/blog
+          CFGB_APP_ID: "1"
+          CFGB_INSTALLATION_ID: "1"
+          CF_DELEGATION: "1"
+          CF_SEND_TELEMETRY: "false"
         run: |
           npm ci
           npm test
           npm run build
+          npm run build:local
           node --test tests/browser.mjs
       - name: Test
         env:

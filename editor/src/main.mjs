@@ -43,6 +43,21 @@ async function api(path, body) {
 
 function status(message) { $("status").textContent = message; }
 
+// The page address names the draft branch, so reloading resumes it. Without
+// one, the editor starts from the publication branch.
+const draftParam = () => new URLSearchParams(location.search).get("draft");
+const sessionPath = () => "session" + (draftParam() === null ? "" : "?" + new URLSearchParams({ draft: draftParam() }));
+
+function showDraft() {
+  $("branch").textContent = isLocal() ? session.branch : session.branch ?? `New draft from ${session.base}`;
+  $("pull").disabled = !session.branch;
+  if (isLocal()) return;
+  $("drafts").replaceChildren(new Option(`New draft from ${session.base}`, ""),
+    ...session.drafts.map((name) => new Option(name, name)));
+  $("drafts").value = session.branch ?? "";
+  $("draft-picker").hidden = false;
+}
+
 async function run(action) {
   if (busy) return;
   busy = true;
@@ -277,6 +292,11 @@ $("review").onclick = () => run(async () => {
   }));
   $("diff-dialog").showModal();
 });
+// Switching drafts loads another branch. The browser asks before leaving
+// unsaved edits.
+$("drafts").onchange = () => {
+  location.search = $("drafts").value ? "?" + new URLSearchParams({ draft: $("drafts").value }) : "";
+};
 $("cancel").onclick = () => $("diff-dialog").close();
 $("save-form").onsubmit = (event) => {
   event.preventDefault();
@@ -284,9 +304,15 @@ $("save-form").onsubmit = (event) => {
     const local = isLocal();
     const request = local
       ? { changes: reviewed.map((change) => ({ ...change, revision: revisions.get(change.path) ?? null })) }
-      : { head: session.head, changes: reviewed, message: $("message").value };
+      : { draft: session.branch, head: session.head, changes: reviewed, message: $("message").value };
     const result = await api("save", request);
     session.head = result.head;
+    if (!local && !session.branch) {
+      session.branch = result.branch;
+      session.drafts = [result.branch, ...session.drafts];
+      window.history.replaceState(null, "", "?" + new URLSearchParams({ draft: result.branch }));
+      showDraft();
+    }
     for (const { path, encoding, content } of reviewed) {
       if (encoding === "utf-8") {
         originals.set(path, content);
@@ -299,13 +325,12 @@ $("save-form").onsubmit = (event) => {
       }
     }
     $("diff-dialog").close();
-    if (!local) $("pull").disabled = false;
-    status(local ? "Saved to the local checkout." : "Committed to the draft branch.");
+    status(local ? "Saved to the local checkout." : `Committed to ${session.branch}.`);
     if (locale) await open(locale, { remember: false });
   });
 };
 $("pull").onclick = () => run(async () => {
-  const { url } = await api("pull-request", { title: $("message").value });
+  const { url } = await api("pull-request", { draft: session.branch, title: $("message").value });
   if (!url.startsWith("https://github.com/")) throw new Error("Unexpected pull request URL.");
   $("pr-link").href = url;
   $("pr-link").hidden = false;
@@ -334,7 +359,7 @@ function loadGroups() {
 $("reload").onclick = () => run(async () => {
   capture();
 
-  const refreshed = await api("session");
+  const refreshed = await api(sessionPath());
   const current = new Set(refreshed.files.map(({ path }) => path));
   const replaced = new Map();
   // Fetch new bases before replacing the current session. Keep the author's
@@ -352,7 +377,7 @@ $("reload").onclick = () => run(async () => {
   }
   loadGroups();
   $("reload").hidden = true;
-  $("pull").disabled = !session.hasDraft;
+  showDraft();
   if (groups.has(group)) await open(locale, { remember: false });
   else {
     await dispose();
@@ -369,24 +394,24 @@ $("reload").onclick = () => run(async () => {
 });
 
 void run(async () => {
-  session = await api("session");
+  let gone = false;
+  try { session = await api(sessionPath()); }
+  catch (error) {
+    // A merged draft's branch can be deleted. Start a new draft instead.
+    if (error.status !== 404 || draftParam() === null) throw error;
+    window.history.replaceState(null, "", location.pathname);
+    session = await api(sessionPath());
+    gone = true;
+  }
   loadGroups();
-  $("branch").textContent = session.branch;
+  showDraft();
   if (isLocal()) {
     $("pull").hidden = true;
     $("commit-message").hidden = true;
     $("message").required = false;
     $("save").textContent = "Save to checkout";
   }
-  if (session.exactPreview) {
-    const previewURL = new URL(session.exactPreview);
-    if (previewURL.protocol === "https:") {
-      $("exact-preview").href = previewURL.href;
-      $("exact-preview").hidden = false;
-    }
-  }
   $("review").disabled = false;
-  $("pull").disabled = !session.hasDraft;
   drawPages();
-  status("Select a page to edit.");
+  status(gone ? "That draft branch no longer exists. Select a page to start a new draft." : "Select a page to edit.");
 });

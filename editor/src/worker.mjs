@@ -4,7 +4,20 @@ import { assetResponse, contentPath, readText } from "./content.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
+const draftPrefix = "edit/";
 const regularBlob = (entry) => entry?.type === "blob" && ["100644", "100755"].includes(entry.mode);
+
+// Each draft is its own branch under edit/, named for when it started and
+// for its page. The page part only helps people tell drafts apart.
+export function draftName(path, now) {
+  const page = path.split("/").at(-2).replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/\.{2,}/g, ".").replace(/^[-.]+|[-.]+$/g, "").slice(0, 60).replace(/[-.]+$/, "");
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  return draftPrefix + stamp + (page && !page.endsWith(".lock") ? "-" + page : "");
+}
+
+const isDraft = (branch, base) => typeof branch === "string" && branch.startsWith(draftPrefix) &&
+  branch.length > draftPrefix.length && branch !== base;
 
 export async function authenticate(request, env) {
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
@@ -56,24 +69,25 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       try {
         const index = await siteIndex(env);
         const base = env.CFGB_BASE_BRANCH || "main";
-        const branch = env.CFGB_DRAFT_BRANCH;
-        if (!branch || branch === base) return reply({ error: "Configure a separate draft branch." }, 503);
-        const repo = await connect(env, request.headers.get("Cf-Access-Jwt-Assertion"));
+        const repo = await connect(env);
         if (request.method === "GET" && url.pathname === "/api/session") {
+          // Without a draft, start from the publication branch. The first save
+          // creates the draft branch.
+          const branch = url.searchParams.get("draft");
+          if (branch !== null && !isDraft(branch, base)) return reply({ error: "Draft not found." }, 404);
           let head;
-          let hasDraft = true;
-          try { head = await repo.head(branch); }
+          try { head = await repo.head(branch ?? base); }
           catch (error) {
-            if (!(error instanceof GitHubError) || error.status !== 404) throw error;
-            head = await repo.head(base);
-            hasDraft = false;
+            if (branch === null || !(error instanceof GitHubError) || error.status !== 404) throw error;
+            return reply({ error: "This draft branch no longer exists." }, 404);
           }
           const tree = await repo.tree(head);
           const files = [...tree.values()].filter((entry) =>
             regularBlob(entry) &&
             ["article", "prose"].includes(contentPath(entry.path, index)))
             .map(({ path }) => ({ path, kind: contentPath(path, index) }));
-          return reply({ index, branch, head, hasDraft, files, exactPreview: env.CFGB_EXACT_PREVIEW_URL });
+          const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
+          return reply({ index, base, branch, head, files, drafts });
         }
         if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
           const path = url.searchParams.get("path");
@@ -91,10 +105,11 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           return reply({ text: readText(bytes) });
         }
         if (request.method === "POST" && url.pathname === "/api/save") {
-          const { head, changes, message } = await request.json();
+          const { draft = null, head, changes, message } = await request.json();
           if (!shaPattern.test(head ?? "") || !Array.isArray(changes) || !changes.length ||
-              typeof message !== "string" || !message.trim())
-            return reply({ error: "Provide the loaded head, changes and a commit message." }, 400);
+              typeof message !== "string" || !message.trim() ||
+              (draft !== null && !isDraft(draft, base)))
+            return reply({ error: "Provide the draft, loaded head, changes and a commit message." }, 400);
           const tree = await repo.tree(head);
           const paths = new Set();
           for (const { path, content, encoding } of changes) {
@@ -106,12 +121,14 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
               return reply({ error: "A change is outside the editable content or uses an unsupported encoding." }, 400);
             paths.add(path);
           }
-          return reply({ head: await repo.save(branch, base, head, changes, message) });
+          const branch = draft ?? draftName(changes[0].path, new Date());
+          return reply({ branch, head: await repo.save(branch, base, head, changes, message) });
         }
         if (request.method === "POST" && url.pathname === "/api/pull-request") {
-          const { title } = await request.json();
+          const { draft, title } = await request.json();
+          if (!isDraft(draft, base)) return reply({ error: "Save the draft before opening a pull request." }, 400);
           if (typeof title !== "string" || !title.trim()) return reply({ error: "Enter a pull request title." }, 400);
-          const pr = await repo.pullRequest(branch, base, title);
+          const pr = await repo.pullRequest(draft, base, title);
           return reply({ url: pr.html_url });
         }
         return reply({ error: "Not found." }, 404);

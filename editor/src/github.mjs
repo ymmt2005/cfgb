@@ -42,25 +42,7 @@ function pkcs8(pem) {
   return `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...data))}\n-----END PRIVATE KEY-----`;
 }
 
-export async function installationToken(env, accessAssertion, send = fetch) {
-  if (env.CFGB_APP_BROKER_URL) {
-    const broker = new URL(env.CFGB_APP_BROKER_URL);
-    if (broker.protocol !== "https:" || !env.CFGB_APP_BROKER_SECRET)
-      throw new Error("Set the HTTPS broker URL and deployment secret.");
-    const response = await send(broker, {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        Authorization: `Bearer ${env.CFGB_APP_BROKER_SECRET}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ repository: env.CFGB_REPOSITORY, installation: env.CFGB_INSTALLATION_ID, accessAssertion }),
-    });
-    if (!response.ok) throw new Error("The app broker denied repository access.");
-    const { token } = await response.json();
-    if (!token) throw new Error("The app broker did not return an installation token.");
-    return token;
-  }
+export async function installationToken(env, send = fetch) {
   if (!env.CFGB_APP_PRIVATE_KEY || !env.CFGB_APP_ID || !env.CFGB_INSTALLATION_ID)
     throw new Error("Configure a GitHub App installation for this editor.");
   const key = await importPKCS8(pkcs8(env.CFGB_APP_PRIVATE_KEY), "RS256");
@@ -84,10 +66,10 @@ export async function installationToken(env, accessAssertion, send = fetch) {
   return token;
 }
 
-export async function connectRepository(env, accessAssertion, send = fetch) {
+export async function connectRepository(env, send = fetch) {
   if (typeof env.CFGB_REPOSITORY !== "string" || !/^[^/]+\/[^/]+$/.test(env.CFGB_REPOSITORY))
     throw new Error("Configure one GitHub repository as owner/name.");
-  const token = await installationToken(env, accessAssertion, send);
+  const token = await installationToken(env, send);
   const repo = "/repos/" + env.CFGB_REPOSITORY.split("/").map(encodeURIComponent).join("/");
   const api = (path, method, body) => request(send, repo + path, token, method, body);
   const ref = (branch) => "heads/" + branch.split("/").map(encodeURIComponent).join("/");
@@ -105,8 +87,11 @@ export async function connectRepository(env, accessAssertion, send = fetch) {
     return lastTree;
   };
   const blob = (sha) => api("/git/blobs/" + sha);
+  // GitHub returns every matching ref in one response.
+  const branches = async (prefix) => (await api("/git/matching-refs/" + ref(prefix)))
+    .map(({ ref: name }) => name.slice("refs/heads/".length));
   return {
-    head, blob,
+    head, blob, branches,
     async tree(sha) { return (await treeAt(sha)).entries; },
     async save(branch, base, expected, changes, message) {
       let current;
