@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "conflicts": [
+    {
+      "sourceId": "synthetic-ja-001",
+      "sourceUrl": "https://ja-blog.example.invalid/entry/2020/01/02/030405",
+      "locale": "ja",
+      "articleKey": "2020/2020-01-02-imported-intro",
+      "targetUrl": "/ja/posts/imported-intro/",
+      "reason": "source-and-target-changed",
+      "observedSourceHash": "sha256:8fca5b1024b0fc711041bb9717f11f792d45160f5447e84e1549b1a40e88f2b8",
+      "observedTargetHash": "sha256:60bcb6827cfa7280bb615cc6c8ff3f2d2e5b1bd027d730b615c759af49392214",
+      "proposedTargetHash": "sha256:ea950f8cca99d85436949c2b50304ed27563ba66e377610c6b5915586a772434",
+      "lastAppliedSourceHash": "sha256:cfa9a3e41aa6062fd01b5f6820930c4ac6553fce14069daabd8d5ad95312c660",
+      "lastAppliedTargetHash": "sha256:6fcdb02b906a20a4b8c30201795dbdb31461b4e111da65fcfccffeb23fcc23e6"
+    }
+  ]
+}

@@ -15,16 +15,16 @@ import (
 	"github.com/ymmt2005/cfgb/internal/build"
 )
 
-// TestExampleHatenaPlan plans the synthetic corpus with its reviewed decisions
+// TestHatenaCorpusPlan plans the synthetic corpus with its reviewed decisions
 // through the installed renderer, and compares the proposed articles with the
 // expected migrated site. It needs Node.js and npm or pnpm, like build.
-func TestExampleHatenaPlan(t *testing.T) {
-	fixtures, dir, _ := exampleSnapshot(t)
-	convert := exampleConverter(t)
+func TestHatenaCorpusPlan(t *testing.T) {
+	fixtures, dir, _ := corpusSnapshot(t)
+	convert := corpusConverter(t)
 	if err := os.WriteFile(filepath.Join(dir, "cfgb.yaml"), []byte(planConfig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := examplePlan(t, dir, filepath.Join(dir, "snapshot"), fixtures, convert)
+	out := corpusPlan(t, dir, filepath.Join(dir, "snapshot"), fixtures, convert)
 	p := readPlan(t, out)
 
 	// Every expected article file is proposed byte for byte.
@@ -104,10 +104,11 @@ func TestExampleHatenaPlan(t *testing.T) {
 	})
 }
 
-// exampleConverter installs the renderer once for a test and returns its
+// corpusConverter installs the renderer once for a test and returns its
 // migration script runner. Without Node.js or a package manager the test is
-// skipped unless CFGB_REQUIRE_EXAMPLE=1.
-func exampleConverter(t *testing.T) func(mode string, job, result any) error {
+// skipped unless CFGB_REQUIRE_EXAMPLE=1, which CI sets as it does for the
+// example corpus builds.
+func corpusConverter(t *testing.T) func(mode string, job, result any) error {
 	t.Helper()
 	renderer, err := build.PrepareRenderer(io.Discard, io.Discard)
 	if err != nil {
@@ -125,9 +126,9 @@ func exampleConverter(t *testing.T) func(mode string, job, result any) error {
 	return func(mode string, job, result any) error { return runConverter(renderer, io.Discard, mode, job, result) }
 }
 
-// examplePlan plans snapshot for the repository at repo with the corpus
+// corpusPlan plans snapshot for the repository at repo with the corpus
 // decisions and its owned image, and returns the plan directory.
-func examplePlan(t *testing.T, repo, snapshot, fixtures string, convert func(mode string, job, result any) error) string {
+func corpusPlan(t *testing.T, repo, snapshot, fixtures string, convert func(mode string, job, result any) error) string {
 	t.Helper()
 	asset, err := os.ReadFile(filepath.Join(fixtures, "input", "shared.png"))
 	if err != nil {

@@ -1,0 +1,4 @@
+schemaVersion: 1
+assets:
+- sourceUrl: https://assets.example.invalid/owned/shared.png
+  owned: true

@@ -279,10 +279,9 @@ non-navigation miss behavior can reach the Worker; `ASSETS.fetch` must preserve
 its response and status. Missing images or scripts must not become successful
 HTML pages. Verify HEAD returns the correct status and headers without a body.
 
-`tests/expected/static-routes.json` lists emitted public routes, including feeds,
-search and sitemap resources. `worker-routes.json` describes runtime endpoints;
-`fallbacks.json` describes generated 404 assets and miss behavior. Alias redirects
-are separate. Runtime endpoints, error pages, aliases and search pages are not
+Emitted public routes include feeds, search and sitemap resources. Runtime
+endpoints and generated 404 assets with their miss behavior are distinct from
+them, and alias redirects are separate. Runtime endpoints, error pages, aliases and search pages are not
 article canonical URLs and are excluded from the sitemap as specified in the
 content contract. Preview metadata always uses configured production canonical
 origin, never the temporary preview origin.

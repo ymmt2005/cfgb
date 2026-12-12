@@ -76,9 +76,8 @@ Generate static content for each enabled locale:
 Generate localized `/<locale>/404.html` and bilingual `/404.html` as internal
 fallback assets, not indexable articles. Static Assets chooses the nearest
 directory fallback with status 404. `/__locale` is a runtime preference route.
-Fixtures separate `static-routes.json` (ordinary static content),
-`worker-routes.json` (runtime behavior), `fallbacks.json` (404 assets/misses) and
-`aliases.json` (redirects). Fallback assets and runtime preference endpoints are
+Ordinary static content, runtime routes, 404 assets and alias redirects are
+distinct route kinds. Fallback assets and runtime preference endpoints are
 excluded from canonical lists/search/feeds/sitemap. Root can be an x-default
 alternate but is not an indexable generated page. Empty locale archives/home lists remain
 valid. Monthly/topic pages exist only where that locale has matching articles.
@@ -315,4 +314,4 @@ slugs. The integration still owns XML serialization and file splitting.
 Acceptance parses the generated index and all referenced numbered files, verifies
 that each file exists, checks canonical entries and article alternates against
 `tests/expected/sitemap.json`, and rejects duplicate/missing/unexpected URLs.
-Both the index and numbered files are included in `static-routes.json`.
+Both the index and numbered files are public static routes.

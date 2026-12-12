@@ -42,8 +42,8 @@ repositories, not packages or renderer directories inside this one.
 
 | Repository                                                          | Owns                                                                                                                                                         | Useful entry points                                                                                                                                                                    |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, canonical schemas/specifications/prompts, implementation tests and build/link-check tooling         | `cmd/cfgb/`, `internal/`, `renderer/`, `schemas/`, `prompts/`, `docs/spec/`, `docs/implementation/`, `scripts/`                                                                        |
-| [ymmt2005/cfgb-example](https://github.com/ymmt2005/cfgb-example)   | Synthetic publishable content/assets, settings, validation/search/AI/migration/delivery fixtures and expected outputs; consumes CFGB to check generated HTML | `cfgb.yaml`, `src/content/`, `src/data/`, `tests/README.md`, `tests/expected/`, `tests/fixtures/`, `tests/search/`, `tests/build-delivery/`, `tests/ai/`, `examples/ymmt2005.dev.yaml` |
+| [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, canonical schemas/specifications/prompts, implementation tests and fixtures (Hatena migration corpus) and build/link-check tooling | `cmd/cfgb/`, `internal/`, `renderer/`, `schemas/`, `prompts/`, `docs/spec/`, `docs/implementation/`, `scripts/`                                                                        |
+| [ymmt2005/cfgb-example](https://github.com/ymmt2005/cfgb-example)   | Synthetic publishable content/assets, settings, and the expected articles, sitemap and search queries CFGB's corpus tests compare; consumes CFGB to check generated HTML | `cfgb.yaml`, `src/content/`, `src/data/`, `tests/README.md`, `tests/expected/`, `tests/search/`, `examples/ymmt2005.dev.yaml` |
 | [ymmt2005/cfgb-action](https://github.com/ymmt2005/cfgb-action)     | Setup-only GitHub Action, immutable-release/asset verification, installation/PATH, setup tests and usage documentation                                       | `action.yml`, `src/`, `tests/`, `README.md`, `docs/usage.md`; setup documentation is maintained in the Action repository                                                |
 | `ymmt2005/ymmt2005.dev` (intended content repository)               | Personal articles/assets/settings for `https://ymmt2005.dev`, using the same CLI as the example                                                              | Its own `cfgb.yaml` and content/data; the complete configuration example lives in `cfgb-example/examples/ymmt2005.dev.yaml`                                                            |
 
@@ -276,7 +276,7 @@ go build ./...
 go vet ./...
 go tool staticcheck ./...
 go tool errcheck -blank -ignore 'fmt:a^' ./...
-go test ./... -skip '^TestExample(Corpus|StaticHost|HatenaPlan|HatenaApply)$'
+go test ./... -skip '^(TestExample(Corpus|StaticHost)|TestHatenaCorpus(Plan|Apply))$'
 ```
 
 `errcheck` is pinned as a Go tool. `-blank` checks explicit error discards;
@@ -302,14 +302,12 @@ CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
   CFGB_PACKAGE_MANAGER=npm go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
 ```
 
-For Hatena migration changes, also run the corpus replay against the pinned
-example:
+For Hatena migration changes, also run the corpus replay in
+`internal/hatena/testdata/corpus/`, which installs the renderer:
 
 ```sh
-CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
-  go test ./internal/hatena -run '^TestExampleHatenaInventory$' -count=1
-CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
-  go test ./internal/hatena -run '^TestExampleHatena(Plan|Apply)$' -count=1
+CFGB_REQUIRE_EXAMPLE=1 CFGB_PACKAGE_MANAGER=npm \
+  go test ./internal/hatena -run '^TestHatenaCorpus(Plan|Apply)$' -count=1
 node --test renderer/tests/hatena-migration.test.mjs
 ```
 

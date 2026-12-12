@@ -13,19 +13,16 @@ artifact corruption cases verify that the assertions detect incorrect output.
 These checks run in the renderer toolchain CI matrix. The Chromium job also
 serves the completed artifacts and executes `tests/search/queries.yaml` through
 real Pagefind search, its rendered UI and native filter controls.
-`TestExampleHatenaInventory` replays the Hatena fixture pages through the
-inventory and checks the recorded pages and entries. `TestExampleHatenaPlan`
+`TestHatenaCorpusInventory` replays the Hatena corpus pages in
+`internal/hatena/testdata/corpus/` through the inventory and checks the
+recorded pages and entries. `TestHatenaCorpusPlan`
 plans that snapshot with the fixture's reviewed decisions through the installed
 renderer and compares the proposed articles, URL map, exclusions and review
-findings with the expected migration. `TestExampleHatenaApply` replays the
+findings with the expected migration. `TestHatenaCorpusApply` replays the
 restart and conflict scenarios through plan and apply and compares the results
 with the expected site and conflict reports. Other later-phase validation,
 delivery and AI scenarios retain their separate
 gates.
-
-`tests/fixtures/validation/schema-cases.json` in the example repository holds
-the optional standalone scenarios; the CLI cases use decoded values. Do not
-run the standalone scenarios as negative CLI acceptance.
 
 | Gate | Evidence / fixture | Implementing component |
 | --- | --- | --- |
@@ -39,24 +36,24 @@ run the standalone scenarios as negative CLI acceptance.
 | Cached link card / missing cache fallback | Protobuf URL and IANA URL | CLI + renderer |
 | Monthly ordering and timezone boundary | Fixed archive-timezone year/month, UTC machine timestamps, reader-local visible dates and UTC no-JS fallback | Go + Renderer + Browser |
 | Topic IDs and labels | `src/data/topics.yaml`; schema-valid missing/empty locale labels fail semantic `E_TOPIC` | CLI + renderer |
-| Static, runtime, fallback routes and aliases | `static-routes.json`, `worker-routes.json`, `fallbacks.json`, aliases | CFGB renderer + Worker + Static Assets |
+| Static, runtime, fallback routes and aliases | Generated routes, Worker routes, 404 assets and alias redirects | CFGB renderer + Worker + Static Assets |
 | Local links and fragment resolution | Cross-article/HTML/reference links | Shared renderer manifest + CLI |
 | Search query behavior | `tests/search/queries.yaml` | Actual Pagefind browser search |
 | Locale isolation and filters | Each query has locale; topic/year cases | Pagefind |
 | SEO, RSS, OG and sitemap | Locale pairs + explicit/fallback OG; sitemap index, numbered files and canonical sets in `sitemap.json` | Renderer integration tests |
-| AI lifecycle and human edit preservation | `tests/ai/lifecycle.json` | CLI with fake provider |
-| AI quality and provider selection | `tests/ai/summary-corpus.yaml` | Live evaluation + human review |
+| AI lifecycle and human edit preservation | Lifecycle scenarios | CLI with fake provider |
+| AI quality and provider selection | Evaluation corpus | Live evaluation + human review |
 | No runtime/build-time AI/content fetching | Network-denied build after installation | CFGB build |
 | Framework-free content repositories | No Astro/Worker/package files added; embedded toolchain extraction | CFGB build |
 | Pinned Workers Builds bootstrap | Runtime contract; release/digest verification in separate command shells | Build integration |
 | Retained toolchain and runtime validation | Delivery cases; Node/npm/Wrangler, the optional pnpm path, a fresh workspace per build, and basename session IDs that are not derived from the build identifier | CFGB build/deploy/preview |
 | Diagnostic CI metadata | Detached HEAD records an available CI branch; a missing or differing commit, branch, or build ID stays successful | CFGB build |
-| Separate build/upload stages | `tests/build-delivery/cases.json`; supplied-artifact upload, publication timestamps, and the current-branch gate | CFGB build/deploy/preview |
+| Separate build/upload stages | Supplied-artifact upload, publication timestamps, and the current-branch gate | CFGB build/deploy/preview |
 | Summary validation modes | Mode checks on decoded strings; decoder failures; optional standalone raw-type Schema scenarios | CLI / optional Schema tooling |
 | Future-date validation modes | Default/authoring `W_FUTURE_DATE`, exit 0; publish `E_FUTURE_DATE`, exit 1 | CLI |
 | Cross-locale alias rejection | Schema-valid alias in another locale; `E_URL_COLLISION`, exit 1 | CLI |
 | Semantic alias uniqueness | Duplicate arrays in every mode and duplicates across variants; `E_ALIAS_DUPLICATE` on decoded aliases | CLI |
-| Configuration defaults and semantics | `tests/fixtures/configuration/cases.json`; typed loading/defaults followed by checks only in the command that uses each setting | Configuration loader + relevant commands |
+| Configuration defaults and semantics | Typed loading/defaults followed by checks only in the command that uses each setting | Configuration loader + relevant commands |
 | Setup Action and immutable-release verification | [Action documentation](https://github.com/ymmt2005/cfgb-action#readme), verified installation/toolchain metadata, package-manager selection and subsequent direct CLI execution | `cfgb-action` |
 | PR generated diff / latest-head validation | Delivery race and retry scenarios | GitHub CI |
 | Private preview on every exposed host | Pre-upload `preview_worker` identity/policy check plus anonymous denied / authorized successful | Cloudflare integration |

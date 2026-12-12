@@ -20,13 +20,13 @@ type conflictCase struct {
 	ExpectedReport string         `json:"expectedReport"`
 }
 
-// TestExampleHatenaApply replays the corpus restart and conflict scenarios
+// TestHatenaCorpusApply replays the corpus restart and conflict scenarios
 // through plan and apply with the installed renderer. The expected site
 // holds the publishable variants; the entries that need conversion review
 // are applied too, with their findings in the plan.
-func TestExampleHatenaApply(t *testing.T) {
-	fixtures, dir, _ := exampleSnapshot(t)
-	convert := exampleConverter(t)
+func TestHatenaCorpusApply(t *testing.T) {
+	fixtures, dir, _ := corpusSnapshot(t)
+	convert := corpusConverter(t)
 	var inputs struct {
 		SchemaVersion int            `json:"schemaVersion"`
 		Cases         []conflictCase `json:"cases"`
@@ -94,11 +94,11 @@ func TestExampleHatenaApply(t *testing.T) {
 
 	t.Run("initial import and identical rerun", func(t *testing.T) {
 		repo, snapshot := newRepo(t)
-		out := examplePlan(t, repo, snapshot, fixtures, convert)
+		out := corpusPlan(t, repo, snapshot, fixtures, convert)
 		mustApply(t, repo, out)
 		checkSite(t, repo)
 		before := treeState(t, repo)
-		mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
+		mustApply(t, repo, corpusPlan(t, repo, snapshot, fixtures, convert))
 		if after := treeState(t, repo); !maps.Equal(before, after) {
 			t.Errorf("rerun changed the tree:\n%v\n%v", before, after)
 		}
@@ -106,10 +106,10 @@ func TestExampleHatenaApply(t *testing.T) {
 
 	t.Run("manual target edit", func(t *testing.T) {
 		repo, snapshot := newRepo(t)
-		mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
+		mustApply(t, repo, corpusPlan(t, repo, snapshot, fixtures, convert))
 		edited := readOutput(t, repo, jaIntro) + "\nHuman paragraph.\n"
 		putFile(t, filepath.Join(repo, jaIntro), edited)
-		stdout := mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
+		stdout := mustApply(t, repo, corpusPlan(t, repo, snapshot, fixtures, convert))
 		if !strings.Contains(stdout, "1 local edits kept, 0 conflicts") || readOutput(t, repo, jaIntro) != edited {
 			t.Errorf("stdout = %q", stdout)
 		}
@@ -118,7 +118,7 @@ func TestExampleHatenaApply(t *testing.T) {
 	t.Run("source and target edit", func(t *testing.T) {
 		c := cases["source-and-target-changed"]
 		repo, snapshot := newRepo(t)
-		mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
+		mustApply(t, repo, corpusPlan(t, repo, snapshot, fixtures, convert))
 		if got := readManifest(t, repo)[c.PriorEntry.SourceID]; got != *c.PriorEntry {
 			t.Fatalf("baseline entry = %+v, want %+v", got, *c.PriorEntry)
 		}
@@ -126,7 +126,7 @@ func TestExampleHatenaApply(t *testing.T) {
 		sidecar := readOutput(t, repo, sidecarPath)
 		editSource(t, snapshot, c.PriorEntry.SourceID, c.SourceBody)
 		putFile(t, filepath.Join(repo, jaIntro), c.ObservedTarget)
-		out := examplePlan(t, repo, snapshot, fixtures, convert)
+		out := corpusPlan(t, repo, snapshot, fixtures, convert)
 		if got := readOutput(t, out, filepath.Join("content", "posts", "2020", "2020-01-02-imported-intro", "ja.md")); got != c.ProposedTarget {
 			t.Errorf("proposed target =\n%s\nwant\n%s", got, c.ProposedTarget)
 		}
@@ -143,10 +143,10 @@ func TestExampleHatenaApply(t *testing.T) {
 	t.Run("source only edit", func(t *testing.T) {
 		c := cases["source-and-target-changed"]
 		repo, snapshot := newRepo(t)
-		mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
+		mustApply(t, repo, corpusPlan(t, repo, snapshot, fixtures, convert))
 		before := readOutput(t, repo, jaIntro)
 		editSource(t, snapshot, c.PriorEntry.SourceID, c.SourceBody)
-		out := examplePlan(t, repo, snapshot, fixtures, convert)
+		out := corpusPlan(t, repo, snapshot, fixtures, convert)
 		if readOutput(t, repo, jaIntro) != before {
 			t.Fatal("plan wrote the target")
 		}
@@ -159,7 +159,7 @@ func TestExampleHatenaApply(t *testing.T) {
 		c := cases["unowned-target"]
 		repo, snapshot := newRepo(t)
 		putFile(t, filepath.Join(repo, jaIntro), c.ObservedTarget)
-		out := examplePlan(t, repo, snapshot, fixtures, convert)
+		out := corpusPlan(t, repo, snapshot, fixtures, convert)
 		if _, err := runApply(repo, out, false, applyEnv{}); exitCode(err) != 1 || !strings.Contains(err.Error(), "E_CONFLICT") {
 			t.Fatalf("err = %v", err)
 		}
@@ -179,7 +179,7 @@ func TestExampleHatenaApply(t *testing.T) {
 
 	t.Run("interrupted apply", func(t *testing.T) {
 		repo, snapshot := newRepo(t)
-		out := examplePlan(t, repo, snapshot, fixtures, convert)
+		out := corpusPlan(t, repo, snapshot, fixtures, convert)
 		interrupted := errors.New("interrupted")
 		if _, err := runApply(repo, out, false, applyEnv{afterRenames: func() error { return interrupted }}); !errors.Is(err, interrupted) {
 			t.Fatalf("err = %v", err)
