@@ -51,7 +51,8 @@ type stagedPlan struct {
 	root *os.Root
 }
 
-// loadPlan reads plan.json and checks every staged file it names.
+// loadPlan reads plan.json, refuses a plan with blockers, and checks every
+// staged file it names. A blocked plan need not stage every file.
 func loadPlan(dir string) (*stagedPlan, error) {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -80,6 +81,9 @@ func (p *stagedPlan) load() error {
 	}
 	if p.SchemaVersion != 1 {
 		return planError("%s: unsupported schemaVersion %d", filepath.Join(p.dir, PlanFile), p.SchemaVersion)
+	}
+	if len(p.Blockers) > 0 {
+		return &build.ExitError{Code: 1, Err: fmt.Errorf("E_HATENA_BLOCKED: the plan has %d blockers; see %s", len(p.Blockers), filepath.Join(p.dir, "review.md"))}
 	}
 	for _, a := range p.Articles {
 		files := []PlannedFile{a.Sidecar}
@@ -171,9 +175,6 @@ func apply(opts ApplyOptions, env applyEnv) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, plan.close()) }()
-	if len(plan.Blockers) > 0 {
-		return &build.ExitError{Code: 1, Err: fmt.Errorf("E_HATENA_BLOCKED: the plan has %d blockers; see %s", len(plan.Blockers), filepath.Join(planDir, "review.md"))}
-	}
 	repo, err := openRepository(cfg)
 	if err != nil {
 		return err

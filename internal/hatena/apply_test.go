@@ -493,6 +493,17 @@ func TestApplyRejectsUnusablePlans(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
+	t.Run("unstaged groups", func(t *testing.T) {
+		// Groups that share an article key are a blocker, and only the first
+		// is staged.
+		decisions := maps.Clone(fullDecisions)
+		decisions["pairs.yaml"] = "schemaVersion: 1\napproved:\n- ja: ja-1\n  en: en-1\n  articleKey: 2020/2020-02-03-next\nrejected: []\n"
+		repo, snapshot, _ := planFixture(t, decisions)
+		out := replan(t, repo, snapshot, defaultCanned())
+		if _, err := runApply(repo, out, false, applyEnv{}); exitCode(err) != 1 || !strings.Contains(err.Error(), "E_HATENA_BLOCKED") {
+			t.Errorf("err = %v", err)
+		}
+	})
 	t.Run("moved target", func(t *testing.T) {
 		repo, snapshot, out := applyFixture(t)
 		mustApply(t, repo, out)
