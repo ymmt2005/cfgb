@@ -37,10 +37,11 @@ statuses fail immediately, as does a chain of ten or more redirects. Basic
 credentials go only to HTTPS URLs on the service document's origin (scheme and
 host compared case-insensitively, default port ignored). net/http copies
 `Authorization` to a redirect on the same host or a subdomain regardless of
-scheme and port, so a `CheckRedirect` hook removes it from any other redirect
-target. An HTTP error names the URL that answered, after any redirect; for 401
-and 403 it points at the credential variables only when that request carried
-them. Error messages carry URLs, never credentials. Go's XML decoder does not
+scheme and port, and never adds it to a redirect from another origin, so a
+`CheckRedirect` hook sets it on each redirect to the service origin and removes
+it from any other target. An HTTP error names the URL that answered, after any
+redirect, and a failure to read or close its body; for 401 and 403 it points
+at the credential variables only when that request carried them. Error messages carry URLs, never credentials. Go's XML decoder does not
 resolve DTDs or external entities; an undefined entity is a decoding error.
 
 ### Snapshot layout

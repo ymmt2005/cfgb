@@ -546,11 +546,13 @@ var errTooManyRedirects = fmt.Errorf("stopped after %d redirects", maxRedirects)
 
 // statusError is a non-200 response. url is the URL that answered, after any
 // redirect; credentialsSent says whether that request carried credentials.
+// readErr is a failure to read or close its body.
 type statusError struct {
 	url             string
 	status          string
 	code            int
 	credentialsSent bool
+	readErr         error
 }
 
 func (e *statusError) Error() string {
@@ -562,7 +564,14 @@ func (e *statusError) Error() string {
 			message += "; credentials are sent only to HTTPS URLs on the service document's origin"
 		}
 	}
+	if e.readErr != nil {
+		message += "; read response: " + e.readErr.Error()
+	}
 	return message
+}
+
+func (e *statusError) Unwrap() error {
+	return e.readErr
 }
 
 // fetcher sends spaced, retried GET requests. Basic credentials go only to
@@ -583,15 +592,18 @@ func newFetcher(base *http.Client, sleep func(time.Duration), user, key string) 
 	return f
 }
 
-// checkRedirect spaces each redirect hop like any other request. net/http
-// copies Authorization to a redirect on the same host or a subdomain
-// regardless of scheme and port, so drop it where get would not send it.
+// checkRedirect spaces each redirect hop like any other request and gives it
+// the credentials get would send to its URL: net/http copies Authorization
+// to a redirect on the same host or a subdomain regardless of scheme and
+// port, and never adds it to a redirect from another origin.
 func (f *fetcher) checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return errTooManyRedirects
 	}
 	f.sleep(requestInterval)
-	if !f.authorized(req.URL) {
+	if f.authorized(req.URL) {
+		req.SetBasicAuth(f.user, f.key)
+	} else {
 		req.Header.Del("Authorization")
 	}
 	return nil
@@ -657,6 +669,7 @@ func (f *fetcher) attempt(target *url.URL) (body []byte, final *url.URL, retryAf
 	status := &statusError{
 		url: resp.Request.URL.Redacted(), status: resp.Status, code: resp.StatusCode,
 		credentialsSent: resp.Request.Header.Get("Authorization") != "",
+		readErr:         readErr,
 	}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		return nil, nil, parseRetryAfter(resp.Header.Get("Retry-After")), status

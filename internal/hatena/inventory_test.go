@@ -433,9 +433,11 @@ func TestInventoryRetriesTransientFailures(t *testing.T) {
 	}
 }
 
+var errClose = errors.New("close failed")
+
 type failingCloser struct{ io.Reader }
 
-func (failingCloser) Close() error { return errors.New("close failed") }
+func (failingCloser) Close() error { return errClose }
 
 func TestInventoryReportsResponseCloseFailure(t *testing.T) {
 	run := newTestRun()
@@ -443,6 +445,37 @@ func TestInventoryReportsResponseCloseFailure(t *testing.T) {
 	requireExit(t, run.inventory(t.TempDir(), "snapshot", "ja=b"), 3, "read response: close failed")
 	if len(run.server.requests) != maxAttempts {
 		t.Errorf("requests = %d", len(run.server.requests))
+	}
+}
+
+// A failure to read or close the body of a non-200 response is reported with
+// the status, which alone decides whether to retry.
+func TestInventoryReportsErrorResponseReadFailure(t *testing.T) {
+	truncated := errors.New("truncated")
+	for _, tc := range []struct {
+		name     string
+		response fakeResponse
+		want     string
+		cause    error
+		requests int
+	}{
+		{"close", fakeResponse{status: http.StatusForbidden, reader: failingCloser{strings.NewReader("denied")}},
+			"403 Forbidden; check CFGB_HATENA_USER and CFGB_HATENA_API_KEY; read response: close failed", errClose, 1},
+		{"read", fakeResponse{status: http.StatusServiceUnavailable, reader: io.NopCloser(iotest.ErrReader(truncated))},
+			"503 Service Unavailable; read response: truncated", truncated, maxAttempts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := newTestRun()
+			run.server.add(serviceFor("b"), tc.response)
+			err := run.inventory(t.TempDir(), "snapshot", "ja=b")
+			requireExit(t, err, 3, tc.want)
+			if !errors.Is(err, tc.cause) {
+				t.Errorf("err = %v, want it to wrap %v", err, tc.cause)
+			}
+			if len(run.server.requests) != tc.requests {
+				t.Errorf("requests = %d", len(run.server.requests))
+			}
+		})
 	}
 }
 
@@ -537,7 +570,11 @@ func TestInventoryRedirects(t *testing.T) {
 	run.server.redirect("https://api.example.invalid/new/entry?page=2", http.StatusFound, "http://api.example.invalid/plain")
 	run.server.redirect("http://api.example.invalid/plain", http.StatusFound, "https://api.example.invalid:8443/port")
 	run.server.redirect("https://api.example.invalid:8443/port", http.StatusFound, "https://sub.api.example.invalid/last")
-	run.server.ok("https://sub.api.example.invalid/last", feed(""))
+	run.server.ok("https://sub.api.example.invalid/last", feed("http://api.example.invalid/back"))
+	// A redirect from a URL without credentials to the service origin gets
+	// them.
+	run.server.redirect("http://api.example.invalid/back", http.StatusFound, "https://api.example.invalid/back")
+	run.server.ok("https://api.example.invalid/back", feed(""))
 	dir := t.TempDir()
 	if err := run.inventory(dir, "snapshot", "ja=b"); err != nil {
 		t.Fatal(err)
@@ -551,6 +588,8 @@ func TestInventoryRedirects(t *testing.T) {
 		"http://api.example.invalid/plain":             false,
 		"https://api.example.invalid:8443/port":        false,
 		"https://sub.api.example.invalid/last":         false,
+		"http://api.example.invalid/back":              false,
+		"https://api.example.invalid/back":             true,
 	}
 	for _, r := range run.server.requests {
 		if (r.authorization != "") != authorized[r.url] {
@@ -565,8 +604,9 @@ func TestInventoryRedirects(t *testing.T) {
 		t.Errorf("sleeps = %v", run.sleeps)
 	}
 	pages := readSnapshot(t, filepath.Join(dir, "snapshot")).Blogs[0].Pages
-	if len(pages) != 2 || pages[0].URL != "https://api.example.invalid/moved/entry" || pages[0].ResponseURL != "https://api.example.invalid/new/entry" ||
-		pages[1].URL != "https://api.example.invalid/new/entry?page=2" || pages[1].ResponseURL != "https://sub.api.example.invalid/last" {
+	if len(pages) != 3 || pages[0].URL != "https://api.example.invalid/moved/entry" || pages[0].ResponseURL != "https://api.example.invalid/new/entry" ||
+		pages[1].URL != "https://api.example.invalid/new/entry?page=2" || pages[1].ResponseURL != "https://sub.api.example.invalid/last" ||
+		pages[2].URL != "http://api.example.invalid/back" || pages[2].ResponseURL != "https://api.example.invalid/back" {
 		t.Errorf("pages = %+v", pages)
 	}
 
