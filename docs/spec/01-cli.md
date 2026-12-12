@@ -184,7 +184,8 @@ Never include credentials or raw private source exports.
 `deploy` and `preview` check required files, artifact-format compatibility,
 completed checks, and the runtime versions needed to run the supported `cf`.
 They upload the supplied artifact, including bytes an operator edited after the
-build. CFGB does not rebuild the site and does not change those bytes.
+build. CFGB does not rebuild the site and does not change those bytes. A
+symbolic link in `site/` fails with `E_ARTIFACT` (see the runtime contract).
 Production also validates the publication snapshot against the current time,
 including future-date rejection. `deploy` requires the current invocation's
 branch to equal `deploy.productionBranch` (default `main`); `preview` rejects

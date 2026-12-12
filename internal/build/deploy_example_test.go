@@ -27,6 +27,20 @@ func checkExampleDeployDryRun(t *testing.T, artifact string) {
 	t.Setenv("CFGB_CF_WORKER_NAME", "cfgb-deploy-acceptance")
 	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "00000000000000000000000000000000")
 	t.Setenv("CLOUDFLARE_API_TOKEN", "")
+	// cf hands a command to any other cf package that Node resolves from its
+	// working directory. The upload directory is outside the toolchain
+	// workspace, so offer a different cf there; the pinned cf must still run.
+	other := filepath.Join(t.TempDir(), "cf")
+	if err := os.MkdirAll(filepath.Join(other, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "package.json"), []byte(`{"name":"cf","version":"0.0.0-other","bin":{"cf":"bin/cf.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "bin", "cf.js"), []byte(`console.error("another cf ran"); process.exit(1);`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NODE_PATH", filepath.Dir(other))
 	page := filepath.Join(artifact, "site", "en", "index.html")
 	data, err := os.ReadFile(page)
 	if err != nil {

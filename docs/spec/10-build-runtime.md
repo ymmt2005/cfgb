@@ -168,6 +168,8 @@ identifier when present, and the installed tool versions. Upload resolves the
 recorded basename under the shared temp directory and invokes `cf` by its
 workspace path. A difference in source commit, branch, or build identifier
 leaves that lookup unchanged. Never use a global `cf` or unpinned npx resolution.
+`cf` otherwise hands a command to another `cf` package that Node resolves from
+its working directory, so upload runs it with `CF_DELEGATION=1`.
 
 Same-build uploads require that workspace. Missing or corrupt workspace state fails
 with `E_TOOLCHAIN`, exit 2; no silent different-version fallback. The
@@ -254,6 +256,13 @@ the Build Output. It also checks the Node and `cf` versions required to run that
 command's date rule, the current invocation's branch, and Preview Access. The
 upload sends the supplied bytes. An edit made after the build remains in that
 upload. CFGB does not rebuild the site during upload.
+
+`site/` must contain no symbolic links. Deploy and preview fail with
+`E_ARTIFACT`, exit 1, before any upload and keep the toolchain session. `cf`
+Build Output permits no symbolic links, and `cfgb build` creates none, so only
+an edit after the build can add one; the project owner chose to reject them
+rather than copy what they point to. Replace a link with the file or directory
+it points to.
 
 The workspace basename locates the installed toolchain for a same-environment
 upload. Its lifetime and cleanup rules are unchanged. A missing or corrupt

@@ -272,6 +272,47 @@ func TestDeployRejectsDifferentInstalledCf(t *testing.T) {
 	}
 }
 
+func TestDeployRejectsSymlinksInSite(t *testing.T) {
+	for _, tc := range []struct{ name, link, target, baseURL string }{
+		{"file inside site", "en/alias.html", "index.html", ""},
+		{"file outside site", "en/outside.html", "../../worker/index.js", ""},
+		{"absolute file", "en/absolute.html", "", ""},
+		{"directory", "ja", "en", ""},
+		{"prefixed site", "en/alias.html", "index.html", "https://example.invalid/blog/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, m, workspace := deployFixture(t)
+			artifact := filepath.Join(opts.Dir, opts.From)
+			if tc.baseURL != "" {
+				m.BaseURL = tc.baseURL
+				writeDeployManifest(t, artifact, m)
+			}
+			link := filepath.Join(artifact, "site", filepath.FromSlash(tc.link))
+			target := filepath.FromSlash(tc.target)
+			if target == "" {
+				target = filepath.Join(artifact, "site", "en", "index.html")
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			err := deploy(opts, func(dir string, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
+				if !slices.Contains(args, "--version") {
+					t.Fatal("uploaded a site with a symbolic link")
+				}
+				_, err := io.WriteString(stdout, m.Toolchain.CfVersion+"\n")
+				return err
+			})
+			var exit *ExitError
+			if !errors.As(err, &exit) || exit.Code != 1 || !strings.Contains(err.Error(), "E_ARTIFACT") || !strings.Contains(err.Error(), "site/"+tc.link) {
+				t.Fatalf("symbolic link: %v", err)
+			}
+			if _, err := os.Stat(workspace); err != nil {
+				t.Fatalf("rejected artifact consumed session: %v", err)
+			}
+		})
+	}
+}
+
 func TestDeployPrefixMountAndRuntimeConfig(t *testing.T) {
 	opts, m, workspace := deployFixture(t)
 	cfg, err := config.Load(opts.Dir)

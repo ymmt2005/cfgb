@@ -315,7 +315,8 @@ must equal `deploy.productionBranch`; a detached Workers Builds checkout uses
 require a matching commit/clean worktree.
 
 Deployment checks the manifest format, completed render/Pagefind checks,
-publication snapshot, actual Node runtime, and exact installed `cf`. The
+publication snapshot, actual Node runtime, and exact installed `cf`. Staging
+rejects any symbolic link in `site/` with `E_ARTIFACT` before upload. The
 snapshot requires summaries and rejects future publication/update timestamps.
 It uses `CFGB_CF_WORKER_NAME`, `CLOUDFLARE_ACCOUNT_ID` and
 `CLOUDFLARE_API_TOKEN`, stages private temporary `cf` Build Output (the Worker

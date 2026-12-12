@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -117,7 +118,10 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 	}
 	cf := filepath.Join(workspace, "renderer", "node_modules", "cf", "bin", "cf")
 	var versionOut bytes.Buffer
-	extra := []string{"CF_SEND_TELEMETRY=false", "CI=true"}
+	// cf otherwise hands each command to another cf package that Node resolves
+	// from its working directory, such as one in a node_modules above the
+	// temporary upload directory; CF_DELEGATION keeps the pinned cf.
+	extra := []string{"CF_SEND_TELEMETRY=false", "CI=true", "CF_DELEGATION=1"}
 	if err := run(filepath.Join(workspace, "renderer"), &versionOut, opts.Stderr, extra, "node", cf, "--version"); err != nil {
 		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: probe installed cf: %w", err)}
 	}
@@ -298,6 +302,9 @@ func writeBuildOutput(cfg *config.File, manifest deployManifest, artifact, uploa
 		return &ExitError{Code: 3, Err: fmt.Errorf("stage Worker module: %w", err)}
 	}
 	if err := stageAssets(filepath.Join(artifact, "site"), filepath.Join(dir, "assets"), prefix); err != nil {
+		if exit := (*ExitError)(nil); errors.As(err, &exit) {
+			return err
+		}
 		return &ExitError{Code: 3, Err: fmt.Errorf("stage assets: %w", err)}
 	}
 	workerFirst := []string{prefix + "/", prefix + "/__locale"}
@@ -345,9 +352,11 @@ func writeJSON(file string, value any) error {
 	return nil
 }
 
-// stageAssets copies the site into assets without changing its bytes. Static
-// Assets has no mount-prefix option, so a prefixed site is staged under the
-// prefix; _headers and _redirects remain at the assets root.
+// stageAssets copies the site into assets without changing its bytes. The
+// Worker forwards requests with their prefix, so a prefixed site is staged
+// under the prefix; _headers and _redirects remain at the assets root. A
+// symbolic link anywhere in the site is rejected: cf uploads none, and a
+// built site has none.
 func stageAssets(site, assets, prefix string) (err error) {
 	path, err := url.PathUnescape(strings.TrimPrefix(prefix, "/"))
 	if err != nil {
@@ -361,6 +370,17 @@ func stageAssets(site, assets, prefix string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, src.Close()) }()
+	if err := fs.WalkDir(src.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return &ExitError{Code: 1, Err: fmt.Errorf("E_ARTIFACT: site/%s is a symbolic link; replace it with the file or directory it points to", name)}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	dest, err := os.OpenRoot(assets)
 	if err != nil {
 		return err
