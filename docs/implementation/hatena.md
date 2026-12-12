@@ -302,6 +302,9 @@ outside what it handles, and nothing checks for them:
   (`E_SLUG_DUPLICATE`), not by `apply`.
 - Git status is not checked. Work in a clean worktree, as the migration
   specification recommends, so the result can be reviewed as one diff.
+- Each planned target is a distinct file. Symlinks that make two article
+  directories or targets the same file are not detected: one write replaces
+  the other, and the manifest may then disagree with that target.
 - Conversion covers the Hatena notation listed under Planning. Other
   notation is reported or left as written, HTML entries stay raw HTML, and
   entries in other syntaxes are kept for manual conversion.
