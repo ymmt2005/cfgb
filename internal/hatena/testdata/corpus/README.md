@@ -28,9 +28,8 @@ mappings, entry slugs and summaries, and image ownership. `expected/site/`
 contains three expected Markdown variants, per-variant provenance, one shared
 asset named by its content hash and the manifest entries of those variants; apply
 also records the HTML and Hatena-syntax entries. The summaries are supplied
-fixture values, not actual AI responses. Paths are outside normal `src/content` discovery.
+fixture values, not actual AI responses.
 
-`cases.json` describes the migration scenarios; no test reads it.
 `TestHatenaCorpusApply` runs the initial import and an identical rerun, manual
 and upstream edits, an occupied target and an interrupted apply through `plan`
 and `apply`, with the exact bytes of `input/conflict-inputs.json`, and compares
