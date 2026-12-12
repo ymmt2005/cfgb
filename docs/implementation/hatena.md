@@ -1,7 +1,8 @@
 # Hatena migration implementation
 
-Only `cfgb import hatena inventory` is implemented. `plan`, `apply` and
-`hatena mark-moved` remain the design in [the migration specification](../spec/06-migration.md).
+`cfgb import hatena inventory` and `cfgb import hatena plan` are implemented.
+`apply` and `hatena mark-moved` remain the design in
+[the migration specification](../spec/06-migration.md).
 
 ## Inventory
 
@@ -95,3 +96,107 @@ they make no network requests. `TestExampleHatenaInventory` replays the
 that each entry's locale, draft value, content type and hashes are recorded.
 Planning outcomes such as draft exclusion are left to `plan`. The CI `go` job
 checks out the pinned example corpus and runs it with `CFGB_REQUIRE_EXAMPLE=1`.
+
+Plan tests stand in a canned converter for the renderer script, so they test
+decisions, grouping, URL and asset resolution and output files without Node.
+`renderer/tests/hatena-migration.test.mjs` tests the conversion and URL
+rewriting. `TestExampleHatenaPlan` installs the renderer, plans the corpus with
+its reviewed decisions and compares the proposed articles with the expected
+migrated site; the CI `typescript` jobs run it.
+
+## Plan
+
+```sh
+cfgb import hatena plan --input .cfgb-work/hatena/inventory \
+  --decisions migration/hatena/decisions --out .cfgb-work/hatena/plan
+```
+
+`plan` runs in the content repository: it reads `cfgb.yaml` for the enabled
+locales, the default locale, `site.baseUrl` and the content root. `--input`,
+`--decisions` and `--out` are relative to the configuration directory.
+`--decisions` is optional; each decision file in it is optional too. An existing
+`--out` is replaced after the same confirmation as `build`. Nothing in the
+content repository is written.
+
+The snapshot is read through an `os.Root`, and every body is checked against
+its recorded SHA-256. Decision files are YAML decoded directly into Go types
+with unknown fields rejected, after the shared UTF-8/BOM text-input check:
+
+| File | Contents |
+| --- | --- |
+| `pairs.yaml` | `approved`: groups mapping locales to source IDs, with an optional `articleKey` (`<YYYY>/<key>`); `rejected`: groups that only silence candidates |
+| `categories.yaml` | `mappings`: `locale`, `category`, `topic` |
+| `entries.yaml` | `entries`: `sourceId` with an optional `slug`, `topics` (replacing category topics) and `summary` |
+| `assets.yaml` | `assets`: `sourceUrl` and `owned` |
+
+A decision that names an unknown source ID, puts an entry under the wrong
+locale or in two approved groups, gives an article key without its year
+directory, repeats an entry, or maps one category or image two ways fails with
+`E_HATENA_DECISION`. So does a snapshot blog whose locale `cfgb.yaml` does not
+enable, because no variant file could be written for it.
+
+Planning:
+
+- Drafts and preview entries are excluded and listed. Each approved group is
+  one article; every other entry is its own article. Only approved decisions
+  pair entries.
+- The slug comes from `entries.yaml`, otherwise from the Hatena path: a custom
+  path lowercased with other characters as single hyphens, a date path as
+  `YYYYMMDD-HHMMSS`. Routes are `/<locale>/posts/<slug>/`. The article key comes
+  from `pairs.yaml`, otherwise `<YYYY>/<YYYY-MM-DD>-<slug>` from the earliest
+  publication and the default locale's slug.
+- Front matter has `title`, `slug`, `publishedAt` (the source offset kept),
+  `updatedAt` only when Hatena's `updated` differs, `topics` (mapped
+  categories or the entry decision) and `summary` only when `entries.yaml`
+  supplies one. Missing topics, unmapped categories and missing summaries are
+  review findings.
+- The renderer's migration script (`renderer/src/migration/`) converts each
+  body, parsing Markdown with the renderer's own syntax and editing only source
+  ranges. In Markdown entries it removes `[:contents]`, turns `[URL:title]`
+  into a link titled from Hatena's rendering, `[URL]` into an autolink,
+  `((text))` into a numbered footnote and Fotolife `[f:id:...]` into the image
+  URL Hatena rendered, also inside Hatena's `<figure>` HTML. `[URL:embed]`
+  keeps a provider's iframe (such as a SpeakerDeck player, with `https:`) and a
+  tweet's blockquote text, and becomes a titled link for a Hatena web card or
+  anything else. Gist and SpeakerDeck scripts become links; other scripts are
+  removed and reported. Notation inside code, raw HTML and explicit links is
+  left alone, and unconverted keyword notation is reported. HTML entries stay
+  raw HTML with only script changes and a review finding; other formats are
+  kept unchanged for manual conversion.
+- Heading ids come from the renderer's own Markdown processor. Old ids in
+  Hatena's rendering map to the new ids by heading text, in order.
+- Every link and image URL is resolved against the entry's original URL. A link
+  to a planned entry (`http` or `https`, any case of host) becomes its route,
+  with its fragment mapped; an unmappable fragment is a blocker. A link to the
+  source blog's `/entry/` path that matches no planned entry is a review
+  finding. Bare autolinks keep their form with the absolute new URL.
+- Images decided as owned are downloaded once (a public address only, ten
+  redirects, 25 MiB, a sniffed PNG, JPEG, GIF, WebP, BMP or `.svg` image) and
+  stored as `assets/<first 16 hex digits of SHA-256>.<ext>`, once per article.
+  A refused or unavailable image stays remote with a review finding; a
+  transport failure fails with `E_HATENA_HTTP`. Other images stay remote and are
+  proposed for an ownership decision.
+- A repeated slug in one locale, a repeated article key and an existing target
+  file are blockers. Rerunning against applied content belongs to `apply`.
+
+Output:
+
+```text
+<out>/
+  plan.json                 written last; articles, variants, assets, URL map, blockers
+  review.md                 blockers, exclusions and findings to review
+  candidates.yaml           translation pair candidates, best first
+  proposed/*.yaml           decision files with the current values, to copy and edit
+  content/posts/<YYYY>/<key>/<locale>.md, .cfgb.json, assets/
+```
+
+`plan.json` records each variant's source ID, URL and `sha256:` source hash,
+route, staged file and its SHA-256, and findings (`blocker`, `review` or
+`info`). `.cfgb.json` records each variant's import provenance. The output holds
+drafts' metadata and unpublished source, so it is created with the snapshot's
+owner-only modes.
+
+Pair candidates score cross-locale entry pairs from deterministic signals: a
+link to the other entry, the same custom entry path, shared outbound links,
+shared ASCII title words, and publication within seven days (only alongside
+another signal). The same snapshot and decisions give the same report.

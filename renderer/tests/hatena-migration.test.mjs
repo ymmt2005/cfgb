@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  convertEntry,
+  fragmentMap,
+  renderedHeadings,
+  rewriteEntry,
+  sourceHeadings,
+} from "../src/migration/hatena.mjs";
+
+const markdown = (body, formatted = "") => convertEntry({ type: "text/x-markdown", body, formatted });
+const codes = (findings) => findings.map((f) => `${f.level} ${f.code}`);
+
+test("removes [:contents] paragraphs and keeps other bytes", () => {
+  const { markdown: out, findings } = markdown("# a\n\n[:contents]\n\nText  \nwith *emphasis*.\n");
+  assert.equal(out, "# a\n\nText  \nwith *emphasis*.\n");
+  assert.deepEqual(codes(findings), ["info contents"]);
+});
+
+test("converts title links from Hatena's rendering or an explicit title", () => {
+  const formatted = '<a href="https://example.com/a">Example [A]</a>';
+  assert.equal(
+    markdown("See [https://example.com/a:title] and [https://example.com/b:title=B text].\n", formatted).markdown,
+    "See [Example \\[A\\]](https://example.com/a) and [B text](https://example.com/b).\n",
+  );
+});
+
+test("keeps provider iframes, tweet text and turns web cards into links", () => {
+  const formatted =
+    '<p><iframe id="talk_frame_1" src="//speakerdeck.com/player/abc"></iframe><cite class="hatena-citation"><a href="https://speakerdeck.com/u/deck">speakerdeck.com</a></cite></p>' +
+    '<iframe src="https://hatenablog-parts.com/embed?url=https%3A%2F%2Fexample.com%2Fpost" title="A post" class="embed-card"></iframe>' +
+    '<blockquote class="twitter-tweet"><p>hello</p>&mdash; u <a href="https://twitter.com/u/status/1?ref_src=x">date</a></blockquote><script async src="https://platform.twitter.com/widgets.js"></script>';
+  const { markdown: out, findings } = markdown(
+    "[https://speakerdeck.com/u/deck:embed:cite]\n\n[https://example.com/post:embed:cite]\n\n[https://twitter.com/u/status/1:embed]\n\n[https://unknown.example/x:embed]\n",
+    formatted,
+  );
+  assert.equal(
+    out,
+    '<iframe id="talk_frame_1" src="https://speakerdeck.com/player/abc"></iframe>\n\n' +
+      "[A post](https://example.com/post)\n\n" +
+      '<blockquote class="twitter-tweet"><p>hello</p>&mdash; u <a href="https://twitter.com/u/status/1?ref_src=x">date</a></blockquote>\n\n' +
+      "<https://unknown.example/x>\n",
+  );
+  assert.deepEqual(codes(findings), ["review iframe", "info embed-link", "info tweet", "info embed-link"]);
+});
+
+test("converts footnotes, including code inside them, and bare URLs", () => {
+  const { markdown: out } = markdown("A((note with `((x))` code)) and [https://example.com/].\n");
+  assert.equal(out, "A[^1] and <https://example.com/>.\n\n[^1]: note with `((x))` code\n");
+});
+
+test("converts Fotolife images in Markdown and in Hatena's figure HTML", () => {
+  const formatted = '<img src="https://cdn-ak.f.st-hatena.com/images/fotolife/u/user/20200101/20200101123456.png" class="hatena-fotolife">';
+  const { markdown: out } = markdown(
+    "[f:id:user:20200101123456p:plain]\n\n<figure class=\"figure-image\">[f:id:user:20200101123456p:plain]<figcaption>c</figcaption></figure>\n\n[f:id:user:20200101999999p:plain]\n",
+    formatted,
+  );
+  assert.equal(
+    out,
+    "![](https://cdn-ak.f.st-hatena.com/images/fotolife/u/user/20200101/20200101123456.png)\n\n" +
+      '<figure class="figure-image"><img src="https://cdn-ak.f.st-hatena.com/images/fotolife/u/user/20200101/20200101123456.png" alt=""><figcaption>c</figcaption></figure>\n\n' +
+      "[f:id:user:20200101999999p:plain]\n",
+  );
+});
+
+test("leaves notation in code, links and unknown keywords, and reports the rest", () => {
+  const body = "```\n[:contents]\n```\n\n`[https://a.example:title]` [x](https://b.example) [asin:B000:detail]\n";
+  const { markdown: out, findings } = markdown(body);
+  assert.equal(out, body);
+  assert.deepEqual(codes(findings), ["review hatena-notation"]);
+});
+
+test("keeps HTML entries and replaces script embeds with links", () => {
+  const body =
+    '<p>x</p>\n<script src="https://gist.github.com/u/1.js"></script>\n<script async class="speakerdeck-embed" data-id="d1" src="//speakerdeck.com/assets/embed.js"></script>\n<script>alert(1)</script>\n';
+  const { markdown: out, findings } = convertEntry({ type: "text/html", body, formatted: "" });
+  assert.equal(
+    out,
+    '<p>x</p>\n<a href="https://gist.github.com/u/1">https://gist.github.com/u/1</a>\n<a href="https://speakerdeck.com/player/d1">https://speakerdeck.com/player/d1</a>\n\n',
+  );
+  assert.deepEqual(codes(findings), ["review html-source", "info gist", "review speakerdeck-script", "review script"]);
+});
+
+test("rewrites link, image and definition destinations in place", () => {
+  const source =
+    '[a](https://old.example/1 "title") ![i](https://old.example/i.png)\n\n[ref]: https://old.example/2\n\n' +
+    "Visit https://old.example/3 or <https://old.example/4>. [keep](https://other.example/)\n\n" +
+    '<a href="https://old.example/1">x</a> <img srcset="https://old.example/i.png 2x, https://other.example/j.png 1x">\n\n```\n[a](https://old.example/1)\n```\n';
+  const calls = [];
+  const out = rewriteEntry(source, {
+    type: "text/x-markdown",
+    resolve: (url, kind, { absolute }) => {
+      calls.push(`${kind} ${url}${absolute ? " absolute" : ""}`);
+      if (!url.startsWith("https://old.example/")) return undefined;
+      const path = url.slice("https://old.example".length);
+      if (kind === "image") return "./assets/i.png";
+      return absolute ? `https://new.example${path}` : `/new${path}`;
+    },
+  });
+  assert.equal(
+    out,
+    '[a](/new/1 "title") ![i](./assets/i.png)\n\n[ref]: /new/2\n\n' +
+      "Visit <https://new.example/3> or <https://new.example/4>. [keep](https://other.example/)\n\n" +
+      '<a href="/new/1">x</a> <img srcset="./assets/i.png 2x, https://other.example/j.png 1x">\n\n```\n[a](https://old.example/1)\n```\n',
+  );
+  assert.ok(calls.includes("link https://old.example/3 absolute"));
+});
+
+test("rewrites every URL attribute of an HTML entry", () => {
+  const out = rewriteEntry('<p><a href="entry/1">x</a><img src="/i.png"></p>', {
+    type: "text/html",
+    resolve: (url, kind) => `${kind}:${url}`,
+  });
+  assert.equal(out, '<p><a href="link:entry/1">x</a><img src="image:/i.png"></p>');
+});
+
+test("maps old heading ids to the renderer's ids by text, in order", async () => {
+  const formatted = '<h3 id="Intro">Intro</h3><h3 id="Intro-1">Intro</h3><h4 id="見出し">見出し &amp; 例</h4><h2 id="gone">Gone</h2>';
+  const headings = await renderedHeadings("## Intro\n\n## Intro\n\n### 見出し & 例\n");
+  assert.deepEqual(headings.map((h) => h.slug), ["intro", "intro-1", "見出し--例"]);
+  assert.deepEqual(fragmentMap(sourceHeadings(formatted), headings), { Intro: "intro", "Intro-1": "intro-1", 見出し: "見出し--例" });
+});

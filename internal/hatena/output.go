@@ -1,0 +1,300 @@
+package hatena
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/goccy/go-yaml"
+)
+
+// frontMatter is the article metadata plan writes, in authoring order.
+type frontMatter struct {
+	Title       string   `yaml:"title"`
+	Slug        string   `yaml:"slug"`
+	PublishedAt string   `yaml:"publishedAt"`
+	UpdatedAt   string   `yaml:"updatedAt,omitempty"`
+	Topics      []string `yaml:"topics"`
+	Summary     string   `yaml:"summary,omitempty"`
+}
+
+// sidecar is an article group's .cfgb.json with import provenance.
+type sidecar struct {
+	SchemaVersion int                       `json:"schemaVersion"`
+	Variants      map[string]sidecarVariant `json:"variants"`
+}
+
+type sidecarVariant struct {
+	Import importRecord `json:"import"`
+}
+
+type importRecord struct {
+	Provider   string `json:"provider"`
+	SourceID   string `json:"sourceId"`
+	SourceURL  string `json:"sourceUrl"`
+	SourceHash string `json:"sourceHash"`
+}
+
+func formatTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
+// articleFile renders front matter and the converted body.
+func (v *variant) articleFile() ([]byte, error) {
+	fm := frontMatter{
+		Title:       v.entry.Title,
+		Slug:        v.slug,
+		PublishedAt: formatTime(v.entry.Published),
+		Topics:      v.topics,
+		Summary:     v.summary,
+	}
+	if fm.Topics == nil {
+		fm.Topics = []string{}
+	}
+	if v.entry.Updated != nil && v.entry.Published != nil && !v.entry.Updated.Equal(*v.entry.Published) {
+		fm.UpdatedAt = formatTime(v.entry.Updated)
+	}
+	meta, err := yaml.MarshalWithOptions(fm, yaml.IndentSequence(false))
+	if err != nil {
+		return nil, fmt.Errorf("front matter of %s: %w", v.entry.ID, err)
+	}
+	body := v.markdown
+	if body != "" && !strings.HasSuffix(body, "\n") {
+		body += "\n"
+	}
+	return []byte("---\n" + string(meta) + "---\n" + body), nil
+}
+
+// write stores the staged content, reports and plan.json under out.
+func (p *planner) write(out string, result *MigrationPlan) error {
+	if err := os.MkdirAll(out, snapshotDirMode); err != nil {
+		return fmt.Errorf("create plan output: %w", err)
+	}
+	put := func(rel string, raw []byte) error {
+		target := filepath.Join(out, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(target), snapshotDirMode); err != nil {
+			return fmt.Errorf("create %s: %w", filepath.Dir(target), err)
+		}
+		if err := os.WriteFile(target, raw, snapshotFileMode); err != nil {
+			return fmt.Errorf("write %s: %w", target, err)
+		}
+		return nil
+	}
+	for i, g := range p.groups {
+		article := &result.Articles[i]
+		side := sidecar{SchemaVersion: 1, Variants: map[string]sidecarVariant{}}
+		for j, v := range g.variants {
+			raw, err := v.articleFile()
+			if err != nil {
+				return err
+			}
+			rel := path.Join("posts", g.key, v.entry.Locale+".md")
+			if err := put(path.Join("content", rel), raw); err != nil {
+				return err
+			}
+			article.Variants[j].File = PlannedFile{Path: rel, SHA256: sha256Hex(raw)}
+			side.Variants[v.entry.Locale] = sidecarVariant{Import: importRecord{
+				Provider: "hatena", SourceID: v.entry.ID, SourceURL: v.entry.AlternateURL, SourceHash: "sha256:" + v.entry.Content.SHA256,
+			}}
+		}
+		raw, err := json.MarshalIndent(side, "", "  ")
+		if err != nil {
+			return err
+		}
+		raw = append(raw, '\n')
+		rel := path.Join("posts", g.key, ".cfgb.json")
+		if err := put(path.Join("content", rel), raw); err != nil {
+			return err
+		}
+		article.Sidecar = PlannedFile{Path: rel, SHA256: sha256Hex(raw)}
+	}
+	for _, g := range p.groups {
+		for _, a := range g.assets {
+			raw, err := p.assetBytes(a)
+			if err != nil {
+				return err
+			}
+			if err := put(path.Join("content", a.Path), raw); err != nil {
+				return err
+			}
+		}
+	}
+	files := []struct {
+		name string
+		make func() ([]byte, error)
+	}{
+		{"review.md", func() ([]byte, error) { return p.reviewReport(result), nil }},
+		{"candidates.yaml", p.candidatesReport},
+		{"proposed/entries.yaml", p.proposedEntries},
+		{"proposed/categories.yaml", p.proposedCategories},
+		{"proposed/assets.yaml", p.proposedAssets},
+	}
+	for _, f := range files {
+		raw, err := f.make()
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.name, err)
+		}
+		if err := put(f.name, raw); err != nil {
+			return err
+		}
+	}
+	raw, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return err
+	}
+	// plan.json is written last; its presence marks a complete plan.
+	return writeAtomically(filepath.Join(out, PlanFile), append(raw, '\n'))
+}
+
+// quote renders a YAML double-quoted scalar; JSON strings are valid YAML.
+func quote(s string) string {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		// json.Marshal of a string fails only for invalid UTF-8, which the
+		// snapshot loader and XML decoder have already rejected.
+		return `""`
+	}
+	return string(raw)
+}
+
+func (p *planner) reviewReport(result *MigrationPlan) []byte {
+	var b bytes.Buffer
+	// bytes.Buffer writes never return errors.
+	fmt.Fprintf(&b, "# Hatena migration review\n\n")
+	fmt.Fprintf(&b, "Snapshot captured %s. %d articles, %d excluded entries, %d blockers.\n\n",
+		result.Snapshot.CapturedAt.Format(time.RFC3339), len(result.Articles), len(result.Excluded), len(result.Blockers))
+	if len(result.Blockers) > 0 {
+		fmt.Fprintf(&b, "## Blockers\n\napply refuses this plan until these are resolved.\n\n")
+		for _, f := range result.Blockers {
+			fmt.Fprintf(&b, "- %s: %s (%s)\n", f.SourceID, f.Message, f.Code)
+		}
+		b.WriteString("\n")
+	}
+	if len(result.Excluded) > 0 {
+		fmt.Fprintf(&b, "## Excluded\n\n")
+		for _, e := range result.Excluded {
+			fmt.Fprintf(&b, "- %s (%s): %s\n", e.Title, e.Reason, e.SourceURL)
+		}
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "## Articles\n\n")
+	for _, a := range result.Articles {
+		fmt.Fprintf(&b, "### %s\n\n", a.ArticleKey)
+		for _, v := range a.Variants {
+			fmt.Fprintf(&b, "- %s %s: %s\n  %s -> %s\n", v.Locale, quote(v.Title), v.File.Path, v.SourceURL, v.TargetURL)
+			info := 0
+			for _, f := range v.Findings {
+				if f.Level == "info" {
+					info++
+					continue
+				}
+				fmt.Fprintf(&b, "  - %s: %s (%s)\n", f.Level, f.Message, f.Code)
+			}
+			if info > 0 {
+				fmt.Fprintf(&b, "  - %d automatic conversions; see plan.json\n", info)
+			}
+		}
+		for _, asset := range a.Assets {
+			fmt.Fprintf(&b, "- asset %s from %s\n", asset.Path, asset.SourceURL)
+		}
+		b.WriteString("\n")
+	}
+	return b.Bytes()
+}
+
+func (p *planner) proposedEntries() ([]byte, error) {
+	var b bytes.Buffer
+	// bytes.Buffer writes never return errors.
+	b.WriteString("# Proposed entries.yaml: the slug, topics and summary of each planned entry.\n# Copy it to the decisions directory and edit it.\nschemaVersion: 1\nentries:\n")
+	for _, v := range p.variantsInOrder() {
+		fmt.Fprintf(&b, "# %s %s\n# %s\n- sourceId: %s\n  slug: %s\n", v.entry.Locale, v.entry.Title, v.entry.AlternateURL, quote(v.entry.ID), quote(v.slug))
+		topics := make([]string, len(v.topics))
+		for i, t := range v.topics {
+			topics[i] = quote(t)
+		}
+		fmt.Fprintf(&b, "  topics: [%s]\n  summary: %s\n", strings.Join(topics, ", "), quote(v.summary))
+	}
+	return b.Bytes(), nil
+}
+
+var topicWord = regexp.MustCompile(`[a-z0-9]+`)
+
+func (p *planner) proposedCategories() ([]byte, error) {
+	topicOf := map[[2]string]string{}
+	for _, m := range p.decisions.Categories.Mappings {
+		topicOf[[2]string{m.Locale, m.Category}] = m.Topic
+	}
+	keys := slices.SortedFunc(func(yield func([2]string) bool) {
+		for k := range p.categories {
+			if !yield(k) {
+				return
+			}
+		}
+	}, func(a, b [2]string) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
+	var b bytes.Buffer
+	// bytes.Buffer writes never return errors.
+	b.WriteString("# Proposed categories.yaml: one topic per Hatena category. Topics must exist in topics.yaml.\n# An empty topic leaves that category unmapped.\nschemaVersion: 1\nmappings:\n")
+	for _, k := range keys {
+		topic, decided := topicOf[k]
+		if !decided {
+			topic = strings.Join(topicWord.FindAllString(strings.ToLower(k[1]), -1), "-")
+		}
+		fmt.Fprintf(&b, "# %d entries\n- locale: %s\n  category: %s\n  topic: %s\n", p.categories[k], quote(k[0]), quote(k[1]), quote(topic))
+	}
+	return b.Bytes(), nil
+}
+
+func (p *planner) proposedAssets() ([]byte, error) {
+	var b bytes.Buffer
+	// bytes.Buffer writes never return errors.
+	b.WriteString("# Proposed assets.yaml: owned images are downloaded into their articles; others stay remote.\n# Owned means uploaded or controlled by the author, not merely hosted by Hatena.\nschemaVersion: 1\nassets:\n")
+	for _, u := range slices.Sorted(func(yield func(string) bool) {
+		for k := range p.images {
+			if !yield(k) {
+				return
+			}
+		}
+	}) {
+		owned, decided := p.owned[u]
+		note := "decided"
+		if !decided {
+			owned = p.fotolifeOfUser(u)
+			note = "proposed"
+			if owned {
+				note = "proposed: Fotolife image of the blog's Hatena ID"
+			}
+		}
+		fmt.Fprintf(&b, "# %s; used by %s\n- sourceUrl: %s\n  owned: %t\n", note, strings.Join(p.images[u], ", "), quote(u), owned)
+	}
+	return b.Bytes(), nil
+}
+
+func (p *planner) fotolifeOfUser(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || !strings.HasSuffix(u.Hostname(), ".st-hatena.com") {
+		return false
+	}
+	parts := strings.Split(u.Path, "/")
+	return len(parts) > 5 && parts[2] == "fotolife" && p.users[parts[4]]
+}
+
+// assetBytes returns the bytes of a fetched asset kept by fetchAssets.
+func (p *planner) assetBytes(a PlanAsset) ([]byte, error) {
+	raw, ok := p.assetData[a.SHA256]
+	if !ok {
+		return nil, fmt.Errorf("asset %s was not fetched", a.SourceURL)
+	}
+	return raw, nil
+}

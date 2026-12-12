@@ -25,7 +25,8 @@ entities/DTD resolution. Never leak credentials to arbitrary asset hosts.
 
 Store raw Atom, original content and formatted HTML with SHA-256 checksums under
 local ignored `.cfgb-work/hatena/`. `cfgb import hatena inventory` captures the
-snapshot first; `cfgb import hatena plan` works offline from that snapshot.
+snapshot first; `cfgb import hatena plan` works from that snapshot and fetches
+nothing except images decided as owned (step 6 below).
 Reject malformed timestamps and pagination loops. A repeated source ID whose
 recorded data is identical is merged; any difference fails the inventory
 (user-approved 2026-12-12). See the
@@ -35,7 +36,13 @@ them from the publishable plan unless deliberately reviewed; do not accidentally
 publish private material obtained through an authenticated export.
 
 For `text/x-markdown`, preserve original Markdown and only perform specified AST
-rewrites. For `text/html` or `text/x-hatena-syntax`, retain source and formatted HTML,
+rewrites. The user approved these conversions on 2026-12-12: known Hatena
+notation is converted (table of contents markers, title links, footnotes,
+Fotolife images and embeds) and anything else is reported; an embed that Hatena
+renders as a provider iframe stays an iframe, while script-based embeds and
+Hatena web cards become plain links. Slugs and summaries are human decisions
+supplied to `plan`; see the [implementation notes](../implementation/hatena.md)
+for the decision files. For `text/html` or `text/x-hatena-syntax`, retain source and formatted HTML,
 generate a proposed conversion, and require review. Inventory Hatena-specific
 embeds, footnotes, heading anchors and scripts; never assert lossless conversion
 without comparing rendered output. Raw snapshots are not committed by default.

@@ -27,31 +27,7 @@ func readJSON(t *testing.T, name string, value any) {
 // transport and checks what the inventory records for each source entry.
 // Planning decisions such as draft exclusion belong to later stages.
 func TestExampleHatenaInventory(t *testing.T) {
-	fixtures := filepath.Join(exampletest.Root(t), "tests", "fixtures", "hatena")
-	var responses map[string]string
-	readJSON(t, filepath.Join(fixtures, "input", "responses.json"), &responses)
-	run := newTestRun()
-	pages := map[string]string{}
-	for rawURL, name := range responses {
-		raw, err := os.ReadFile(filepath.Join(fixtures, "input", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		pages[rawURL] = string(raw)
-		run.server.ok(rawURL, string(raw))
-	}
-	// The corpus records collection pages only; supply its service documents.
-	run.server.ok(serviceFor("ja-blog.example.invalid"), serviceDoc("https://api.example.invalid/ja"))
-	run.server.ok(serviceFor("en-blog.example.invalid"), serviceDoc("https://api.example.invalid/en"))
-	dir := t.TempDir()
-	if err := run.inventory(dir, "snapshot", "ja=ja-blog.example.invalid", "en=en-blog.example.invalid"); err != nil {
-		t.Fatalf("inventory: %v", err)
-	}
-	for _, r := range run.server.requests {
-		if r.method != http.MethodGet || !strings.HasPrefix(r.url, "https://api.example.invalid/") {
-			t.Errorf("unexpected request %s %s", r.method, r.url)
-		}
-	}
+	_, dir, pages := exampleSnapshot(t)
 	out := filepath.Join(dir, "snapshot")
 	snapshot := readSnapshot(t, out)
 	// The entries, draft values and content types in the corpus pages.
@@ -85,8 +61,8 @@ func TestExampleHatenaInventory(t *testing.T) {
 		}
 	}
 	slices.Sort(fetched)
-	wantFetched := make([]string, 0, len(responses))
-	for rawURL := range responses {
+	wantFetched := make([]string, 0, len(pages))
+	for rawURL := range pages {
 		wantFetched = append(wantFetched, rawURL)
 	}
 	slices.Sort(wantFetched)
@@ -101,4 +77,36 @@ func TestExampleHatenaInventory(t *testing.T) {
 	if body := readOutput(t, out, first.Content.File); !strings.Contains(body, "[次の記事](/entry/2020/02/03/040506#old-section)") {
 		t.Errorf("first entry body = %q", body)
 	}
+}
+
+// exampleSnapshot captures the corpus pages into dir/snapshot through a fake
+// transport and returns the fixture directory, dir and the served pages.
+func exampleSnapshot(t *testing.T) (fixtures, dir string, pages map[string]string) {
+	t.Helper()
+	fixtures = filepath.Join(exampletest.Root(t), "tests", "fixtures", "hatena")
+	var responses map[string]string
+	readJSON(t, filepath.Join(fixtures, "input", "responses.json"), &responses)
+	run := newTestRun()
+	pages = map[string]string{}
+	for rawURL, name := range responses {
+		raw, err := os.ReadFile(filepath.Join(fixtures, "input", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages[rawURL] = string(raw)
+		run.server.ok(rawURL, string(raw))
+	}
+	// The corpus records collection pages only; supply its service documents.
+	run.server.ok(serviceFor("ja-blog.example.invalid"), serviceDoc("https://api.example.invalid/ja"))
+	run.server.ok(serviceFor("en-blog.example.invalid"), serviceDoc("https://api.example.invalid/en"))
+	dir = t.TempDir()
+	if err := run.inventory(dir, "snapshot", "ja=ja-blog.example.invalid", "en=en-blog.example.invalid"); err != nil {
+		t.Fatalf("inventory: %v", err)
+	}
+	for _, r := range run.server.requests {
+		if r.method != http.MethodGet || !strings.HasPrefix(r.url, "https://api.example.invalid/") {
+			t.Errorf("unexpected request %s %s", r.method, r.url)
+		}
+	}
+	return fixtures, dir, pages
 }

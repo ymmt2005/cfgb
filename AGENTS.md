@@ -269,7 +269,7 @@ go build ./...
 go vet ./...
 go tool staticcheck ./...
 go tool errcheck -blank -ignore 'fmt:a^' ./...
-go test ./... -skip '^TestExample(Corpus|StaticHost)$'
+go test ./... -skip '^TestExample(Corpus|StaticHost|HatenaPlan)$'
 ```
 
 `errcheck` is pinned as a Go tool. `-blank` checks explicit error discards;
@@ -301,6 +301,9 @@ example:
 ```sh
 CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
   go test ./internal/hatena -run '^TestExampleHatenaInventory$' -count=1
+CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
+  go test ./internal/hatena -run '^TestExampleHatenaPlan$' -count=1
+node --test renderer/tests/hatena-migration.test.mjs
 ```
 
 Run browser tests when browser behavior or their shared fixture changes. Verify
