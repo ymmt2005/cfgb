@@ -65,23 +65,9 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 	if opts.From == "" {
 		return &ExitError{Code: 2, Err: fmt.Errorf("%s requires --from DIR", operation)}
 	}
-	var cfg *config.File
-	if opts.Config != "" {
-		file := opts.Config
-		if !filepath.IsAbs(file) {
-			file = filepath.Join(opts.Dir, file)
-		}
-		cfg, err = config.LoadFile(file)
-	} else {
-		cfg, err = config.Load(opts.Dir)
-	}
+	cfg, err := LoadConfig(opts.Dir, opts.Config)
 	if err != nil {
-		code := 2
-		var fsErr *config.IOError
-		if errors.As(err, &fsErr) {
-			code = 3
-		}
-		return &ExitError{Code: code, Err: err}
+		return err
 	}
 	branch, err := uploadBranch(cfg, preview != nil)
 	if err != nil {
