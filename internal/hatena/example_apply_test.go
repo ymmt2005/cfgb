@@ -3,6 +3,7 @@ package hatena
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,7 +62,7 @@ func TestExampleHatenaApply(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if got, want := readFile(t, filepath.Join(repo, rel)), readFile(t, name); got != want {
+			if got, want := readOutput(t, repo, rel), readOutput(t, "", name); got != want {
 				t.Errorf("%s =\n%s\nwant\n%s", rel, got, want)
 			}
 			return nil
@@ -98,24 +99,18 @@ func TestExampleHatenaApply(t *testing.T) {
 		checkSite(t, repo)
 		before := treeState(t, repo)
 		mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
-		if after := treeState(t, repo); len(after) != len(before) {
-			t.Errorf("rerun changed the tree")
-		} else {
-			for name, state := range before {
-				if after[name] != state {
-					t.Errorf("rerun changed %s", name)
-				}
-			}
+		if after := treeState(t, repo); !maps.Equal(before, after) {
+			t.Errorf("rerun changed the tree:\n%v\n%v", before, after)
 		}
 	})
 
 	t.Run("manual target edit", func(t *testing.T) {
 		repo, snapshot := newRepo(t)
 		mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
-		edited := readFile(t, filepath.Join(repo, jaIntro)) + "\nHuman paragraph.\n"
+		edited := readOutput(t, repo, jaIntro) + "\nHuman paragraph.\n"
 		putFile(t, filepath.Join(repo, jaIntro), edited)
 		stdout := mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
-		if !strings.Contains(stdout, "1 local edits kept, 0 conflicts") || readFile(t, filepath.Join(repo, jaIntro)) != edited {
+		if !strings.Contains(stdout, "1 local edits kept, 0 conflicts") || readOutput(t, repo, jaIntro) != edited {
 			t.Errorf("stdout = %q", stdout)
 		}
 	})
@@ -127,8 +122,8 @@ func TestExampleHatenaApply(t *testing.T) {
 		if got := readManifest(t, repo)[c.PriorEntry.SourceID]; got != *c.PriorEntry {
 			t.Fatalf("baseline entry = %+v, want %+v", got, *c.PriorEntry)
 		}
-		manifest := readFile(t, filepath.Join(repo, filepath.FromSlash(ManifestPath)))
-		sidecar := readFile(t, filepath.Join(repo, sidecarPath))
+		manifest := readOutput(t, repo, ManifestPath)
+		sidecar := readOutput(t, repo, sidecarPath)
 		editSource(t, snapshot, c.PriorEntry.SourceID, c.SourceBody)
 		putFile(t, filepath.Join(repo, jaIntro), c.ObservedTarget)
 		out := examplePlan(t, repo, snapshot, fixtures, convert)
@@ -139,8 +134,8 @@ func TestExampleHatenaApply(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 		checkReport(t, repo, c)
-		if readFile(t, filepath.Join(repo, jaIntro)) != c.ObservedTarget || readFile(t, filepath.Join(repo, filepath.FromSlash(ManifestPath))) != manifest ||
-			readFile(t, filepath.Join(repo, sidecarPath)) != sidecar {
+		if readOutput(t, repo, jaIntro) != c.ObservedTarget || readOutput(t, repo, ManifestPath) != manifest ||
+			readOutput(t, repo, sidecarPath) != sidecar {
 			t.Error("a conflict changed the target, manifest or sidecar")
 		}
 	})
@@ -149,13 +144,13 @@ func TestExampleHatenaApply(t *testing.T) {
 		c := cases["source-and-target-changed"]
 		repo, snapshot := newRepo(t)
 		mustApply(t, repo, examplePlan(t, repo, snapshot, fixtures, convert))
-		before := readFile(t, filepath.Join(repo, jaIntro))
+		before := readOutput(t, repo, jaIntro)
 		editSource(t, snapshot, c.PriorEntry.SourceID, c.SourceBody)
 		out := examplePlan(t, repo, snapshot, fixtures, convert)
-		if readFile(t, filepath.Join(repo, jaIntro)) != before {
+		if readOutput(t, repo, jaIntro) != before {
 			t.Fatal("plan wrote the target")
 		}
-		if stdout := mustApply(t, repo, out); !strings.Contains(stdout, "1 replaced") || readFile(t, filepath.Join(repo, jaIntro)) != c.ProposedTarget {
+		if stdout := mustApply(t, repo, out); !strings.Contains(stdout, "1 replaced") || readOutput(t, repo, jaIntro) != c.ProposedTarget {
 			t.Errorf("stdout = %q", stdout)
 		}
 	})
@@ -169,7 +164,7 @@ func TestExampleHatenaApply(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 		checkReport(t, repo, c)
-		if readFile(t, filepath.Join(repo, jaIntro)) != c.ObservedTarget {
+		if readOutput(t, repo, jaIntro) != c.ObservedTarget {
 			t.Error("unowned target replaced")
 		}
 		if _, ok := readManifest(t, repo)["synthetic-ja-001"]; ok {

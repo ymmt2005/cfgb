@@ -172,7 +172,7 @@ func (p *planner) write(out string, result *MigrationPlan) (err error) {
 		return err
 	}
 	// plan.json is written last; its presence marks a complete plan.
-	return writeAtomically(filepath.Join(out, PlanFile), append(raw, '\n'))
+	return writeAtomically(out, PlanFile, append(raw, '\n'))
 }
 
 // quote renders a YAML double-quoted scalar; JSON strings are valid YAML.

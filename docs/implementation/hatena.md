@@ -228,6 +228,7 @@ relative to the configuration directory. A plan with blockers fails with
 `E_HATENA_BLOCKED`; a missing or undecodable plan, or a staged file whose bytes
 differ from `plan.json`, fails with `E_HATENA_PLAN`; an undecodable manifest,
 journal or sidecar fails with `E_HATENA_MANIFEST`. All exit 1 before any write.
+`plan` reads the manifest and journal the same way.
 
 `migration/hatena/manifest.json` (committed) records, per source ID, the source
 and target hashes of the last successful application with its article key,
@@ -236,7 +237,7 @@ locale and route. Each variant is classified against it and the target file:
 | Manifest entry | Target | Action |
 | --- | --- | --- |
 | none | absent | create |
-| none | present, any bytes | conflict `unowned-target` |
+| none | present: any bytes, a directory or a dangling symlink | conflict `unowned-target` |
 | same source and target hashes | the proposed bytes | unchanged |
 | any | the proposed bytes | record the entry |
 | any | the last applied bytes | replace |
@@ -245,32 +246,42 @@ locale and route. Each variant is classified against it and the target file:
 
 Replacing a target that still has the last applied bytes also covers an
 unchanged source whose proposal changed, for example after a decision or CFGB
-conversion change; the spec's rerun table only lists the unchanged case, where
-the proposal equals the target. A deleted target with an unchanged source stays
-deleted. Apply then checks that every target still has the hash the plan
+conversion change. A deleted target with an unchanged source stays deleted. Apply then checks that every target still has the hash the plan
 observed and that the manifest still gives the planned action; otherwise the
 variant is a `concurrent-edit` conflict.
 
-Writes go through an `os.Root` of the repository. Every new file is first
-staged as a temporary sibling. `.cfgb-work/hatena/apply-journal.json` then
-records each target's previous and new hash and its manifest entry, and the
-staged files are renamed: images, then targets, then sidecars. Images are
-written only when absent. Sidecars keep their other records, such as
-summaries, and receive the import record of every variant whose target is
-current. The manifest is rewritten only when its bytes change, and the journal
-is removed last. If apply stops before that, the next apply first reads the
-journal: a target with the new hash is recorded, one with the previous hash
-was not renamed, and anything else is a `concurrent-edit` conflict. Applying
-the same plan twice changes no bytes or modification times.
+Plan and apply read and write through an `os.Root` of the repository, like
+build: the content root may lie outside the configuration directory, and
+symlinks inside the repository are followed, so a symlinked target or image is
+compared by the bytes it points to. A symlink that leaves the repository fails
+with exit 3, as in build.
+
+Every new file is first staged as a temporary sibling and synced.
+`.cfgb-work/hatena/apply-journal.json` then records each target's previous and
+new hash and its manifest entry, and the staged files are renamed: images, then
+targets, then sidecars, and their directories are synced. The images of a
+created, replaced or recorded target are written when absent; an existing
+image is kept. Sidecars keep their other records, such as summaries, and
+receive the import record of every variant whose target is current. The
+manifest is rewritten only when its bytes change, and the journal is removed
+last. If apply stops before that, the next apply first reads the journal: a
+target with the new hash is recorded, one with the previous hash was not
+renamed, and anything else is a `concurrent-edit` conflict. It writes the
+manifest and removes the journal before its own writes, so a second
+interruption loses nothing; plan reads the journal the same way. Temporary
+files that an apply stopped while staging left behind are removed by the next
+apply. Applying the same plan twice changes no bytes or modification times,
+conflict report included.
 
 Conflicts leave the target, its manifest entry and its sidecar record
 unchanged and are written to `.cfgb-work/hatena/conflicts.json` (the
-`migration-conflicts` schema). Other variants are still applied. Apply then
+`migration-conflicts` schema), once per entry. Other variants are still
+applied. Apply then
 exits 1 with `E_CONFLICT`; an apply without conflicts removes an earlier report.
 `--dry-run` prints the same counts and exit status without writing anything.
 
-The migration specification's clean-worktree requirement has no recorded human
-decision behind it, and apply does not check Git status.
+Apply does not check Git status; the migration specification recommends a
+clean worktree so that the result can be reviewed as one diff.
 
 ## Tests
 

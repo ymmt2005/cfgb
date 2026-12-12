@@ -255,7 +255,7 @@ func newImportCommand(configPath *string) *cobra.Command {
 			}
 			opts := applyOpts
 			opts.Dir, opts.Config = dir, *configPath
-			opts.Stdout, opts.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
+			opts.Stdout = cmd.OutOrStdout()
 			return hatena.Apply(opts)
 		},
 	}

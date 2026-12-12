@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func TestExampleHatenaPlan(t *testing.T) {
 	readJSON(t, filepath.Join(fixtures, "expected", "url-map.json"), &urlMap)
 	for _, want := range urlMap {
 		i := slices.IndexFunc(p.URLMap, func(row URLMapRow) bool { return row.SourceURL == want.SourceURL })
-		if i < 0 || p.URLMap[i].TargetURL != want.TargetURL || !mapsEqual(p.URLMap[i].Fragments, want.Fragments) {
+		if i < 0 || p.URLMap[i].TargetURL != want.TargetURL || !maps.Equal(p.URLMap[i].Fragments, want.Fragments) {
 			t.Errorf("url map row for %s = %+v, want %+v", want.SourceURL, p.URLMap, want)
 		}
 	}
@@ -142,16 +143,4 @@ func examplePlan(t *testing.T, repo, snapshot, fixtures string, convert func(mod
 		t.Fatal(err)
 	}
 	return out
-}
-
-func mapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
 }

@@ -276,7 +276,7 @@ func inventory(opts InventoryOptions, env inventoryEnv) (err error) {
 	if err != nil {
 		return &build.ExitError{Code: 3, Err: fmt.Errorf("encode %s: %w", InventoryFile, err)}
 	}
-	if err := writeAtomically(filepath.Join(out, InventoryFile), append(index, '\n')); err != nil {
+	if err := writeAtomically(out, InventoryFile, append(index, '\n')); err != nil {
 		return &build.ExitError{Code: 3, Err: err}
 	}
 	// The snapshot is complete: a failed final message must not describe it
@@ -498,19 +498,18 @@ func writeFile(target string, raw []byte) error {
 	return nil
 }
 
-func writeAtomically(target string, raw []byte) error {
-	temp := target + ".tmp"
-	if err := os.WriteFile(temp, raw, snapshotFileMode); err != nil {
-		return fmt.Errorf("write %s: %w", temp, err)
-	}
-	if err := os.Rename(temp, target); err != nil {
-		err = fmt.Errorf("rename %s: %w", temp, err)
-		if removeErr := os.Remove(temp); removeErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove %s: %w", temp, removeErr))
-		}
+// writeAtomically durably replaces name in dir with the snapshot file mode.
+func writeAtomically(dir, name string, raw []byte) (err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close %s: %w", dir, closeErr))
+		}
+	}()
+	return writeRooted(root, name, raw, snapshotFileMode)
 }
 
 func blogSummary(blog Blog) string {

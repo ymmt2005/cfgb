@@ -290,7 +290,8 @@ a pagination loop, and
 `E_HATENA_DUPLICATE_ID` (exit 1) for one entry ID recorded with differing data.
 Hatena plan codes: `E_HATENA_SNAPSHOT` (exit 1) for a missing, undecodable or
 modified snapshot, `E_HATENA_DECISION` (exit 1) for an undecodable decision file
-or a decision that contradicts the snapshot or `cfgb.yaml`, and `E_HATENA_HTTP`
+or a decision that contradicts the snapshot or `cfgb.yaml`, `E_HATENA_MANIFEST`
+(exit 1) for an undecodable migration manifest or journal, and `E_HATENA_HTTP`
 (exit 3) for a transport failure while downloading an owned image. Plan blockers
 are recorded in `plan.json` without failing the command. Hatena apply codes:
 `E_HATENA_PLAN` (exit 1) for a missing or undecodable plan or a staged file that

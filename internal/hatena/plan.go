@@ -128,7 +128,8 @@ type Variant struct {
 	File       PlannedFile `json:"file"`
 	// Action is what apply does: create, replace, record, unchanged,
 	// local-edit or conflict (with Reason). ObservedTargetHash is the target's
-	// hash when planned, empty if absent; apply requires it to be unchanged.
+	// hash when planned, empty if absent, or "present" for a directory or a
+	// dangling symlink; apply requires it to be unchanged.
 	Action             string         `json:"action"`
 	Reason             string         `json:"reason,omitempty"`
 	ObservedTargetHash string         `json:"observedTargetHash,omitempty"`
@@ -233,7 +234,7 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 	if err := p.rewrite(env); err != nil {
 		return err
 	}
-	if err := p.classifyRepository(base, cfg.Content.Root); err != nil {
+	if err := p.classifyRepository(cfg); err != nil {
 		return err
 	}
 	result := p.result(SnapshotRef{CapturedAt: snapshot.CapturedAt, InventorySHA256: snapshot.inventoryHash})

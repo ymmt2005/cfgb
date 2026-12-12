@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
+	"runtime"
 	"slices"
 
 	"github.com/ymmt2005/cfgb/internal/build"
@@ -95,10 +97,10 @@ func readOptional(root *os.Root, name string) ([]byte, error) {
 	return raw, nil
 }
 
-// loadManifest reads the manifest under the repository root, keyed by source
-// ID. An absent manifest is empty.
-func loadManifest(root *os.Root) (map[string]ManifestEntry, error) {
-	raw, err := readOptional(root, ManifestPath)
+// loadManifest reads the manifest, keyed by source ID. An absent manifest is
+// empty.
+func loadManifest(r *repository) (map[string]ManifestEntry, error) {
+	raw, err := readOptional(r.root, r.state(ManifestPath))
 	if err != nil || raw == nil {
 		return map[string]ManifestEntry{}, err
 	}
@@ -117,6 +119,22 @@ func loadManifest(root *os.Root) (map[string]ManifestEntry, error) {
 		entries[e.SourceID] = e
 	}
 	return entries, nil
+}
+
+// readJournal reads the journal of an interrupted apply, or nil.
+func readJournal(r *repository) (*journal, error) {
+	raw, err := readOptional(r.root, r.state(JournalPath))
+	if err != nil || raw == nil {
+		return nil, err
+	}
+	var j journal
+	if err := decodeStrict(raw, &j); err != nil {
+		return nil, manifestError("%s: %v", JournalPath, err)
+	}
+	if j.SchemaVersion != 1 {
+		return nil, manifestError("%s: unsupported schemaVersion %d", JournalPath, j.SchemaVersion)
+	}
+	return &j, nil
 }
 
 // encodeManifest orders entries by article key, then the default locale first,
@@ -155,7 +173,12 @@ func indentJSON(value any) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
-// stageRooted writes raw to a new temporary sibling of name under root and
+// tempPattern matches the temporary siblings stageRooted creates: a dot, the
+// final name, ".cfgb-" and ten base32 characters.
+var tempPattern = regexp.MustCompile(`^\..+\.cfgb-[A-Z2-7]{10}$`)
+
+// stageRooted writes raw to a new temporary sibling of name under root, syncs
+// it to storage so that a later rename cannot expose an empty file, and
 // returns the temporary name. Parent directories are created as needed.
 func stageRooted(root *os.Root, name string, raw []byte, mode fs.FileMode) (temp string, err error) {
 	if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
@@ -167,6 +190,9 @@ func stageRooted(root *os.Root, name string, raw []byte, mode fs.FileMode) (temp
 		return "", fmt.Errorf("create %s: %w", temp, err)
 	}
 	_, err = f.Write(raw)
+	if err == nil {
+		err = f.Sync()
+	}
 	if closeErr := f.Close(); closeErr != nil {
 		err = errors.Join(err, closeErr)
 	}
@@ -180,7 +206,8 @@ func stageRooted(root *os.Root, name string, raw []byte, mode fs.FileMode) (temp
 	return temp, nil
 }
 
-// writeRooted replaces name under root through a temporary sibling and rename.
+// writeRooted durably replaces name under root through a temporary sibling
+// and rename.
 func writeRooted(root *os.Root, name string, raw []byte, mode fs.FileMode) error {
 	temp, err := stageRooted(root, name, raw, mode)
 	if err != nil {
@@ -193,27 +220,97 @@ func writeRooted(root *os.Root, name string, raw []byte, mode fs.FileMode) error
 		}
 		return err
 	}
+	return syncDir(root, path.Dir(name))
+}
+
+// syncDir makes renames in dir durable. Windows cannot sync a directory
+// handle; its file system commits renames without one.
+func syncDir(root *os.Root, dir string) (err error) {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	f, err := root.Open(dir)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close %s: %w", dir, closeErr))
+		}
+	}()
+	if err := f.Sync(); err != nil {
+		return fmt.Errorf("sync %s: %w", dir, err)
+	}
 	return nil
 }
 
-// targetHash returns the sha256: hash of a regular file under root, or "" when
-// it is absent.
-func targetHash(root *os.Root, name string) (string, error) {
-	info, err := root.Lstat(name)
+// removeStaleTemps removes temporary siblings that an interrupted run left in
+// dir. An absent dir has none.
+func removeStaleTemps(root *os.Root, dir string) (err error) {
+	f, err := root.Open(dir)
 	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open %s: %w", dir, err)
+	}
+	entries, err := f.ReadDir(-1)
+	if closeErr := f.Close(); closeErr != nil {
+		err = errors.Join(err, closeErr)
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", dir, err)
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !tempPattern.MatchString(e.Name()) {
+			continue
+		}
+		if err := root.Remove(path.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", path.Join(dir, e.Name()), err)
+		}
+	}
+	return nil
+}
+
+// presentUnreadable is what observe reports for a path that holds something
+// other than a readable file, such as a directory or a dangling symlink. It
+// never equals a file hash, so such a target is never replaced: without a
+// manifest entry it is an unowned-target conflict, like any present file.
+const presentUnreadable = "present"
+
+// observe returns the sha256: hash of the file at name under root, following
+// symlinks inside root like build; "" when nothing is there; or
+// presentUnreadable. A symlink that leaves root fails as in build.
+func observe(root *os.Root, name string) (string, error) {
+	if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
+	} else if err != nil {
+		return "", &build.ExitError{Code: 3, Err: fmt.Errorf("inspect %s: %w", name, err)}
+	}
+	info, err := root.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return presentUnreadable, nil
 	}
 	if err != nil {
 		return "", &build.ExitError{Code: 3, Err: fmt.Errorf("inspect %s: %w", name, err)}
 	}
 	if !info.Mode().IsRegular() {
-		return "", &build.ExitError{Code: 1, Err: fmt.Errorf("E_CONFLICT: %s is not a regular file", name)}
+		return presentUnreadable, nil
 	}
 	raw, err := root.ReadFile(name)
 	if err != nil {
 		return "", &build.ExitError{Code: 3, Err: fmt.Errorf("read %s: %w", name, err)}
 	}
 	return prefixedDigest(raw), nil
+}
+
+// fileHash is observed in the form the conflict report records: a file hash,
+// or "" otherwise.
+func fileHash(observed string) string {
+	if observed == presentUnreadable {
+		return ""
+	}
+	return observed
 }
 
 // Rerun actions for a planned variant.
@@ -227,8 +324,8 @@ const (
 )
 
 // classify decides what applying a proposed target means for one variant.
-// observed is the target's hash, or "" when it is absent; last is the
-// manifest's record of the entry, or nil.
+// observed comes from observe; last is the manifest's record of the entry, or
+// nil.
 func classify(source, proposed, observed string, last *ManifestEntry) (action, reason string) {
 	switch {
 	case last == nil && observed == "":

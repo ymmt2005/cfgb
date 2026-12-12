@@ -29,8 +29,8 @@ jobs:
       - name: Vet
         run: go vet ./...
       # TestExampleCorpus, TestExampleStaticHost, TestExampleHatenaPlan and
-      # TestExampleHatenaApply install the renderer, so they need Node and npm or pnpm. Those
-      # combinations run in the typescript jobs.
+      # TestExampleHatenaApply install the renderer, so they need Node and npm
+      # or pnpm. Those combinations run in the typescript jobs.
       - name: Test
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
