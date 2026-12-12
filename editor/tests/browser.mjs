@@ -254,7 +254,10 @@ test("article workflow previews and commits edits across languages", async () =>
     await dismissed;
     assert.equal(await page.locator("#drafts").inputValue(), draftBranch);
     assert.equal(new URL(page.url()).searchParams.get("draft"), draftBranch);
-    // A deleted draft conflicts; reloading moves the edits to a new draft.
+    // A deleted draft conflicts; reloading moves the edits to a new draft
+    // without the old draft's pull request link.
+    await page.getByRole("button", { name: "Open draft PR" }).click();
+    await page.getByRole("link", { name: "View pull request" }).waitFor();
     deleted = true;
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
@@ -263,6 +266,7 @@ test("article workflow previews and commits edits across languages", async () =>
     await page.getByText("Your edits start a new draft", { exact: false }).waitFor();
     assert.equal(new URL(page.url()).search, "");
     assert.equal(await page.locator("#branch").textContent(), "New draft from main");
+    assert.equal(await page.getByRole("link", { name: "View pull request" }).isVisible(), false);
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("dialog").getByText(/を保留/).waitFor();
     await page.getByRole("button", { name: "Commit to draft branch" }).click();

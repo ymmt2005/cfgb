@@ -64,6 +64,8 @@ function showDraft() {
   const fresh = `New draft from ${session.base}`;
   $("branch").textContent = session.branch ?? fresh;
   $("pull").disabled = !session.branch;
+  // A new draft has no pull request yet; never link a previous draft's.
+  if (!session.branch) $("pr-link").hidden = true;
   if (isLocal()) return;
   $("drafts").replaceChildren(new Option(fresh, ""),
     ...session.drafts.map((name) => new Option(name, name)));
