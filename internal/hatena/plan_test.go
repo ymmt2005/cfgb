@@ -239,8 +239,10 @@ func TestPlanWritesProposedArticles(t *testing.T) {
 		t.Fatalf("article keys = %q", keys)
 	}
 	intro := p.Articles[0]
-	if len(intro.Variants) != 2 || intro.Variants[0].Locale != "en" || intro.Variants[0].TargetURL != "/en/posts/introduction/" ||
-		intro.Variants[1].TargetURL != "/ja/posts/intro/" || intro.Variants[1].File.Path != "posts/2020/2020-01-02-intro/ja.md" {
+	// The default locale comes first.
+	if len(intro.Variants) != 2 || intro.Variants[0].Locale != "ja" || intro.Variants[0].TargetURL != "/ja/posts/intro/" ||
+		intro.Variants[0].File.Path != "posts/2020/2020-01-02-intro/ja.md" || intro.Variants[1].TargetURL != "/en/posts/introduction/" ||
+		intro.Variants[0].Action != actionCreate || intro.Variants[0].ObservedTargetHash != "" {
 		t.Errorf("variants = %+v", intro.Variants)
 	}
 	// One owned image shared by both variants is stored once.
@@ -254,8 +256,8 @@ func TestPlanWritesProposedArticles(t *testing.T) {
 	if ja != want {
 		t.Errorf("ja.md =\n%s\nwant\n%s", ja, want)
 	}
-	if got := digest([]byte(ja)); intro.Variants[1].File.SHA256 != got {
-		t.Errorf("recorded hash %s, file hash %s", intro.Variants[1].File.SHA256, got)
+	if got := digest([]byte(ja)); intro.Variants[0].File.SHA256 != got {
+		t.Errorf("recorded hash %s, file hash %s", intro.Variants[0].File.SHA256, got)
 	}
 	if en := readOutput(t, out, filepath.Join("content", "posts", "2020", "2020-01-02-intro", "en.md")); !strings.Contains(en, "topics:\n- english\n") {
 		t.Errorf("en.md = %s", en)
@@ -294,7 +296,7 @@ func TestPlanBlockers(t *testing.T) {
 	repo, snapshot, _ := planFixture(t, map[string]string{
 		"entries.yaml": "schemaVersion: 1\nentries:\n- {sourceId: ja-1, slug: same}\n- {sourceId: ja-2, slug: same}\n",
 	})
-	// An existing target is not replaced by this plan.
+	// An existing target without a manifest entry is a conflict, not a blocker.
 	existing := filepath.Join(repo, "src", "content", "posts", "2020", "2020-01-03-intro")
 	if err := os.MkdirAll(existing, 0o755); err != nil {
 		t.Fatal(err)
@@ -308,14 +310,26 @@ func TestPlanBlockers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p := readPlan(t, out)
 	var codes []string
-	for _, b := range readPlan(t, out).Blockers {
+	for _, b := range p.Blockers {
 		codes = append(codes, b.SourceID+" "+b.Code)
 	}
 	slices.Sort(codes)
-	want := []string{"en-1 target-exists", "ja-1 unresolved-fragment", "ja-2 duplicate-slug"}
+	want := []string{"ja-1 unresolved-fragment", "ja-2 duplicate-slug"}
 	if !slices.Equal(codes, want) {
 		t.Errorf("blockers = %q, want %q", codes, want)
+	}
+	var en Variant
+	for _, a := range p.Articles {
+		for _, v := range a.Variants {
+			if v.SourceID == "en-1" {
+				en = v
+			}
+		}
+	}
+	if en.Action != actionConflict || en.Reason != "unowned-target" || en.ObservedTargetHash != prefixedDigest([]byte("mine")) {
+		t.Errorf("en-1 = %+v", en)
 	}
 }
 

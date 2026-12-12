@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"time"
@@ -125,7 +126,14 @@ type Variant struct {
 	Title      string      `json:"title"`
 	TargetURL  string      `json:"targetUrl"`
 	File       PlannedFile `json:"file"`
-	Findings   []Finding   `json:"findings"`
+	// Action is what apply does: create, replace, record, unchanged,
+	// local-edit or conflict (with Reason). ObservedTargetHash is the target's
+	// hash when planned, empty if absent; apply requires it to be unchanged.
+	Action             string         `json:"action"`
+	Reason             string         `json:"reason,omitempty"`
+	ObservedTargetHash string         `json:"observedTargetHash,omitempty"`
+	LastApplied        *ManifestEntry `json:"lastApplied,omitempty"`
+	Findings           []Finding      `json:"findings"`
 }
 
 // PlannedFile is a staged file and the SHA-256 of its bytes.
@@ -206,11 +214,7 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 	if err != nil {
 		return err
 	}
-	contentRoot := filepath.Join(base, cfg.Content.Root)
-	if filepath.IsAbs(cfg.Content.Root) {
-		contentRoot = cfg.Content.Root
-	}
-	p, err := newPlanner(cfg, contentRoot, snapshot, decisions)
+	p, err := newPlanner(cfg, snapshot, decisions)
 	if err != nil {
 		return err
 	}
@@ -229,6 +233,9 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 	if err := p.rewrite(env); err != nil {
 		return err
 	}
+	if err := p.classifyRepository(base, cfg.Content.Root); err != nil {
+		return err
+	}
 	result := p.result(SnapshotRef{CapturedAt: snapshot.CapturedAt, InventorySHA256: snapshot.inventoryHash})
 	if err := os.RemoveAll(out); err != nil {
 		return &build.ExitError{Code: 3, Err: fmt.Errorf("reset plan output: %w", err)}
@@ -244,8 +251,8 @@ func plan(opts PlanOptions, env planEnv) (err error) {
 			}
 		}
 	}
-	if _, err := fmt.Fprintf(opts.Stdout, "plan %s: %d articles, %d entries to review, %d excluded, %d blockers\n",
-		out, len(result.Articles), review, len(result.Excluded), len(result.Blockers)); err != nil {
+	if _, err := fmt.Fprintf(opts.Stdout, "plan %s: %d articles, %d entries to review, %d excluded, %d blockers\napply would %s\n",
+		out, len(result.Articles), review, len(result.Excluded), len(result.Blockers), result.actionSummary()); err != nil {
 		return &build.ExitError{Code: 3, Err: fmt.Errorf("write plan result: %w", err)}
 	}
 	return nil
@@ -265,17 +272,26 @@ func (p *planner) result(ref SnapshotRef) MigrationPlan {
 	if result.Excluded == nil {
 		result.Excluded = []Excluded{}
 	}
+	staged := map[string]bool{}
 	for _, g := range p.groups {
 		article := Article{ArticleKey: g.key, Variants: []Variant{}, Assets: []PlanAsset{}}
+		// Only the first group with an article key is staged; see write.
+		first := !staged[g.key]
+		staged[g.key] = true
 		for _, v := range g.variants {
 			findings := v.findings
 			if findings == nil {
 				findings = []Finding{}
 			}
+			var file PlannedFile
+			if first {
+				file = PlannedFile{Path: path.Join("posts", g.key, v.entry.Locale+".md"), SHA256: digest(v.file)}
+			}
 			article.Variants = append(article.Variants, Variant{
 				Locale: v.entry.Locale, SourceID: v.entry.ID, SourceURL: v.entry.AlternateURL,
 				SourceHash: v.entry.sourceHash(), Title: v.entry.Title,
-				TargetURL: v.route, Findings: findings,
+				TargetURL: v.route, File: file,
+				Action: v.action, Reason: v.reason, ObservedTargetHash: v.observed, LastApplied: v.last, Findings: findings,
 			})
 			for _, f := range findings {
 				if f.Level == "blocker" {

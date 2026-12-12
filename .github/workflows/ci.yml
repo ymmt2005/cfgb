@@ -28,14 +28,14 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
-      # TestExampleCorpus, TestExampleStaticHost and TestExampleHatenaPlan
-      # install the renderer, so they need Node and npm or pnpm. Those
+      # TestExampleCorpus, TestExampleStaticHost, TestExampleHatenaPlan and
+      # TestExampleHatenaApply install the renderer, so they need Node and npm or pnpm. Those
       # combinations run in the typescript jobs.
       - name: Test
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
           CFGB_REQUIRE_EXAMPLE: "1"
-        run: go test ./... -skip '^TestExample(Corpus|StaticHost|HatenaPlan)$'
+        run: go test ./... -skip '^TestExample(Corpus|StaticHost|HatenaPlan|HatenaApply)$'
       - name: Staticcheck
         run: go tool staticcheck ./...
       - name: Check returned errors
@@ -128,12 +128,12 @@ jobs:
           CFGB_PACKAGE_MANAGER: ${{ matrix.package-manager }}
           CFGB_REQUIRE_SEARCH: ${{ matrix.node == '24.21.0' && matrix.package-manager == 'npm' && '1' || '0' }}
         run: go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
-      - name: Hatena plan corpus replay
+      - name: Hatena plan and apply corpus replay
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
           CFGB_REQUIRE_EXAMPLE: "1"
           CFGB_PACKAGE_MANAGER: ${{ matrix.package-manager }}
-        run: go test ./internal/hatena -run '^TestExampleHatenaPlan$' -count=1
+        run: go test ./internal/hatena -run '^TestExampleHatena(Plan|Apply)$' -count=1
 
   links:
     name: links

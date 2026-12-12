@@ -1,7 +1,7 @@
 # Hatena migration implementation
 
-`cfgb import hatena inventory` and `cfgb import hatena plan` are implemented.
-`apply` and `hatena mark-moved` remain the design in
+`cfgb import hatena inventory`, `plan` and `apply` are implemented.
+`hatena mark-moved` remains the design in
 [the migration specification](../spec/06-migration.md).
 
 ## Inventory
@@ -183,10 +183,16 @@ Planning:
   redirect to another scheme) or that is unavailable stays remote with a review
   finding; another transport failure fails with `E_HATENA_HTTP`. Other images stay remote and are
   proposed for an ownership decision.
-- A repeated slug in one locale, a repeated article key and an existing target
-  file are blockers. Of the groups that share an article key, only the first
-  is staged; the others have no files in the plan, so no proposal overwrites
-  another. Rerunning against applied content belongs to `apply`.
+- A repeated slug in one locale and a repeated article key are blockers. So is
+  an entry whose slug or article key differs from its manifest entry: apply
+  does not move applied articles. Of the groups that share an article key,
+  only the first is staged; the others have no files in the plan, so no
+  proposal overwrites another.
+- Each variant is classified against the current target and
+  `migration/hatena/manifest.json` (see [Apply](#apply)); the action, the
+  observed target hash and the last applied entry are recorded in `plan.json`,
+  `review.md` and the final output line. A downloaded image whose target file
+  has other bytes is a review finding; apply keeps that file.
 
 Output:
 
@@ -200,7 +206,7 @@ Output:
 ```
 
 `plan.json` records each variant's source ID, URL and `sha256:` source hash,
-route, staged file and its SHA-256, and findings (`blocker`, `review` or
+route, staged file and its SHA-256, apply action, and findings (`blocker`, `review` or
 `info`). `.cfgb.json` records each variant's import provenance. The output holds
 drafts' metadata and unpublished source, so it is created with the snapshot's
 owner-only modes. Staged files are written through an `os.Root` of `--out`, so
@@ -210,6 +216,61 @@ Pair candidates score cross-locale entry pairs from deterministic signals: a
 link to the other entry, the same custom entry path, shared outbound links,
 shared ASCII title words, and posting dates within seven days (only alongside
 another signal). The same snapshot and decisions give the same report.
+
+## Apply
+
+```sh
+cfgb import hatena apply --plan .cfgb-work/hatena/plan [--dry-run]
+```
+
+`apply` writes a reviewed plan into the content repository. `--plan` is
+relative to the configuration directory. A plan with blockers fails with
+`E_HATENA_BLOCKED`; a missing or undecodable plan, or a staged file whose bytes
+differ from `plan.json`, fails with `E_HATENA_PLAN`; an undecodable manifest,
+journal or sidecar fails with `E_HATENA_MANIFEST`. All exit 1 before any write.
+
+`migration/hatena/manifest.json` (committed) records, per source ID, the source
+and target hashes of the last successful application with its article key,
+locale and route. Each variant is classified against it and the target file:
+
+| Manifest entry | Target | Action |
+| --- | --- | --- |
+| none | absent | create |
+| none | present, any bytes | conflict `unowned-target` |
+| same source and target hashes | the proposed bytes | unchanged |
+| any | the proposed bytes | record the entry |
+| any | the last applied bytes | replace |
+| same source hash | other bytes or absent | keep the local edit |
+| different source hash | other bytes or absent | conflict `source-and-target-changed` |
+
+Replacing a target that still has the last applied bytes also covers an
+unchanged source whose proposal changed, for example after a decision or CFGB
+conversion change; the spec's rerun table only lists the unchanged case, where
+the proposal equals the target. A deleted target with an unchanged source stays
+deleted. Apply then checks that every target still has the hash the plan
+observed and that the manifest still gives the planned action; otherwise the
+variant is a `concurrent-edit` conflict.
+
+Writes go through an `os.Root` of the repository. Every new file is first
+staged as a temporary sibling. `.cfgb-work/hatena/apply-journal.json` then
+records each target's previous and new hash and its manifest entry, and the
+staged files are renamed: images, then targets, then sidecars. Images are
+written only when absent. Sidecars keep their other records, such as
+summaries, and receive the import record of every variant whose target is
+current. The manifest is rewritten only when its bytes change, and the journal
+is removed last. If apply stops before that, the next apply first reads the
+journal: a target with the new hash is recorded, one with the previous hash
+was not renamed, and anything else is a `concurrent-edit` conflict. Applying
+the same plan twice changes no bytes or modification times.
+
+Conflicts leave the target, its manifest entry and its sidecar record
+unchanged and are written to `.cfgb-work/hatena/conflicts.json` (the
+`migration-conflicts` schema). Other variants are still applied. Apply then
+exits 1 with `E_CONFLICT`; an apply without conflicts removes an earlier report.
+`--dry-run` prints the same counts and exit status without writing anything.
+
+The migration specification's clean-worktree requirement has no recorded human
+decision behind it, and apply does not check Git status.
 
 ## Tests
 
@@ -223,6 +284,11 @@ checks out the pinned example corpus and runs it with `CFGB_REQUIRE_EXAMPLE=1`.
 Plan tests stand in a canned converter for the renderer script, so they test
 decisions, grouping, URL and asset resolution and output files without Node.
 `renderer/tests/hatena-migration.test.mjs` tests the conversion and URL
-rewriting. A stub `node` checks how converter failures are reported. `TestExampleHatenaPlan` installs the renderer, plans the corpus with
-its reviewed decisions and compares the proposed articles with the expected
-migrated site; the CI `typescript` jobs run it.
+rewriting. A stub `node` checks how converter failures are reported.
+`TestExampleHatenaPlan` installs the renderer, plans the corpus with its
+reviewed decisions and compares the proposed articles with the expected
+migrated site. `TestExampleHatenaApply` replays the corpus restart and conflict
+scenarios through plan and apply: the initial import and an identical rerun,
+manual and upstream edits, an occupied target and an interrupted apply,
+comparing the results with the expected site and conflict reports. The CI
+`typescript` jobs run both.
