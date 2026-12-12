@@ -810,3 +810,29 @@ func TestPlanResolvesUnplannedAndImageLinks(t *testing.T) {
 		t.Errorf("findings = %+v", next.Variants[0].Findings)
 	}
 }
+
+// A planned slug that an existing article at another path uses is a blocker:
+// build would reject the pair. The article's own path is not a collision.
+func TestPlanBlocksSlugsOfExistingArticles(t *testing.T) {
+	repo, snapshot, _ := planFixture(t, fullDecisions)
+	out, err := runPlan(t, repo, snapshot, "decisions", defaultCanned(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intro := readOutput(t, out, "content/posts/2020/2020-01-02-intro/ja.md")
+	putFile(t, filepath.Join(repo, "src", "content", "posts", "2019", "2019-05-01-existing", "ja.md"), intro)
+	// The planned target itself already holds the same article.
+	putFile(t, filepath.Join(repo, "src", "content", "posts", "2020", "2020-01-02-intro", "en.md"),
+		readOutput(t, out, "content/posts/2020/2020-01-02-intro/en.md"))
+	out, err = runPlan(t, repo, snapshot, "decisions", defaultCanned(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	for _, b := range readPlan(t, out).Blockers {
+		codes = append(codes, b.SourceID+" "+b.Code+": "+b.Message)
+	}
+	if want := []string{`ja-1 slug-exists: slug "intro" is already used in ja by posts/2019/2019-05-01-existing`}; !slices.Equal(codes, want) {
+		t.Errorf("blockers = %q, want %q", codes, want)
+	}
+}

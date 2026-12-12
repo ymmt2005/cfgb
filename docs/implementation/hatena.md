@@ -184,8 +184,11 @@ Planning:
   finding; another transport failure fails with `E_HATENA_HTTP`. Other images stay remote and are
   proposed for an ownership decision.
 - A repeated slug in one locale and a repeated article key are blockers. So is
-  an entry whose slug or article key differs from its manifest entry: apply
-  does not move applied articles. Of the groups that share an article key,
+  a slug that an existing article at another path uses in the same locale
+  (build rejects both with `E_SLUG_DUPLICATE`; existing files that are not
+  valid articles are left to their own conflicts or to build), and an entry
+  whose slug or article key differs from its manifest entry: apply does not
+  move applied articles. Of the groups that share an article key,
   only the first is staged; the others have no files in the plan, so no
   proposal overwrites another.
 - Each variant is classified against the current target and

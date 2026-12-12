@@ -1,14 +1,18 @@
 package hatena
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/ymmt2005/cfgb/internal/build"
 	"github.com/ymmt2005/cfgb/internal/config"
+	"github.com/ymmt2005/cfgb/internal/frontmatter"
 )
 
 // repository addresses the content repository through one os.Root at its
@@ -92,7 +96,92 @@ func (p *planner) classifyRepository(cfg *config.File) (err error) {
 	if err != nil {
 		return err
 	}
+	locales := map[string]bool{}
+	for locale := range cfg.Locales {
+		locales[locale] = true
+	}
+	if err := p.checkExistingSlugs(r, locales); err != nil {
+		return err
+	}
 	return p.classifyTargets(r, manifest)
+}
+
+// checkExistingSlugs makes a blocker of each variant whose locale and slug an
+// existing article at another path uses: build rejects the pair with
+// E_SLUG_DUPLICATE. Articles are found where build looks for them,
+// posts/<year>/<key>/<locale>.md; a file that is not a valid article is left
+// to its own conflict or to build.
+func (p *planner) checkExistingSlugs(r *repository, locales map[string]bool) error {
+	posts := path.Join(r.content, "posts")
+	years, err := readRootDir(r.root, posts)
+	if err != nil {
+		return err
+	}
+	existing := map[[2]string]string{} // (locale, slug) -> <year>/<key>
+	for _, year := range years {
+		if !year.IsDir() || !frontmatter.IsYear(year.Name()) {
+			continue
+		}
+		keys, err := readRootDir(r.root, path.Join(posts, year.Name()))
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if !key.IsDir() {
+				continue
+			}
+			group := path.Join(year.Name(), key.Name())
+			files, err := readRootDir(r.root, path.Join(posts, group))
+			if err != nil {
+				return err
+			}
+			for _, file := range files {
+				locale, ok := strings.CutSuffix(file.Name(), ".md")
+				if !ok || file.IsDir() || !locales[locale] {
+					continue
+				}
+				raw, err := r.root.ReadFile(path.Join(posts, group, file.Name()))
+				if errors.Is(err, fs.ErrNotExist) {
+					continue // a dangling symlink
+				}
+				if err != nil {
+					return &build.ExitError{Code: 3, Err: fmt.Errorf("read existing article: %w", err)}
+				}
+				if meta, _, err := frontmatter.ReadArticle(bytes.NewReader(raw)); err == nil {
+					existing[[2]string{locale, meta.Slug}] = group
+				}
+			}
+		}
+	}
+	for _, g := range p.groups {
+		for _, v := range g.variants {
+			if group, ok := existing[[2]string{v.entry.Locale, v.slug}]; ok && group != g.key {
+				v.note("blocker", "slug-exists", "slug %q is already used in %s by posts/%s", v.slug, v.entry.Locale, group)
+			}
+		}
+	}
+	return nil
+}
+
+// readRootDir lists a directory of root; an absent directory is empty.
+func readRootDir(root *os.Root, name string) (entries []fs.DirEntry, err error) {
+	dir, err := root.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, &build.ExitError{Code: 3, Err: fmt.Errorf("open %s: %w", name, err)}
+	}
+	defer func() {
+		if closeErr := dir.Close(); closeErr != nil {
+			err = errors.Join(err, &build.ExitError{Code: 3, Err: fmt.Errorf("close %s: %w", name, closeErr)})
+		}
+	}()
+	entries, err = dir.ReadDir(-1)
+	if err != nil {
+		return nil, &build.ExitError{Code: 3, Err: fmt.Errorf("read %s: %w", name, err)}
+	}
+	return entries, nil
 }
 
 // classifyTargets renders each variant's article and compares it with the
