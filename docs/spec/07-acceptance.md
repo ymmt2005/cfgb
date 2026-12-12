@@ -17,8 +17,10 @@ real Pagefind search, its rendered UI and native filter controls.
 inventory and checks the recorded pages and entries. `TestExampleHatenaPlan`
 plans that snapshot with the fixture's reviewed decisions through the installed
 renderer and compares the proposed articles, URL map, exclusions and review
-findings with the expected migration; apply, conflict and rerun scenarios and
-other later-phase validation, delivery and AI scenarios retain their separate
+findings with the expected migration. `TestExampleHatenaApply` replays the
+restart and conflict scenarios through plan and apply and compares the results
+with the expected site and conflict reports. Other later-phase validation,
+delivery and AI scenarios retain their separate
 gates.
 
 `tests/fixtures/validation/schema-cases.json` in the example repository holds

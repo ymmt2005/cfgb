@@ -40,7 +40,7 @@ use exact content bytes as specified there. Do not normalize artifact output byt
 | `ai eval summary --corpus PATH --candidates PATH --out DIR` | Candidate config and review corpus | Generate anonymized review bundle; do not modify articles |
 | `import hatena inventory --blog LOCALE=BLOG_ID... --out DIR [--force\|-f]` | Blogs from flags; authenticated online read; reads no `cfgb.yaml`, `--out` relative to the working directory | Confirm replacement of existing output unless forced; fetch paginated inventory, source and rendered snapshots |
 | `import hatena plan --input DIR [--decisions DIR] --out DIR [--force\|-f]` | Inventory snapshot, reviewed decision files, `cfgb.yaml`; Node.js and npm or pnpm as for `build` | Confirm replacement of existing output unless forced; stage proposed articles, URL/fragment map, owned assets, reports and `plan.json`; download only images decided as owned; no repository writes |
-| `import hatena apply --plan PATH [--dry-run]` | Reviewed plan, hash preconditions | Apply local changes atomically with manifest checkpoints |
+| `import hatena apply --plan DIR [--dry-run]` | Reviewed plan, `cfgb.yaml`, `migration/hatena/manifest.json`, hash preconditions | Write targets whose preconditions hold through staged files, a journal and renames; record successes in the manifest; report conflicts under `.cfgb-work/hatena/`; resume an interrupted apply from its journal |
 | `hatena mark-moved --plan PATH --apply` | Separate reviewed remote edit plan | Explicit old-site update; never invoked by import |
 | `migrate schema --to N [--dry-run]` | Supported schema migration | Require clean worktree, show diff; no silent migration |
 
@@ -290,9 +290,15 @@ a pagination loop, and
 `E_HATENA_DUPLICATE_ID` (exit 1) for one entry ID recorded with differing data.
 Hatena plan codes: `E_HATENA_SNAPSHOT` (exit 1) for a missing, undecodable or
 modified snapshot, `E_HATENA_DECISION` (exit 1) for an undecodable decision file
-or a decision that contradicts the snapshot or `cfgb.yaml`, and `E_HATENA_HTTP`
+or a decision that contradicts the snapshot or `cfgb.yaml`, `E_HATENA_MANIFEST`
+(exit 1) for an undecodable migration manifest or journal, and `E_HATENA_HTTP`
 (exit 3) for a transport failure while downloading an owned image. Plan blockers
-are recorded in `plan.json` without failing the command.
+are recorded in `plan.json` without failing the command. Hatena apply codes:
+`E_HATENA_PLAN` (exit 1) for a missing or undecodable plan or a staged file that
+differs from it, `E_HATENA_BLOCKED` (exit 1) for a plan with blockers,
+`E_HATENA_MANIFEST` (exit 1) for an undecodable manifest, journal or sidecar,
+and `E_CONFLICT` (exit 1) after applying the other entries when targets were
+left unchanged and reported.
 
 Alias uniqueness is a semantic check on the decoded aliases, without a mandatory
 Schema pass.

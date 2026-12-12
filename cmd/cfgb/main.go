@@ -168,20 +168,21 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 }
 
 // newImportCommand returns the one-time migration commands. inventory reads
-// its sources from flags; plan works in the content repository's cfgb.yaml.
+// its sources from flags; plan and apply work in the content repository's
+// cfgb.yaml.
 func newImportCommand(configPath *string) *cobra.Command {
 	importCmd := &cobra.Command{
 		Use: "import", Short: "Import content from another blog service",
 		Version: version.Version, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb import: a source is required (implemented: hatena inventory, hatena plan)")
+			return fmt.Errorf("cfgb import: a source is required (implemented: hatena inventory, hatena plan, hatena apply)")
 		},
 	}
 	hatenaCmd := &cobra.Command{
 		Use: "hatena", Short: "Migrate Hatena blogs",
 		Version: version.Version, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb import hatena: a command is required (implemented: inventory, plan)")
+			return fmt.Errorf("cfgb import hatena: a command is required (implemented: inventory, plan, apply)")
 		},
 	}
 	var out string
@@ -237,6 +238,30 @@ func newImportCommand(configPath *string) *cobra.Command {
 	planCmd.Flags().StringVar(&planOpts.Out, "out", "", "plan directory to replace")
 	planCmd.Flags().BoolVarP(&planOpts.Force, "force", "f", false, "replace existing output without confirmation")
 	hatenaCmd.AddCommand(planCmd)
+	var applyOpts hatena.ApplyOptions
+	applyCmd := &cobra.Command{
+		Use:   "apply --plan DIR [--dry-run]",
+		Short: "Write a reviewed plan into the content repository",
+		Long: "Write the articles, images and provenance of a reviewed plan, and record each success in " + hatena.ManifestPath + ".\n" +
+			"A target is written only when it is absent and unowned, or still holds the bytes of the last apply, and is unchanged since planning.\n" +
+			"Other targets are kept: edits after the last apply with an unchanged source are reported as local edits, and the rest as conflicts in " + hatena.ConflictsPath + ", which exit 1 with E_CONFLICT.\n" +
+			"An interrupted apply leaves " + hatena.JournalPath + "; the next apply verifies its targets before recording them.\n" +
+			"--plan is relative to the directory of the selected cfgb.yaml.",
+		Version: version.Version, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := os.Getwd()
+			if err != nil {
+				return &build.ExitError{Code: 3, Err: err}
+			}
+			opts := applyOpts
+			opts.Dir, opts.Config = dir, *configPath
+			opts.Stdout = cmd.OutOrStdout()
+			return hatena.Apply(opts)
+		},
+	}
+	applyCmd.Flags().StringVar(&applyOpts.Plan, "plan", "", "plan directory written by cfgb import hatena plan")
+	applyCmd.Flags().BoolVar(&applyOpts.DryRun, "dry-run", false, "report what apply would do without writing")
+	hatenaCmd.AddCommand(applyCmd)
 	importCmd.AddCommand(hatenaCmd)
 	return importCmd
 }

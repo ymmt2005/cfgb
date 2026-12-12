@@ -4,7 +4,7 @@ A Git-native publishing system for multilingual technical blogs.
 CFGB is an independent open-source project and is not affiliated with Cloudflare,
 Inc.
 
-**Status: `cfgb build` renders content repositories with the embedded renderer and Pagefind search. `cfgb deploy` uploads an existing artifact to Cloudflare. `cfgb preview` uploads private branch previews after Cloudflare Access checks. `cfgb import hatena inventory` captures a local Hatena Blog snapshot for migration, and `cfgb import hatena plan` proposes the migrated articles.**
+**Status: `cfgb build` renders content repositories with the embedded renderer and Pagefind search. `cfgb deploy` uploads an existing artifact to Cloudflare. `cfgb preview` uploads private branch previews after Cloudflare Access checks. `cfgb import hatena inventory` captures a local Hatena Blog snapshot for migration, `cfgb import hatena plan` proposes the migrated articles, and `cfgb import hatena apply` writes them.**
 
 Cloudflare is optional. Build and publish `dist/site/` on GitHub Pages or another
 static host with `--static`; rendering, search, social images, feeds and Mermaid
@@ -206,7 +206,15 @@ cfgb import hatena plan --input .cfgb-work/hatena/inventory \
 Review `review.md`, `candidates.yaml` and the staged articles under `content/`.
 Copy the files in `proposed/` to the decisions directory, edit the slugs,
 topics, summaries, translation pairs and image ownership, and plan again.
-Applying the plan is not implemented yet. See the
+Then write the plan into the repository and commit the result:
+
+```sh
+cfgb import hatena apply --plan .cfgb-work/hatena/plan
+```
+
+Apply records each written article in `migration/hatena/manifest.json`, so
+planning and applying again after a new inventory updates only articles nobody
+edited since; others are kept and reported. See the
 [implementation notes](docs/implementation/hatena.md).
 
 ## Implementation specifications
@@ -219,7 +227,7 @@ Applying the plan is not implemented yet. See the
 | [Content and rendering](docs/spec/03-content.md) | Frontmatter, identity, routes, Markdown, search and SEO |
 | [Delivery](docs/spec/04-delivery.md) | GitHub PR preparation and Cloudflare production/private previews |
 | [AI](docs/spec/05-ai.md) | Gateway adapter, hashes, manual-edit protection and evaluation |
-| [Hatena migration](docs/spec/06-migration.md) | Inventory, pairing, links/assets, checkpoints and conflicts; [implemented inventory and plan](docs/implementation/hatena.md) |
+| [Hatena migration](docs/spec/06-migration.md) | Inventory, pairing, links/assets, checkpoints and conflicts; [implemented inventory, plan and apply](docs/implementation/hatena.md) |
 | [Acceptance](docs/spec/07-acceptance.md) | Traceable implementation gates and fixture semantics |
 | [References](docs/spec/08-references.md) | Primary platform documentation reviewed for the design |
 | [GitHub Action](https://github.com/ymmt2005/cfgb-action#readme) | CLI setup Action documentation, inputs/outputs and installation |

@@ -115,13 +115,15 @@ unrelated successful entries but must preserve every conflicting baseline.
 | Rerun condition | Behavior |
 | --- | --- |
 | Source unchanged and target matches last target hash | Skip, byte-identical no-op |
-| Source unchanged but target edited by human | Preserve target; report local edit |
-| Source changed and target still matches last write | Produce replacement plan, apply after review |
+| Source unchanged but target edited (or deleted) by human | Preserve target; report local edit |
+| Target still matches last write, and the source or the proposal changed | Produce replacement plan, apply after review |
+| Target already holds the proposed bytes | Record the pair; write nothing but missing images |
 | Source changed and target also edited | Conflict; preserve target and prior manifest/hash pair; emit separate report/proposal |
 | New source but target path occupied without matching provenance | Conflict, never overwrite or create a manifest/ownership entry |
 | Partial prior apply | Resume from journal; verify every existing target before continuing |
 
-Perform changes in a clean worktree, stage/journal each transaction, then atomic
+Work in a clean worktree so that the result can be reviewed as one diff (apply
+does not check Git status); stage/journal each transaction, then atomic
 rename and manifest update. Keep enough preconditions to recover between a target
 write and a manifest write. Recovery must verify journal preconditions before
 recording a successful paired baseline; otherwise preserve the prior record and

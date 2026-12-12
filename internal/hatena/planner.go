@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,7 +18,6 @@ import (
 
 type planner struct {
 	cfg         *config.File
-	contentRoot string
 	siteURL     string
 	now         time.Time
 	decisions   Decisions
@@ -58,6 +55,14 @@ type variant struct {
 	headings  []string
 	anchors   []string
 	urls      []urlRef
+
+	// Set by classifyTargets: the staged article bytes and what applying
+	// them means for the current target and manifest.
+	file     []byte
+	action   string
+	reason   string
+	observed string
+	last     *ManifestEntry
 }
 
 type urlRef struct {
@@ -75,10 +80,10 @@ func decisionError(format string, args ...any) error {
 
 // newPlanner checks decisions against the snapshot and settles groups, slugs,
 // article keys, routes and topics. Errors are *build.ExitError values.
-func newPlanner(cfg *config.File, contentRoot string, snapshot loadedSnapshot, d Decisions) (*planner, error) {
+func newPlanner(cfg *config.File, snapshot loadedSnapshot, d Decisions) (*planner, error) {
 	entries := snapshot.entries
 	p := &planner{
-		cfg: cfg, contentRoot: contentRoot, now: time.Now(), decisions: d,
+		cfg: cfg, now: time.Now(), decisions: d,
 		siteURL:   strings.TrimRight(cfg.Site.BaseURL, "/"),
 		entryDecs: map[string]EntryDecision{}, owned: map[string]bool{},
 		byID: map[string]*variant{}, urlIndex: map[string]*variant{}, sourceHosts: map[string]bool{},
@@ -217,7 +222,9 @@ func newPlanner(cfg *config.File, contentRoot string, snapshot loadedSnapshot, d
 				v.note("review", "no-summary", "no summary; publication requires one")
 			}
 		}
-		slices.SortFunc(g.variants, func(a, b *variant) int { return cmp.Compare(a.entry.Locale, b.entry.Locale) })
+		slices.SortFunc(g.variants, func(a, b *variant) int {
+			return compareLocales(a.entry.Locale, b.entry.Locale, cfg.Site.DefaultLocale)
+		})
 		if g.key == "" {
 			g.key = p.derivedKey(g)
 		} else if err := checkArticleKey(g.key); err != nil {
@@ -231,14 +238,6 @@ func newPlanner(cfg *config.File, contentRoot string, snapshot loadedSnapshot, d
 				Message: fmt.Sprintf("article key %q is used by more than one group", g.key)})
 		}
 		keys[g.key] = true
-		for _, v := range g.variants {
-			target := filepath.Join(contentRoot, "posts", filepath.FromSlash(g.key), v.entry.Locale+".md")
-			if _, err := os.Lstat(target); err == nil {
-				v.note("blocker", "target-exists", "%s already exists", target)
-			} else if !os.IsNotExist(err) {
-				return nil, &build.ExitError{Code: 3, Err: fmt.Errorf("check target: %w", err)}
-			}
-		}
 	}
 	// Stable, so the first of groups sharing a key stays first.
 	slices.SortStableFunc(p.groups, func(a, b *group) int { return cmp.Compare(a.key, b.key) })

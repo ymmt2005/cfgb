@@ -34,8 +34,19 @@ type sidecar struct {
 	Variants      map[string]sidecarVariant `json:"variants"`
 }
 
+// sidecarVariant holds one locale's provenance. Summary is written by
+// summary generation; apply keeps it when it updates Import.
 type sidecarVariant struct {
-	Import importRecord `json:"import"`
+	Summary *summaryRecord `json:"summary,omitempty"`
+	Import  *importRecord  `json:"import,omitempty"`
+}
+
+type summaryRecord struct {
+	SourceHash    string `json:"sourceHash"`
+	OutputHash    string `json:"outputHash"`
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	PromptVersion string `json:"promptVersion"`
 }
 
 type importRecord struct {
@@ -114,24 +125,17 @@ func (p *planner) write(out string, result *MigrationPlan) (err error) {
 		article := &result.Articles[i]
 		side := sidecar{SchemaVersion: 1, Variants: map[string]sidecarVariant{}}
 		for j, v := range g.variants {
-			raw, err := v.articleFile()
-			if err != nil {
+			if err := put(path.Join("content", article.Variants[j].File.Path), v.file); err != nil {
 				return err
 			}
-			rel := path.Join("posts", g.key, v.entry.Locale+".md")
-			if err := put(path.Join("content", rel), raw); err != nil {
-				return err
-			}
-			article.Variants[j].File = PlannedFile{Path: rel, SHA256: digest(raw)}
-			side.Variants[v.entry.Locale] = sidecarVariant{Import: importRecord{
+			side.Variants[v.entry.Locale] = sidecarVariant{Import: &importRecord{
 				Provider: "hatena", SourceID: v.entry.ID, SourceURL: v.entry.AlternateURL, SourceHash: v.entry.sourceHash(),
 			}}
 		}
-		raw, err := json.MarshalIndent(side, "", "  ")
+		raw, err := indentJSON(side)
 		if err != nil {
 			return err
 		}
-		raw = append(raw, '\n')
 		rel := path.Join("posts", g.key, ".cfgb.json")
 		if err := put(path.Join("content", rel), raw); err != nil {
 			return err
@@ -168,7 +172,7 @@ func (p *planner) write(out string, result *MigrationPlan) (err error) {
 		return err
 	}
 	// plan.json is written last; its presence marks a complete plan.
-	return writeAtomically(filepath.Join(out, PlanFile), append(raw, '\n'))
+	return writeAtomically(out, PlanFile, append(raw, '\n'))
 }
 
 // quote renders a YAML double-quoted scalar; JSON strings are valid YAML.
@@ -193,6 +197,7 @@ func (p *planner) reviewReport(result *MigrationPlan) []byte {
 	fmt.Fprintf(&b, "# Hatena migration review\n\n")
 	fmt.Fprintf(&b, "Snapshot captured %s. %d articles, %d excluded entries, %d blockers.\n\n",
 		result.Snapshot.CapturedAt.Format(time.RFC3339), len(result.Articles), len(result.Excluded), len(result.Blockers))
+	fmt.Fprintf(&b, "Against the current content and %s, apply would: %s.\n\n", ManifestPath, result.actionSummary())
 	if len(result.Blockers) > 0 {
 		fmt.Fprintf(&b, "## Blockers\n\napply refuses this plan until these are resolved.\n\n")
 		for _, f := range result.Blockers {
@@ -215,7 +220,11 @@ func (p *planner) reviewReport(result *MigrationPlan) []byte {
 			if file == "" {
 				file = "not staged: its article key is used by another group"
 			}
-			fmt.Fprintf(&b, "- %s %s: %s\n  %s -> %s\n", v.Locale, quote(v.Title), file, v.SourceURL, v.TargetURL)
+			action := v.Action
+			if v.Reason != "" {
+				action += " (" + v.Reason + ")"
+			}
+			fmt.Fprintf(&b, "- %s %s: %s, %s\n  %s -> %s\n", v.Locale, quote(v.Title), file, action, v.SourceURL, v.TargetURL)
 			info := 0
 			for _, f := range v.Findings {
 				if f.Level == "info" {
@@ -319,4 +328,16 @@ func (p *planner) assetBytes(a PlanAsset) ([]byte, error) {
 		return nil, fmt.Errorf("asset %s was not fetched", a.SourceURL)
 	}
 	return raw, nil
+}
+
+// actionSummary counts the planned variants by apply action.
+func (m *MigrationPlan) actionSummary() string {
+	counts := map[string]int{}
+	for _, a := range m.Articles {
+		for _, v := range a.Variants {
+			counts[v.Action]++
+		}
+	}
+	return fmt.Sprintf("create %d, replace %d, record %d, leave %d unchanged, keep %d local edits, report %d conflicts",
+		counts[actionCreate], counts[actionReplace], counts[actionRecord], counts[actionUnchanged], counts[actionLocalEdit], counts[actionConflict])
 }

@@ -239,6 +239,13 @@ For changes crossing repositories, keep ownership explicit:
   Assess Copilot comments independently, including "Previously missed" items;
   check adjacent consumers when fixing a shared contract. State concrete triggers
   and effects, without inventing a threat model for an ordinary static site.
+- Weigh a finding's likelihood and impact against the code, tests and review
+  surface a fix adds. Fix what affects real use or can silently lose data or
+  corrupt output. For a minor or rare case, especially in a one-time tool such
+  as the Hatena migration, prefer stating a constraint or limitation in the
+  relevant documentation, and reply that it is documented there. A documented
+  limitation states what is not handled; enforcing it in code is a new rule
+  that needs approval as described above.
 - Add regression tests that fail before a fix. Exercise error paths with failing
   readers/writers/closers and real filesystem failures where appropriate. Avoid
   global mutable test hooks, sleeps, duplicated implementation logic, impossible
@@ -269,7 +276,7 @@ go build ./...
 go vet ./...
 go tool staticcheck ./...
 go tool errcheck -blank -ignore 'fmt:a^' ./...
-go test ./... -skip '^TestExample(Corpus|StaticHost|HatenaPlan)$'
+go test ./... -skip '^TestExample(Corpus|StaticHost|HatenaPlan|HatenaApply)$'
 ```
 
 `errcheck` is pinned as a Go tool. `-blank` checks explicit error discards;
@@ -302,7 +309,7 @@ example:
 CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
   go test ./internal/hatena -run '^TestExampleHatenaInventory$' -count=1
 CFGB_EXAMPLE=/path/to/pinned/cfgb-example CFGB_REQUIRE_EXAMPLE=1 \
-  go test ./internal/hatena -run '^TestExampleHatenaPlan$' -count=1
+  go test ./internal/hatena -run '^TestExampleHatena(Plan|Apply)$' -count=1
 node --test renderer/tests/hatena-migration.test.mjs
 ```
 

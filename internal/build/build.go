@@ -712,15 +712,15 @@ func stageContent(cfg *config.File, snapshot string) (contentRoot, topicsFile, l
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	base := filepath.Dir(cfg.Path())
-	content, err := repoRelative(cfg.Root(), base, cfg.Content.Root)
+	content, err := RepoRelative(cfg.Root(), base, cfg.Content.Root)
 	if err != nil {
 		return "", "", "", err
 	}
-	topics, err := repoRelative(cfg.Root(), base, cfg.Content.Topics)
+	topics, err := RepoRelative(cfg.Root(), base, cfg.Content.Topics)
 	if err != nil {
 		return "", "", "", err
 	}
-	cards, err := repoRelative(cfg.Root(), base, cfg.Content.Linkcards)
+	cards, err := RepoRelative(cfg.Root(), base, cfg.Content.Linkcards)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -746,9 +746,10 @@ func stageContent(cfg *config.File, snapshot string) (contentRoot, topicsFile, l
 	return contentDest, topicsDest, cardsDest, nil
 }
 
-// repoRelative converts a config path into a name for os.Root. Absolute paths
-// are expressed relative to the repository. Escapes are left for Root to reject.
-func repoRelative(repo, base, value string) (string, error) {
+// RepoRelative converts a config path, relative to base, into a name under an
+// os.Root of repo. Absolute paths are expressed relative to the repository.
+// Escapes are left for Root to reject.
+func RepoRelative(repo, base, value string) (string, error) {
 	abs := value
 	if !filepath.IsAbs(value) {
 		abs = filepath.Join(base, value)
@@ -771,7 +772,7 @@ func stageSiteImage(cfg *config.File, snapshot string) (dest string, err error) 
 		return "", err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	name, err := repoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Site.Image)
+	name, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Site.Image)
 	if err != nil {
 		return "", err
 	}
@@ -896,7 +897,7 @@ func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkc
 			Label string `json:"label"`
 		}{Label: item.Label}
 	}
-	repositoryContentRoot, err := repoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Root)
+	repositoryContentRoot, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Root)
 	if err != nil {
 		return err
 	}
