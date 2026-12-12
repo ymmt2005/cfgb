@@ -12,7 +12,7 @@ import (
 
 func TestToolchainProbePreservesCause(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	_, err := checkToolchain(releasePins{NodeRange: ">=24.15.0 <25 || >=26.0.0"})
+	_, err := checkToolchain(releasePins{NodeRange: ">=26.12.0"})
 	if !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("missing Node cause was discarded: %v", err)
 	}
@@ -23,16 +23,16 @@ func TestNodeRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const constraint = ">=24.15.0 <25 || >=26.0.0"
+	const constraint = ">=26.12.0"
 	if pins.NodeRange != constraint {
 		t.Fatalf("nodeRange = %s", pins.NodeRange)
 	}
-	for _, version := range []string{"24.15.0", "24.21.0", "26.0.0", "26.10.0", "27.1.0"} {
+	for _, version := range []string{"26.12.0", "26.15.0", "27.1.0"} {
 		if !nodeInRange(version, constraint) {
 			t.Errorf("%s should be allowed", version)
 		}
 	}
-	for _, version := range []string{"24.14.9", "25.0.0", "25.9.0", "22.23.3", "20.19.0", "24.15.0-rc.1", "24.21.0-rc.1", "25.0.0-rc.1", "26.0.0-rc.1", "12.0.0garbage", "24.15"} {
+	for _, version := range []string{"26.11.9", "24.24.0", "25.9.0", "22.23.3", "26.12.0-rc.1", "26.15.0-rc.1", "12.0.0garbage", "26.15"} {
 		if nodeInRange(version, constraint) {
 			t.Errorf("%s should be rejected", version)
 		}
@@ -103,7 +103,7 @@ func TestReleasePins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pins.WranglerVersion != "4.147.0" || pins.RendererVersion != "0.1.0" {
+	if pins.CfVersion != "1.1.0" || pins.RendererVersion != "0.1.0" {
 		t.Fatalf("pins = %+v", pins)
 	}
 	if worker.CompatibilityDate != "2026-09-22" {

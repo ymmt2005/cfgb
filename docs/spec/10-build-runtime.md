@@ -37,18 +37,17 @@ not read from articles or PR-controlled scripts:
 | --- | --- |
 | `CFGB_VERSION` | Exact reviewed release tag, e.g. `vX.Y.Z`; no latest/range |
 | `CFGB_SHA256` | Reviewed 64-character lowercase SHA-256 for that executable |
-| `NODE_VERSION` | Exact Node release inside `>=24.15.0 <25` or `>=26.0.0`. Node 24.21.0 is the tested Active LTS. Install npm >= 12 separately; these lines bundle npm 11 |
+| `NODE_VERSION` | Exact Node release inside `>=26.12.0`. Node 26.15.0 is the tested Active LTS. Install npm >= 12 separately; Node 26 bundles npm 11 |
 | `SKIP_DEPENDENCY_INSTALL` | `1`; CFGB owns dependency installation outside the content checkout |
 
 The CFGB executable embeds the renderer `package.json` and `package-lock.json`,
 and the build copies those files into the workspace. `engines.node` is the Node
 range. npm >= 12.0.0 is the installer floor. The tested Node and npm releases
-are `24.21.0` and `12.2.0`; the manifest records them. The exact `wrangler` dependency is the
-Wrangler pin, and it must be at least 4.135.0. `workerCompatibilityDate` is the
+are `26.15.0` and `12.2.0`; the manifest records them. The exact `cf` dependency
+is the Cloudflare CLI pin. `workerCompatibilityDate` is the
 Workers runtime date pinned with the Worker source, in `YYYY-MM-DD` form. The
-lockfile is the dependency pin. A compatible Node range such as `24.x` is
-illustrative, not an already selected runtime. The actual versions are verified
-when releasing CFGB.
+lockfile is the dependency pin. The actual versions are verified when releasing
+CFGB.
 
 The Build command first downloads the pinned binary into a temporary file,
 verifies the independently configured digest, installs it under
@@ -112,9 +111,8 @@ valid semantic versions. Comparison uses semantic version precedence, so a
 prerelease is lower than the same numbered release and does not satisfy a
 stable range, including a prerelease whose numeric version is above the floor. Malformed output, including a numeric prefix with trailing junk,
 is rejected before the range is applied. Workers Builds uses `NODE_VERSION` to provision
-Node 24.15.0 or newer on the Node 24 line, or Node 26.0.0 or newer. Node 25 is
-outside npm 12's supported engines. Node 24 (Krypton) is the tested Active LTS
-release. Node 26 and newer are accepted. These releases bundle npm 11, so the
+Node 26.12.0 or newer, the oldest Node 26 release the pinned `cf` supports.
+Node 26 (Lithium) is the tested Active LTS release. It bundles npm 11, so the
 environment also installs npm >= 12. Other environments do the same.
 
 The build installs with `npm ci` and runs tools with `npm exec`; npm is the only
@@ -155,7 +153,7 @@ of the build environment also ends its lifetime.
 Preflight failures and upload `--dry-run` invocations retain the build session; an actual
 upload attempt consumes it whether it succeeds or fails. The workspace contains
 extracted package and lockfile sources, `npm ci` dependencies, including the
-pinned Wrangler, and private session metadata. The renderer `package.json`
+pinned `cf`, and private session metadata. The renderer `package.json`
 `allowScripts` field permits install scripts for `esbuild` and `workerd`. sharp
 0.35 has no install script. Every other dependency install script stays blocked.
 Dependency installation is allowed network access;
@@ -167,9 +165,11 @@ workspace state.
 
 Session metadata records the workspace basename, the original raw build
 identifier when present, and the installed tool versions. Upload resolves the
-recorded basename under the shared temp directory and invokes Wrangler by its
+recorded basename under the shared temp directory and invokes `cf` by its
 workspace path. A difference in source commit, branch, or build identifier
-leaves that lookup unchanged. Never use a global Wrangler or unpinned npx resolution.
+leaves that lookup unchanged. Never use a global `cf` or unpinned npx resolution.
+`cf` otherwise hands a command to another `cf` package that Node resolves from
+its working directory, so upload runs it with `CF_DELEGATION=1`.
 
 Same-build uploads require that workspace. Missing or corrupt workspace state fails
 with `E_TOOLCHAIN`, exit 2; no silent different-version fallback. The
@@ -183,80 +183,86 @@ rebuild. Record a fresh local session for the recreated toolchain. The supplied
 artifact, including its diagnostic metadata, stays unchanged.
 
 Upload rechecks the actual Node version against the recorded supported range
-and verifies the exact installed Wrangler. Build observations remain diagnostic;
+and verifies the exact installed `cf`. Build observations remain diagnostic;
 another compatible Node version can run the retained upload toolchain. Upload
-invokes Wrangler directly through Node and does not invoke or require npm.
+invokes `cf` directly through Node and does not invoke or require npm.
 A future recreated upload session would need npm to recreate its frozen
 dependencies, while recording that session's runtime separately. The
 manifest's `toolchain` records `nodeRange`, `testedNodeVersion`, `npmVersion`,
-`wranglerVersion`, `workerCompatibilityDate`, `rendererVersion`, and observed
+`cfVersion`, `workerCompatibilityDate`, `rendererVersion`, and observed
 `nodeVersion` and `observedNpmVersion`. `nodeRange` is the renderer's
-`engines.node`. `wranglerVersion` is its exact `wrangler` dependency.
+`engines.node`. `cfVersion` is its exact `cf` dependency.
 `workerCompatibilityDate` is the date pinned with the Worker source.
 A build records the observed npm version and requires npm >= 12.0.0.
-Observed Wrangler must match its exact required
-version. The artifact's `workerCompatibilityDate` must match the release pin
-used to generate Wrangler configuration. A mismatch fails with `E_ARTIFACT`, exit 1.
+Observed `cf` must match its exact required version. The artifact's
+`workerCompatibilityDate` and `cfVersion` must match the release pins used to
+generate the Build Output. A mismatch fails with `E_ARTIFACT`, exit 1.
 
-## Generated Wrangler runtime configuration
+## Generated Build Output
 
 The CFGB release pins `workerCompatibilityDate` with its Worker source and pins
-Wrangler in the renderer package manifest. The artifact records both. Release
+`cf` in the renderer package manifest. The artifact records both. Release
 testing covers that exact runtime date for production and preview.
 Build/deploy/preview must not derive the date from their execution date, the source
 commit date or the current platform default. Changing it requires a reviewed,
-tested CFGB release. A missing `engines.node`, or a Wrangler dependency that is
-not an exact version of at least 4.135.0, fails `E_TOOLCHAIN`, exit 2. An
-artifact whose `workerCompatibilityDate` differs from the release pin fails
-`E_ARTIFACT`, exit 1.
+tested CFGB release. A missing `engines.node`, or a `cf` dependency that is not
+an exact version, fails `E_TOOLCHAIN`, exit 2. An artifact whose
+`workerCompatibilityDate` differs from the release pin fails `E_ARTIFACT`, exit 1.
 
-Generate temporary Wrangler configuration with top-level `compatibility_date`
-equal to that pinned value, `workers_dev: false`, and an explicit `previews: {}`.
-Production deployment explicitly sets `preview_urls: false`. Do not rely on dashboard state or defaults.
-The canonical custom domain remains the public production origin.
-A private preview upload may set `preview_urls: true` only after the mandatory Access
-preflight verifies protection. That setting also enables Version URLs; include
-them in the coverage checks together with Preview/deployment URLs. Production
-`workers.dev` remains disabled. Enabling URLs is separate from authorizing access.
-Keep `assets` at the top level, including the `ASSETS` binding and selective
-Worker-first routing from the delivery specification. V1 has no Preview-specific
-vars, secrets or storage bindings; the empty Preview object is sufficient for
-this runtime. If such bindings are added in a future release, their Preview-safe
-configuration requires a separate reviewed contract. Access remains mandatory;
-an empty `previews` object does not provide privacy protection.
+Upload stages the artifact as `cf` Build Output version 1 in a temporary upload
+directory, `.cloudflare/output/v1/`, and runs the pinned `cf` there with
+`--prebuilt`, so `cf` uploads the Worker module as built and does not bundle or
+build anything. `config.json` names CFGB as the producer, carries the account
+ID, and records `buildContext.isPreview`. The default Worker's
+`worker.config.json` sets `compatibilityDate` to the pinned value,
+`workersDev: false`, the `ASSETS` binding, selective Worker-first routing from
+the delivery specification, and a complete module manifest whose main module is
+the artifact's `worker/index.js`, copied to `bundle/index.js`. The site is
+copied to `assets/`. Production sets `previewUrls: false` and the canonical
+custom domain in `domains`. Do not rely on dashboard state or defaults.
+A private preview upload sets `previewUrls: true` and `isPreview: true` only
+after the mandatory Access preflight verifies protection, and never names the
+production domain. That setting also enables Version URLs; include them in the
+coverage checks together with Preview/deployment URLs. Production `workers.dev`
+remains disabled. Enabling URLs is separate from authorizing access. V1 has no
+Preview-specific vars, secrets or storage bindings. If such bindings are added
+in a future release, their Preview-safe configuration requires a separate
+reviewed contract.
 
-Illustrative required runtime fields (not a complete deployment configuration,
-and not a claim that this date is already tested for a released CFGB Worker):
+The Build Output format is read strictly by `cf`: an unknown field fails before
+any upload. CFGB writes the fields of the pinned `cf` release; changing the pin
+requires checking the format again.
 
-```json
-{
-  "compatibility_date": "2026-10-03",
-  "workers_dev": false,
-  "preview_urls": false,
-  "previews": {}
-}
-```
+Production runs `cf deploy --prebuilt --force`. `--force` replaces remote
+changes made to the Worker outside CFGB; without it `cf` refuses to upload in
+CI after such changes.
 
 Use the same pinned date for retained and recreated upload toolchains. Validate
-the generated configuration with the pinned Wrangler during release acceptance,
-and assert production explicitly disables Preview/Version URLs. Verify the
-canonical custom domain remains public and the ordinary production workers.dev
-route is disabled. For preview uploads, also verify their enabled
-Preview/Version URLs deny anonymous access through the reviewed Access policy.
-Test a fresh Worker and an existing Worker whose URL settings were previously
-different.
-No Wrangler configuration or runtime-date override belongs in a content repository.
+the Build Output with the pinned `cf` during release acceptance, and assert
+production explicitly disables Preview/Version URLs. Verify the canonical custom
+domain remains public and the ordinary production workers.dev route is disabled.
+For preview uploads, also verify their enabled Preview/Version URLs deny
+anonymous access through the reviewed Access policy. Test a fresh Worker and an
+existing Worker whose URL settings were previously different.
+No Build Output, Cloudflare configuration or runtime-date override belongs in a
+content repository.
 
 ## Artifact checks
 
 Upload checks that `site/`, `worker/index.js`, and `build-manifest.json` are
 present, that the artifact format is one this release can upload, and that the
 recorded `workerCompatibilityDate` matches the release pin used to generate
-Wrangler configuration. It also checks the Node and Wrangler
-versions required to run that toolchain, the publication snapshot against the
+the Build Output. It also checks the Node and `cf` versions required to run that toolchain, the publication snapshot against the
 command's date rule, the current invocation's branch, and Preview Access. The
 upload sends the supplied bytes. An edit made after the build remains in that
 upload. CFGB does not rebuild the site during upload.
+
+`site/` must contain no symbolic links. Deploy and preview fail with
+`E_ARTIFACT`, exit 1, before any upload and keep the toolchain session. `cf`
+Build Output permits no symbolic links, and `cfgb build` creates none, so only
+an edit after the build can add one; the project owner chose to reject them
+rather than copy what they point to. Replace a link with the file or directory
+it points to.
 
 The workspace basename locates the installed toolchain for a same-environment
 upload. Its lifetime and cleanup rules are unchanged. A missing or corrupt
@@ -307,12 +313,9 @@ Production compares the current invocation's branch with
 `deploy.productionBranch` (parser default `main`). Preview requires a different
 branch. A wrong branch fails before upload with `E_DEPLOY_TARGET`, exit 1.
 Align the platform's production branch and branch protection with the configured
-value. Pass the current branch to the pinned Wrangler Preview adapter, derive
-its Preview name using the pinned Wrangler naming behavior, and pass that name
-explicitly with `--name`. Derive the name from that branch rather than from a
-detached HEAD or a temporary workspace. Reject invalid or colliding names and
-verify the branch and name mapping against the pinned Wrangler during
-implementation. A transferred artifact keeps the build UUID already stored in
+value. Pass the current branch to `cf previews deploy` explicitly with
+`--preview-name`, rather than letting `cf` read it from a detached HEAD or the
+temporary upload directory. `cf` derives the Preview's slug from that name. A transferred artifact keeps the build UUID already stored in
 its manifest. Upload leaves that file unchanged.
 
 The manifest also records `publications`: each variant's article key, locale,
@@ -324,7 +327,7 @@ a hash of source content.
 
 Before relying on this integration, test the bootstrap and separate command shells
 in a disposable Workers Build: exact binary hash reuse of the CFGB executable,
-retained session and Wrangler, Node and npm version checks, no toolchain files in the artifact, a detached HEAD that records an
+retained session and `cf`, Node and npm version checks, no toolchain files in the artifact, a detached HEAD that records an
 available CI branch, and opaque build-ID and session isolation. Missing, partial,
 and differing diagnostic metadata stay successful, as does a dirty checkout.
 Test transferred-artifact upload toolchain recreation separately, asserting

@@ -16,8 +16,8 @@ The Build command bootstraps a reviewed, pinned CFGB binary under
 verified executable by absolute path; PATH exports need not survive command
 shells. The [build runtime contract](10-build-runtime.md) defines the exact release
 asset, independent SHA-256 pin, install sequence and retained toolchain session. CFGB
-pins its renderer dependencies and Wrangler in its embedded lockfile; Worker
-Previews require Wrangler **4.135.0 or newer**. Verify platform compatibility when
+pins its renderer dependencies and the Cloudflare CLI, `cf`, in its embedded
+lockfile. Verify platform compatibility when
 implementation starts and when upgrading the pinned toolchain.
 
 | Workers Builds setting | Command | Responsibility |
@@ -42,12 +42,11 @@ present, including a branch name for a detached checkout. A missing or differing
 value stays in the manifest only as a diagnostic and leaves the command
 successful. The manifest carries no configuration, input, or output hashes.
 npm >= 12 is
-the installer. `NODE_VERSION` must be Node 24.15.0 or newer on the Node
-24 line, or Node 26.0.0 or newer. Node 25 is outside that set. These releases
-bundle npm 11, so the build environment installs npm >= 12 separately.
+the installer. `NODE_VERSION` must be Node 26.12.0 or newer. Node 26 bundles
+npm 11, so the build environment installs npm >= 12 separately.
 npm is checked at runtime. Node itself is not pinned by
 the lockfile. The workspace is a fresh `cfgb-build-*` directory. Its basename is
-`toolchainSessionId`. The installed Wrangler survives through the same build's
+`toolchainSessionId`. The installed `cf` survives through the same build's
 upload command, which finds the directory by joining `os.TempDir()` with that
 basename, and the workspace is excluded from the deployable artifact. Actual upload
 removes the workspace when it finishes or fails; preflight failures and dry runs
@@ -55,7 +54,7 @@ retain it.
 Upload accepts the supplied artifact, including one from a dirty checkout and
 one whose site bytes were edited after the build. Generated output stays out of
 the dirty record. CFGB uploads those bytes without rebuilding or changing them.
-Required files, artifact format, and the runtime versions needed for Wrangler
+Required files, artifact format, and the runtime versions needed for `cf`
 remain checks.
 
 CFGB v1 treats CI artifact storage, transfer, and the deployment environment as
@@ -73,12 +72,12 @@ current invocation's branch must equal `deploy.productionBranch`
 `validate --publish` merge check fails. Preview requires a non-production branch.
 Use the trusted environment variables defined in the CLI specification for the
 Cloudflare account, Worker target and upload token. Do not commit credentials or
-account-specific deployment configuration. CFGB generates temporary Wrangler
-configuration for the reviewed deployment target; authors do not run Astro,
-Pagefind or Wrangler directly.
-The generated config uses release-pinned `workerCompatibilityDate` as its
-top-level `compatibility_date` and always includes `workers_dev: false` and
-`previews: {}`. Production deployment sets `preview_urls: false`. Private
+account-specific deployment configuration. CFGB generates temporary `cf` Build
+Output for the reviewed deployment target; authors do not run Astro, Pagefind
+or `cf` directly.
+The generated Worker configuration uses release-pinned `workerCompatibilityDate`
+as its `compatibilityDate` and always includes `workersDev: false`. Production
+deployment sets `previewUrls: false`. Private
 preview enables Preview/Version URLs only after the mandatory Access verification
 below.
 Assets remain top-level. See the runtime contract for the required fields;
@@ -89,7 +88,7 @@ The configured production origin is canonical. For an apex deployment, redirect
 `www` at the host/zone layer while preserving path/query, and disable
 the alternate production workers.dev origin through the explicit config setting.
 Preview/Version URLs remain disabled in the current production uploader. When
-the private-preview command enables `preview_urls`, Access protection
+the private-preview command enables `previewUrls`, Access protection
 must cover both Preview and Version URLs independently of the production domain.
 Do not redirect previews to production. Deployed source-commit metadata is
 diagnostic. Retain platform rollback to the last good Worker version. Runtime has no AI or Hatena credentials.
@@ -208,7 +207,8 @@ The read-only inspector never provisions or changes Access resources.
 `CFGB_CF_ACCESS_CLIENT_ID` and `CFGB_CF_ACCESS_CLIENT_SECRET` provide a dedicated
 Access service token for readiness checks. They are build-time secrets, not
 Worker bindings. `preview --dry-run` performs the same metadata inspection and
-local Wrangler validation with no URL-setting change or upload. A real preview
+a local `cf` dry run, which checks only its arguments, with no URL-setting
+change or upload. A real preview
 then enables the Worker's Preview URL setting through the Worker API while
 keeping production `workers.dev` disabled. Production deploy still disables
 Preview/Version URLs, so a later preview repeats the gate before enabling them.
@@ -240,10 +240,10 @@ be committed to a public content repository.
 
 ## Locale Worker and Static Assets
 
-CFGB's embedded Worker handles only locale negotiation. Generated Wrangler
-configuration uses selective `run_worker_first` for `/` and `/__locale`, binds
-`ASSETS`, sets `html_handling = "auto-trailing-slash"` and
-`not_found_handling = "404-page"`. All other requests use Static Assets routing;
+CFGB's embedded Worker handles only locale negotiation. Generated Worker
+configuration uses selective `runWorkerFirst` for `/` and `/__locale`, binds
+`ASSETS`, sets `htmlHandling: "auto-trailing-slash"` and
+`notFoundHandling: "404-page"`. All other requests use Static Assets routing;
 if a request reaches Worker code it delegates to `ASSETS.fetch(request)`
 unchanged. Prefixed deployments mount files at their public URL paths, so
 delegation must preserve the hosting prefix. Both the slashless and

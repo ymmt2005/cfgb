@@ -106,10 +106,10 @@ publication snapshot for summaries and future timestamps. The current checkout's
 branch controls the production gate; recorded commits, branches and dirty state
 are diagnostics.
 
-`--dry-run` uses the installed Wrangler to check the generated upload without
+`--dry-run` uses the installed Cloudflare CLI, `cf`, to check the generated upload without
 publishing and does not require an API token. It retains the build toolchain for
 the real upload. Build and deploy must share the same temporary filesystem and use
-a compatible Node version; deployment uses the build's pinned Wrangler directly
+a compatible Node version; deployment uses the build's pinned `cf` directly
 and does not invoke npm.
 An actual upload consumes that temporary toolchain on success or failure. A
 missing session fails explicitly; recreating upload dependencies for transferred
@@ -148,8 +148,9 @@ cfgb preview --from dist
 `--from` and global `--config` work as for deploy. Preview allows future-dated
 articles and still requires summaries. It preserves the current Git branch as
 the Preview name, including on detached Workers Builds checkouts through
-`WORKERS_CI_BRANCH`. A dry run reads Cloudflare metadata and runs local Wrangler
-validation; it needs inspection credentials but makes no remote changes.
+`WORKERS_CI_BRANCH`. A dry run reads Cloudflare metadata and runs a local `cf`
+dry run, which checks only its arguments; it needs inspection credentials but
+makes no remote changes.
 
 After the Access gate passes, the command enables the Worker's Preview URLs,
 keeps production `workers.dev` off, and uploads the existing artifact. It reports
@@ -231,7 +232,7 @@ edited since; others are kept and reported. See the
 | [Acceptance](docs/spec/07-acceptance.md) | Traceable implementation gates and fixture semantics |
 | [References](docs/spec/08-references.md) | Primary platform documentation reviewed for the design |
 | [GitHub Action](https://github.com/ymmt2005/cfgb-action#readme) | CLI setup Action documentation, inputs/outputs and installation |
-| [Build runtime](docs/spec/10-build-runtime.md) | Workers Builds bootstrap, Node/npm/Wrangler lifecycle, and diagnostic build metadata |
+| [Build runtime](docs/spec/10-build-runtime.md) | Workers Builds bootstrap, Node/npm/`cf` lifecycle, and diagnostic build metadata |
 
 [JSON Schemas](schemas/) are optional standalone/editor validation aids; YAML
 loading uses typed Go decoding, without a Schema gate. Existing specification

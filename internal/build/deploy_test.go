@@ -54,7 +54,7 @@ func deployFixture(t *testing.T) (DeployOptions, deployManifest, string) {
 	m := deployManifest{SchemaVersion: 1, ToolchainSessionID: filepath.Base(workspace), Checks: []string{"render", "pagefind"}, Publications: []publicationRecord{{ArticleKey: "article", Locale: "en", Summary: "Summary", PublishedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}}}
 	m.Toolchain.NodeRange = pins.NodeRange
 	m.Toolchain.NodeVersion = testedNodeVersion
-	m.Toolchain.WranglerVersion = pins.WranglerVersion
+	m.Toolchain.CfVersion = pins.CfVersion
 	m.Toolchain.WorkerCompatibilityDate = worker.CompatibilityDate
 	writeDeployManifest(t, artifact, m)
 	t.Setenv("CFGB_CF_WORKER_NAME", "example-worker")
@@ -82,7 +82,7 @@ func TestDeployUploadsEditedArtifactAndCleansSessions(t *testing.T) {
 			opts.DryRun = dryRun
 			artifact := filepath.Join(opts.Dir, opts.From)
 			// Upload does not need an installer or the build's exact Node patch.
-			manifest.Toolchain.NodeVersion = "26.10.0"
+			manifest.Toolchain.NodeVersion = "26.12.0"
 			writeDeployManifest(t, artifact, manifest)
 			original, err := os.ReadFile(filepath.Join(artifact, "build-manifest.json"))
 			if err != nil {
@@ -92,39 +92,41 @@ func TestDeployUploadsEditedArtifactAndCleansSessions(t *testing.T) {
 				t.Setenv("CLOUDFLARE_API_TOKEN", "")
 			}
 			calls := 0
-			var configPath string
+			var uploadDir string
+			cf := filepath.Join(workspace, "renderer", "node_modules", "cf", "bin", "cf")
 			upload := func(dir string, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
 				calls++
-				if dir != filepath.Join(workspace, "renderer") || name != "node" || args[0] != filepath.Join(dir, "node_modules", "wrangler", "bin", "wrangler.js") {
+				if name != "node" || args[0] != cf {
 					t.Fatalf("unexpected command: %s %s %v", dir, name, args)
 				}
 				if slices.Contains(args, "--version") {
-					_, err := io.WriteString(stdout, manifest.Toolchain.WranglerVersion+"\n")
+					_, err := io.WriteString(stdout, manifest.Toolchain.CfVersion+"\n")
 					return err
 				}
-				if len(args) < 5 || args[1] != "deploy" || args[2] != "--config" || args[4] != "--no-bundle" || slices.Contains(args, "--dry-run") != dryRun {
+				want := []string{cf, "deploy", "--prebuilt", "--force"}
+				if dryRun {
+					want = append(want, "--dry-run")
+				}
+				if !slices.Equal(args, want) {
 					t.Fatalf("upload arguments: %v", args)
 				}
-				configPath = args[3]
-				raw, err := os.ReadFile(configPath)
-				if err != nil {
-					t.Fatal(err)
+				uploadDir = dir
+				out := readBuildOutput(t, dir)
+				if out.Worker.PreviewURLs == nil || *out.Worker.PreviewURLs {
+					t.Fatalf("upload must explicitly disable unprotected Preview/Version URLs: %+v", out.Worker)
 				}
-				var conf struct {
-					Main        string `json:"main"`
-					PreviewURLs *bool  `json:"preview_urls"`
-					Assets      struct {
-						Directory string `json:"directory"`
-					} `json:"assets"`
-				}
-				if err := json.Unmarshal(raw, &conf); err != nil {
-					t.Fatal(err)
-				}
-				if conf.Main != filepath.Join(artifact, "worker", "index.js") || conf.Assets.Directory != filepath.Join(artifact, "site") {
-					t.Fatalf("configuration did not select supplied artifact: %s", raw)
-				}
-				if conf.PreviewURLs == nil || *conf.PreviewURLs {
-					t.Fatalf("upload must explicitly disable unprotected Preview/Version URLs: %s", raw)
+				for staged, supplied := range map[string]string{"bundle/index.js": "worker/index.js", "assets/en/index.html": "site/en/index.html"} {
+					got, err := os.ReadFile(filepath.Join(out.Dir, filepath.FromSlash(staged)))
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, err := os.ReadFile(filepath.Join(artifact, filepath.FromSlash(supplied)))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !bytes.Equal(got, want) {
+						t.Fatalf("Build Output %s differs from the supplied %s", staged, supplied)
+					}
 				}
 				return nil
 			}
@@ -134,7 +136,7 @@ func TestDeployUploadsEditedArtifactAndCleansSessions(t *testing.T) {
 			if calls != 2 {
 				t.Fatalf("expected version probe and upload, got %d calls", calls)
 			}
-			if _, err := os.Stat(filepath.Dir(configPath)); !os.IsNotExist(err) {
+			if _, err := os.Stat(uploadDir); !os.IsNotExist(err) {
 				t.Fatalf("upload workspace remained: %v", err)
 			}
 			_, err = os.Stat(workspace)
@@ -204,20 +206,20 @@ func TestDeployPreflightDoesNotUploadOrConsumeSession(t *testing.T) {
 func TestDeployFailurePreservesCauseAndRemovesWorkspaces(t *testing.T) {
 	opts, m, workspace := deployFixture(t)
 	failure := errors.New("remote upload failed")
-	var configPath string
+	var uploadDir string
 	err := deploy(opts, func(dir string, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
 		if slices.Contains(args, "--version") {
-			_, err := io.WriteString(stdout, m.Toolchain.WranglerVersion)
+			_, err := io.WriteString(stdout, m.Toolchain.CfVersion)
 			return err
 		}
-		configPath = args[3]
+		uploadDir = dir
 		return failure
 	})
 	var exit *ExitError
 	if !errors.Is(err, failure) || !errors.As(err, &exit) || exit.Code != 3 {
 		t.Fatalf("lost provider failure: %v", err)
 	}
-	for _, path := range []string{workspace, filepath.Dir(configPath)} {
+	for _, path := range []string{workspace, uploadDir} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("failure left workspace %s: %v", path, err)
 		}
@@ -252,21 +254,62 @@ func TestDeployMissingAndCorruptArtifact(t *testing.T) {
 	}
 }
 
-func TestDeployRejectsDifferentInstalledWrangler(t *testing.T) {
+func TestDeployRejectsDifferentInstalledCf(t *testing.T) {
 	opts, _, workspace := deployFixture(t)
 	err := deploy(opts, func(dir string, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
 		if !slices.Contains(args, "--version") {
-			t.Fatal("uploaded with a different Wrangler")
+			t.Fatal("uploaded with a different cf")
 		}
-		_, err := io.WriteString(stdout, "4.135.0\n")
+		_, err := io.WriteString(stdout, "1.0.0\n")
 		return err
 	})
 	var exit *ExitError
 	if !errors.As(err, &exit) || exit.Code != 2 || !strings.Contains(err.Error(), "E_TOOLCHAIN") {
-		t.Fatalf("Wrangler mismatch: %v", err)
+		t.Fatalf("cf mismatch: %v", err)
 	}
 	if _, err := os.Stat(workspace); err != nil {
 		t.Fatalf("version preflight consumed session: %v", err)
+	}
+}
+
+func TestDeployRejectsSymlinksInSite(t *testing.T) {
+	for _, tc := range []struct{ name, link, target, baseURL string }{
+		{"file inside site", "en/alias.html", "index.html", ""},
+		{"file outside site", "en/outside.html", "../../worker/index.js", ""},
+		{"absolute file", "en/absolute.html", "", ""},
+		{"directory", "ja", "en", ""},
+		{"prefixed site", "en/alias.html", "index.html", "https://example.invalid/blog/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, m, workspace := deployFixture(t)
+			artifact := filepath.Join(opts.Dir, opts.From)
+			if tc.baseURL != "" {
+				m.BaseURL = tc.baseURL
+				writeDeployManifest(t, artifact, m)
+			}
+			link := filepath.Join(artifact, "site", filepath.FromSlash(tc.link))
+			target := filepath.FromSlash(tc.target)
+			if target == "" {
+				target = filepath.Join(artifact, "site", "en", "index.html")
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			err := deploy(opts, func(dir string, stdout, stderr io.Writer, extra []string, name string, args ...string) error {
+				if !slices.Contains(args, "--version") {
+					t.Fatal("uploaded a site with a symbolic link")
+				}
+				_, err := io.WriteString(stdout, m.Toolchain.CfVersion+"\n")
+				return err
+			})
+			var exit *ExitError
+			if !errors.As(err, &exit) || exit.Code != 1 || !strings.Contains(err.Error(), "E_ARTIFACT") || !strings.Contains(err.Error(), "site/"+tc.link) {
+				t.Fatalf("symbolic link: %v", err)
+			}
+			if _, err := os.Stat(workspace); err != nil {
+				t.Fatalf("rejected artifact consumed session: %v", err)
+			}
+		})
 	}
 }
 
@@ -283,36 +326,82 @@ func TestDeployPrefixMountAndRuntimeConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	raw, err := wranglerConfig(cfg, m, artifact, t.TempDir(), "test-worker", "test-account")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var conf struct {
-		CompatibilityDate string         `json:"compatibility_date"`
-		WorkersDev        bool           `json:"workers_dev"`
-		PreviewURLs       *bool          `json:"preview_urls"`
-		Previews          map[string]any `json:"previews"`
-		Assets            struct {
-			Directory   string   `json:"directory"`
-			WorkerFirst []string `json:"run_worker_first"`
-			HTML        string   `json:"html_handling"`
-			NotFound    string   `json:"not_found_handling"`
-			Binding     string   `json:"binding"`
-		} `json:"assets"`
-	}
-	if err := json.Unmarshal(raw, &conf); err != nil {
-		t.Fatal(err)
-	}
-	if conf.CompatibilityDate != worker.CompatibilityDate || conf.WorkersDev || conf.PreviewURLs == nil || *conf.PreviewURLs || conf.Previews == nil || !slices.Equal(conf.Assets.WorkerFirst, []string{"/blog/", "/blog/__locale", "/blog"}) || conf.Assets.HTML != "auto-trailing-slash" || conf.Assets.NotFound != "404-page" || conf.Assets.Binding != "ASSETS" {
-		t.Fatalf("runtime config: %s", raw)
-	}
-	for path, want := range map[string]string{"blog/en/index.html": "edited site bytes", "_headers": "_headers", "_redirects": "_redirects", "404.html": "404.html", "blog/404.html": "404.html"} {
-		data, err := os.ReadFile(filepath.Join(conf.Assets.Directory, filepath.FromSlash(path)))
-		if err != nil || string(data) != want {
-			t.Fatalf("mounted %s: %q, %v", path, data, err)
+	for _, preview := range []bool{false, true} {
+		upload := t.TempDir()
+		if err := writeBuildOutput(cfg, m, artifact, upload, "test-worker", "test-account", preview); err != nil {
+			t.Fatal(err)
+		}
+		out := readBuildOutput(t, upload)
+		w := out.Worker
+		if w.Name != "test-worker" || w.CompatibilityDate != worker.CompatibilityDate || w.WorkersDev == nil || *w.WorkersDev || w.PreviewURLs == nil || *w.PreviewURLs != preview || !slices.Equal(w.Assets.RunWorkerFirst, []string{"/blog/", "/blog/__locale", "/blog"}) || w.Assets.HTMLHandling != "auto-trailing-slash" || w.Assets.NotFoundHandling != "404-page" || w.Env["ASSETS"]["type"] != "assets" || w.Manifest.MainModule != "index.js" {
+			t.Fatalf("runtime config (preview %t): %+v", preview, w)
+		}
+		// A preview never attaches the production custom domain.
+		if wantDomains := map[bool][]string{false: {"example.invalid"}, true: nil}[preview]; !slices.Equal(w.Domains, wantDomains) {
+			t.Fatalf("domains (preview %t): %v", preview, w.Domains)
+		}
+		if out.Root.Settings.AccountID != "test-account" || out.Root.BuildContext.IsPreview != preview {
+			t.Fatalf("root config (preview %t): %+v", preview, out.Root)
+		}
+		for path, want := range map[string]string{"blog/en/index.html": "edited site bytes", "_headers": "_headers", "_redirects": "_redirects", "404.html": "404.html", "blog/404.html": "404.html"} {
+			data, err := os.ReadFile(filepath.Join(out.Dir, "assets", filepath.FromSlash(path)))
+			if err != nil || string(data) != want {
+				t.Fatalf("mounted %s: %q, %v", path, data, err)
+			}
+		}
+		for _, moved := range []string{"blog/_headers", "blog/_redirects"} {
+			if _, err := os.Stat(filepath.Join(out.Dir, "assets", filepath.FromSlash(moved))); !os.IsNotExist(err) {
+				t.Fatalf("%s must stay at the assets root: %v", moved, err)
+			}
 		}
 	}
 	if _, err := os.Stat(workspace); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type stagedBuildOutput struct {
+	Dir  string
+	Root struct {
+		Settings struct {
+			AccountID string `json:"accountId"`
+		} `json:"settings"`
+		BuildContext struct {
+			IsPreview bool `json:"isPreview"`
+		} `json:"buildContext"`
+	}
+	Worker struct {
+		Name              string   `json:"name"`
+		CompatibilityDate string   `json:"compatibilityDate"`
+		WorkersDev        *bool    `json:"workersDev"`
+		PreviewURLs       *bool    `json:"previewUrls"`
+		Domains           []string `json:"domains"`
+		Assets            struct {
+			HTMLHandling     string   `json:"htmlHandling"`
+			NotFoundHandling string   `json:"notFoundHandling"`
+			RunWorkerFirst   []string `json:"runWorkerFirst"`
+		} `json:"assets"`
+		Env      map[string]map[string]string `json:"env"`
+		Manifest struct {
+			MainModule string `json:"mainModule"`
+		} `json:"manifest"`
+	}
+}
+
+// readBuildOutput decodes the Build Output that cf would read in upload.
+func readBuildOutput(t *testing.T, upload string) stagedBuildOutput {
+	t.Helper()
+	var out stagedBuildOutput
+	root := filepath.Join(upload, filepath.FromSlash(buildOutputDir))
+	out.Dir = filepath.Join(root, "workers", "default")
+	for file, value := range map[string]any{filepath.Join(root, "config.json"): &out.Root, filepath.Join(out.Dir, "worker.config.json"): &out.Worker} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, value); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	return out
 }

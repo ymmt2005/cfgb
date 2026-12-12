@@ -142,7 +142,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 		},
 	}
 	deployCmd.Flags().StringVar(&from, "from", "", "existing build artifact, relative to the working directory")
-	deployCmd.Flags().BoolVar(&dryRun, "dry-run", false, "check the upload with Wrangler without publishing")
+	deployCmd.Flags().BoolVar(&dryRun, "dry-run", false, "check the upload with cf without publishing")
 	root.AddCommand(deployCmd)
 	var previewFrom string
 	var previewDryRun bool

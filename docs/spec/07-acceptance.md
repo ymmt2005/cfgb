@@ -10,7 +10,7 @@ The executed `TestExampleCorpus` and `TestExampleStaticHost` builds compare
 complete sitemap and article fixtures and validate per-locale RSS and article
 metadata against source front matter. They also decode emitted OG images;
 artifact corruption cases verify that the assertions detect incorrect output.
-These checks run in the renderer toolchain CI matrix. The Chromium job also
+These checks run in the `typescript` CI job, which also
 serves the completed artifacts and executes `tests/search/queries.yaml` through
 real Pagefind search, its rendered UI and native filter controls.
 `TestHatenaCorpusInventory` replays the Hatena corpus pages in
@@ -46,7 +46,7 @@ gates.
 | No runtime/build-time AI/content fetching | Network-denied build after installation | CFGB build |
 | Framework-free content repositories | No Astro/Worker/package files added; embedded toolchain extraction | CFGB build |
 | Pinned Workers Builds bootstrap | Runtime contract; release/digest verification in separate command shells | Build integration |
-| Retained toolchain and runtime validation | Delivery cases; Node/npm/Wrangler, a fresh workspace per build, and basename session IDs that are not derived from the build identifier | CFGB build/deploy/preview |
+| Retained toolchain and runtime validation | Delivery cases; Node/npm/`cf`, a fresh workspace per build, and basename session IDs that are not derived from the build identifier | CFGB build/deploy/preview |
 | Diagnostic CI metadata | Detached HEAD records an available CI branch; a missing or differing commit, branch, or build ID stays successful | CFGB build |
 | Separate build/upload stages | Supplied-artifact upload, publication timestamps, and the current-branch gate | CFGB build/deploy/preview |
 | Summary validation modes | Mode checks on decoded strings; decoder failures; optional standalone raw-type Schema scenarios | CLI / optional Schema tooling |
@@ -60,7 +60,7 @@ gates.
 | Configured production branch | Default `main`, custom `master`, wrong-branch deploy/preview rejection; the current invocation's branch | CLI + Cloudflare Builds |
 | Selected-blog import and syntax inventory | Synthetic Atom exports from the blogs named on the command line | Importer |
 | Deterministic migration pairing without AI | Candidate repeatability, absent AI credentials, zero model calls and explicit decisions | Importer |
-| Release-pinned Worker runtime | Build-delivery cases; pinned `compatibility_date`, `workers_dev: false`, `previews: {}` and top-level assets; production disables Preview/Version URLs until Access verification exists, and future preview upload enables them only after that gate | CFGB release + upload adapter |
+| Release-pinned Worker runtime | Build-delivery cases; pinned `compatibilityDate`, `workersDev: false` and Static Assets in the generated Build Output; production disables Preview/Version URLs until Access verification exists, and future preview upload enables them only after that gate | CFGB release + upload adapter |
 | Complete map before link rewriting | Migration expected map and forward link | Importer |
 | Pairing approval and asset deduplication | Migration pairing/category/asset decisions | Importer |
 | Rerun and conflicts | Hatena cases and separate expected conflict reports; unchanged last-applied hash pair | Importer |
