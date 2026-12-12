@@ -149,7 +149,8 @@ func Run(opts Options) (err error) {
 	if err != nil {
 		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
 	}
-	if err := confirmOutput(out, opts); err != nil {
+	// No output or workspace cleanup has begun when confirmation fails.
+	if err := ConfirmReplace("build", out, opts.Force, opts.Stdin, opts.Stderr); err != nil {
 		return err
 	}
 	if err := resetOutput(out); err != nil {
@@ -914,10 +915,11 @@ func outputDir(cfg *config.File, out string) (string, error) {
 	return filepath.Clean(out), nil
 }
 
-// confirmOutput asks before replacing an existing entry, including a dangling
-// symlink. No output or workspace cleanup has begun when this returns an error.
-func confirmOutput(out string, opts Options) error {
-	if opts.Force {
+// ConfirmReplace asks on stderr before operation replaces the existing entry
+// out, including a dangling symlink. Only y/yes proceeds; force skips the
+// question. Cancellation returns exit 1 and leaves the entry unchanged.
+func ConfirmReplace(operation, out string, force bool, stdin io.Reader, stderr io.Writer) error {
+	if force {
 		return nil
 	}
 	if _, err := os.Lstat(out); err != nil {
@@ -926,14 +928,13 @@ func confirmOutput(out string, opts Options) error {
 		}
 		return &ExitError{Code: 3, Err: fmt.Errorf("inspect output %q: %w", out, err)}
 	}
-	if _, err := fmt.Fprintf(opts.Stderr, "Warning: %q will be removed, including any contents.\nReplace it? [y/N] (use --force/-f to skip confirmation): ", out); err != nil {
+	if _, err := fmt.Fprintf(stderr, "Warning: %q will be removed, including any contents.\nReplace it? [y/N] (use --force/-f to skip confirmation): ", out); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("write output confirmation: %w", err)}
 	}
-	input := opts.Stdin
-	if input == nil {
-		input = strings.NewReader("")
+	if stdin == nil {
+		stdin = strings.NewReader("")
 	}
-	answer, err := bufio.NewReader(input).ReadString('\n')
+	answer, err := bufio.NewReader(stdin).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return &ExitError{Code: 3, Err: fmt.Errorf("read output confirmation: %w", err)}
 	}
@@ -941,7 +942,7 @@ func confirmOutput(out string, opts Options) error {
 	case "y", "yes":
 		return nil
 	default:
-		return &ExitError{Code: 1, Err: fmt.Errorf("build cancelled; output %q left unchanged", out)}
+		return &ExitError{Code: 1, Err: fmt.Errorf("%s cancelled; output %q left unchanged", operation, out)}
 	}
 }
 

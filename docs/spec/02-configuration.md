@@ -32,7 +32,6 @@ constraint. Keep those domain checks in their relevant commands.
 | `ai.gateway` | Default/only v1 integration `cloudflare` |
 | `ai.summary` | Map from enabled locales to `{provider,model}`; required when AI enabled |
 | `security.previewAccess` | Only allowed value true; omission means true; preview release gate, not policy provisioning |
-| `hatena.blogs` | Optional array `{url,locale}`; `locale` is a locale identifier; normalized unique origins |
 
 The `locales` keys select translated content and UI from the release catalog,
 not arbitrary operating-system locales. Identifier syntax alone does not imply
@@ -70,8 +69,9 @@ unknown/unsupported IDs fail explicitly without fallback to another provider.
 Secrets and Cloudflare account identifiers are environment configuration, not
 committed YAML: `CFGB_CF_ACCOUNT_ID`, `CFGB_CF_GATEWAY_ID`, `CFGB_CF_AIG_TOKEN`,
 and optional provider credentials as described in the AI contract. Never pass
-secrets on the CLI or embed them in diagnostics. Hatena credentials are covered
-by the migration contract. `CFGB_CF_WORKER_NAME`, `CLOUDFLARE_ACCOUNT_ID` and
+secrets on the CLI or embed them in diagnostics. Hatena migration takes its
+sources from command flags and its credentials as described in the migration
+contract; neither belongs in `cfgb.yaml`. `CFGB_CF_WORKER_NAME`, `CLOUDFLARE_ACCOUNT_ID` and
 `CLOUDFLARE_API_TOKEN` configure uploads; they are not visitor-runtime secrets.
 `CFGB_CF_ACCESS_API_TOKEN` is the separate read-only Access inspection token for
 preview preflight. `CFGB_VERSION`, `CFGB_SHA256`, `NODE_VERSION`, `PNPM_VERSION`
@@ -83,8 +83,7 @@ names only.
 
 CFGB seeds the Go struct with defaults before decoding; JSON Schema default
 annotations do not populate configuration. Explicit values, including zero,
-false and empty strings, are preserved. Hatena blogs are typed Go entries, not
-AST nodes or opaque YAML. Build calls the separate `ValidateSite` check for
+false and empty strings, are preserved. Build calls the separate `ValidateSite` check for
 supported languages and IANA timezones using the CLI's bundled database
 (`Local` is not a site timezone). Decode/build-setting failures exit 2 before
 removing existing output. Provider/deployment validation belongs to the commands that

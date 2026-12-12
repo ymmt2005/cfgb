@@ -135,7 +135,7 @@ Cloudflare account.
 | 2 | Search, Worker and deploy/preview adapters in CFGB | Search corpus passes; anonymous preview access blocked |
 | 3 | Go authoring/validation and the setup Action | Schemas, diagnostics, link cards and editor paste contracts pass |
 | 4 | AI adapter and ownership | All state transitions pass; blind evaluation approved |
-| 5 | Hatena importer | Configured-source inventory and restart/conflict tests pass |
+| 5 | Hatena importer | Selected-blog inventory and restart/conflict tests pass |
 | 6 | Personal cutover | Real corpus checks, canonical/feeds/redirects and visual review |
 
 See [acceptance](07-acceptance.md) for the complete traceability matrix. The

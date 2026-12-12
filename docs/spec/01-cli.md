@@ -6,7 +6,9 @@ The executable is `cfgb`. Global flags: `--config PATH` (default: nearest ancest
 the command. Resolve the `--config` selector itself from the invocation's working
 directory when relative; a missing/invalid selected file is an error, not a
 fallback to ancestor discovery. All content and output paths are relative to the
-selected configuration directory, never the current working directory. Keep the
+selected configuration directory, never the current working directory. The
+one-time `import hatena inventory` reads no configuration, so its `--out` is
+relative to the working directory. Keep the
 repository containing that configuration as the rooted input boundary, including
 when the selected configuration is an in-repository symlink. Decode configuration
 YAML directly into the Go configuration struct with unknown-field rejection.
@@ -36,7 +38,7 @@ use exact content bytes as specified there. Do not normalize artifact output byt
 | `summarize [ARTICLE...] [--changed-since REF] [--dry-run]` | Explicit selection or changed variants | Generate eligible summaries and sidecars; never automatically commit |
 | `summarize ARTICLE --lang LOCALE --replace-manual` | One explicit variant | Deliberately replace a manual summary; flag never used in CI |
 | `ai eval summary --corpus PATH --candidates PATH --out DIR` | Candidate config and review corpus | Generate anonymized review bundle; do not modify articles |
-| `import hatena inventory --out DIR` | Blogs from config; authenticated online read | Fetch paginated inventory, source and rendered snapshots |
+| `import hatena inventory --blog LOCALE=BLOG_ID... --out DIR [--force\|-f]` | Blogs from flags; authenticated online read; reads no `cfgb.yaml`, `--out` relative to the working directory | Confirm replacement of existing output unless forced; fetch paginated inventory, source and rendered snapshots |
 | `import hatena plan --input DIR --out DIR` | Captured source, category and pairing decisions | Produce complete URL/asset plan; no live writes |
 | `import hatena apply --plan PATH [--dry-run]` | Reviewed plan, hash preconditions | Apply local changes atomically with manifest checkpoints |
 | `hatena mark-moved --plan PATH --apply` | Separate reviewed remote edit plan | Explicit old-site update; never invoked by import |
@@ -279,6 +281,13 @@ Warnings include `W_SUMMARY_LENGTH`, `W_SUMMARY_REQUIRED`, `W_FUTURE_DATE`,
 `W_ALT_EMPTY`, `W_ASSET_UNUSED`, `W_ASSET_DUPLICATE`, `W_ASSET_LARGE`,
 `W_LINKCARD_MISSING`. Collect independent errors; don't invent cascading results
 from a file that cannot be parsed.
+
+Hatena inventory codes: `E_HATENA_CREDENTIALS` (exit 2) for missing AtomPub
+credentials, `E_HATENA_HTTP` (exit 3) for transport or HTTP failures after
+retries, `E_HATENA_FEED` (exit 1) for an undecodable service document or feed,
+a service document without a collection, an invalid collection or next URL, or
+a pagination loop, and
+`E_HATENA_DUPLICATE_ID` (exit 1) for one entry ID recorded with differing data.
 
 Alias uniqueness is a semantic check on the decoded aliases, without a mandatory
 Schema pass.

@@ -1,7 +1,11 @@
 # Hatena migration algorithm
 
-Migration sources are the configured `hatena.blogs` entries and their locales.
-Support one or multiple configured blogs; no personal origin is hard-coded.
+Migration is a one-time operation, so its sources are not site configuration.
+The inventory command names each source blog and its locale with
+`--blog LOCALE=BLOG_ID`, where the blog ID is the blog's hatenablog domain (it
+remains the ID after a move to a custom domain). The captured snapshot records
+them, so later steps read their sources from it. Support one or multiple blogs;
+no personal origin is hard-coded. `cfgb.yaml` has no migration settings.
 Test exports in `cfgb-example` are synthetic
 and use reserved `.invalid` origins. No live import or remote modification occurs
 when checking this corpus.
@@ -14,7 +18,7 @@ deterministic heuristics; approved human decisions are the only pairing authorit
 
 Authenticate to Hatena AtomPub with credentials from `CFGB_HATENA_USER` and
 `CFGB_HATENA_API_KEY`, kept outside Git. Resolve API collection URLs through the
-authenticated service document/configuration and follow paginated `rel=next`
+authenticated service document and follow paginated `rel=next`
 links, recording source IDs, edit/alternate URLs and content type. Rate-limit and
 retry bounded transient failures; checkpoint each page. Disable XML external
 entities/DTD resolution. Never leak credentials to arbitrary asset hosts.
@@ -22,8 +26,11 @@ entities/DTD resolution. Never leak credentials to arbitrary asset hosts.
 Store raw Atom, original content and formatted HTML with SHA-256 checksums under
 local ignored `.cfgb-work/hatena/`. `cfgb import hatena inventory` captures the
 snapshot first; `cfgb import hatena plan` works offline from that snapshot.
-Reject duplicate source IDs with different bodies, malformed timestamps and
-pagination loops. Report source drafts/preview/paid-content flags and exclude
+Reject malformed timestamps and pagination loops. A repeated source ID whose
+recorded data is identical is merged; any difference fails the inventory
+(user-approved 2026-12-12). See the
+[implementation notes](../implementation/hatena.md) for the implemented
+inventory. Report source drafts/preview/paid-content flags and exclude
 them from the publishable plan unless deliberately reviewed; do not accidentally
 publish private material obtained through an authenticated export.
 
@@ -35,8 +42,9 @@ without comparing rendered output. Raw snapshots are not committed by default.
 
 ## Planning before writes
 
-1. Inventory all configured blogs completely and compute source-body hashes over exact UTF-8
-   content bytes as returned by XML decoding (no newline normalization).
+1. Inventory all selected blogs completely and compute source-body hashes over
+   exact UTF-8 content bytes as returned by XML decoding (no normalization beyond
+   the XML decoder's own entity and line-ending handling).
 2. Propose topics from categories one-to-one, then review multilingual label
    merges. Store approved category-to-topic mappings; don't invent topics using AI.
 3. Produce translation-pair candidates from explicit links, dates, titles, shared

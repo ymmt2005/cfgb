@@ -82,10 +82,6 @@ site:
 locales:
   ja:
     label: 日本語
-hatena:
-  blogs:
-    - url: https://example.invalid
-      locale: ja
 `)
 	cfg, err := Load(dir)
 	if err != nil {
@@ -96,9 +92,6 @@ hatena:
 	}
 	if cfg.Search.Provider != "pagefind" || cfg.AI.Gateway != "cloudflare" || cfg.Deploy.ProductionBranch != "main" || !cfg.Security.PreviewAccess {
 		t.Fatalf("defaults = %+v", cfg)
-	}
-	if len(cfg.Hatena.Blogs) != 1 || cfg.Hatena.Blogs[0].URL != "https://example.invalid" || cfg.Hatena.Blogs[0].Locale != "ja" {
-		t.Fatalf("hatena = %#v", cfg.Hatena)
 	}
 }
 
@@ -376,8 +369,7 @@ func TestLoadRejectsDecodeErrors(t *testing.T) {
 	for _, tc := range []struct{ name, body, field string }{
 		{"malformed YAML", minimalConfig + "\nhome: [\n", "cfgb.yaml"},
 		{"incompatible type", minimalConfig + "\nhome: [one, two]\n", "home"},
-		{"hatena unknown field", minimalConfig + "\nhatena:\n  extra: true\n", "extra"},
-		{"hatena blog unknown field", minimalConfig + "\nhatena:\n  blogs:\n    - url: https://example.invalid\n      locale: ja\n      extra: true\n", "extra"},
+		{"unknown field", minimalConfig + "\nsearch:\n  extra: true\n", "extra"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

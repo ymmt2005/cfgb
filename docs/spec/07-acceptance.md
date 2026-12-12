@@ -12,8 +12,11 @@ metadata against source front matter. They also decode emitted OG images;
 artifact corruption cases verify that the assertions detect incorrect output.
 These checks run in the renderer toolchain CI matrix. The Chromium job also
 serves the completed artifacts and executes `tests/search/queries.yaml` through
-real Pagefind search, its rendered UI and native filter controls. Later-phase
-validation, delivery, AI and migration scenarios retain their separate gates.
+real Pagefind search, its rendered UI and native filter controls.
+`TestExampleHatenaInventory` replays the Hatena fixture pages through the
+inventory and checks the recorded pages and entries; later migration steps and
+other later-phase validation, delivery and AI scenarios retain their separate
+gates.
 
 `tests/fixtures/validation/schema-cases.json` in the example repository holds
 the optional standalone scenarios; the CLI cases use decoded values. Do not
@@ -53,7 +56,7 @@ run the standalone scenarios as negative CLI acceptance.
 | PR generated diff / latest-head validation | Delivery race and retry scenarios | GitHub CI |
 | Private preview on every exposed host | Pre-upload `preview_worker` identity/policy check plus anonymous denied / authorized successful | Cloudflare integration |
 | Configured production branch | Default `main`, custom `master`, wrong-branch deploy/preview rejection; the current invocation's branch | CLI + Cloudflare Builds |
-| Configured-blog import and syntax inventory | Synthetic Atom exports from configured blogs | Importer |
+| Selected-blog import and syntax inventory | Synthetic Atom exports from the blogs named on the command line | Importer |
 | Deterministic migration pairing without AI | Candidate repeatability, absent AI credentials, zero model calls and explicit decisions | Importer |
 | Release-pinned Worker runtime | Build-delivery cases; pinned `compatibility_date`, `workers_dev: false`, `previews: {}` and top-level assets; production disables Preview/Version URLs until Access verification exists, and future preview upload enables them only after that gate | CFGB release + upload adapter |
 | Complete map before link rewriting | Migration expected map and forward link | Importer |

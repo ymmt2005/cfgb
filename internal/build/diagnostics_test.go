@@ -129,7 +129,6 @@ func TestRunInvalidConfigurationPreservesOutput(t *testing.T) {
 		strings.Replace(testConfig, "Asia/Tokyo", "Invalid/Timezone", 1),
 		strings.Replace(testConfig, "defaultLocale: ja", "defaultLocale: en", 1),
 		testConfig + "\nsecurity:\n  previewAcess: false\n",
-		testConfig + "\nhatena:\n  blogs:\n    - unknown: true\n",
 	} {
 		repo := t.TempDir()
 		if err := os.WriteFile(filepath.Join(repo, "cfgb.yaml"), []byte(body), 0o644); err != nil {
