@@ -46,7 +46,7 @@ gates.
 | No runtime/build-time AI/content fetching | Network-denied build after installation | CFGB build |
 | Framework-free content repositories | No Astro/Worker/package files added; embedded toolchain extraction | CFGB build |
 | Pinned Workers Builds bootstrap | Runtime contract; release/digest verification in separate command shells | Build integration |
-| Retained toolchain and runtime validation | Delivery cases; Node/npm/Wrangler, the optional pnpm path, a fresh workspace per build, and basename session IDs that are not derived from the build identifier | CFGB build/deploy/preview |
+| Retained toolchain and runtime validation | Delivery cases; Node/npm/Wrangler, a fresh workspace per build, and basename session IDs that are not derived from the build identifier | CFGB build/deploy/preview |
 | Diagnostic CI metadata | Detached HEAD records an available CI branch; a missing or differing commit, branch, or build ID stays successful | CFGB build |
 | Separate build/upload stages | Supplied-artifact upload, publication timestamps, and the current-branch gate | CFGB build/deploy/preview |
 | Summary validation modes | Mode checks on decoded strings; decoder failures; optional standalone raw-type Schema scenarios | CLI / optional Schema tooling |
@@ -54,7 +54,7 @@ gates.
 | Cross-locale alias rejection | Schema-valid alias in another locale; `E_URL_COLLISION`, exit 1 | CLI |
 | Semantic alias uniqueness | Duplicate arrays in every mode and duplicates across variants; `E_ALIAS_DUPLICATE` on decoded aliases | CLI |
 | Configuration defaults and semantics | Typed loading/defaults followed by checks only in the command that uses each setting | Configuration loader + relevant commands |
-| Setup Action and immutable-release verification | [Action documentation](https://github.com/ymmt2005/cfgb-action#readme), verified installation/toolchain metadata, package-manager selection and subsequent direct CLI execution | `cfgb-action` |
+| Setup Action and immutable-release verification | [Action documentation](https://github.com/ymmt2005/cfgb-action#readme), verified installation/toolchain metadata and subsequent direct CLI execution | `cfgb-action` |
 | PR generated diff / latest-head validation | Delivery race and retry scenarios | GitHub CI |
 | Private preview on every exposed host | Pre-upload `preview_worker` identity/policy check plus anonymous denied / authorized successful | Cloudflare integration |
 | Configured production branch | Default `main`, custom `master`, wrong-branch deploy/preview rejection; the current invocation's branch | CLI + Cloudflare Builds |

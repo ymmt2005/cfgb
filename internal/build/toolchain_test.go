@@ -18,25 +18,6 @@ func TestToolchainProbePreservesCause(t *testing.T) {
 	}
 }
 
-func TestPackageManager(t *testing.T) {
-	t.Setenv("CFGB_PACKAGE_MANAGER", "")
-	if got, err := packageManager(); err != nil || got != "npm" {
-		t.Fatalf("default = %s, %v", got, err)
-	}
-	t.Setenv("CFGB_PACKAGE_MANAGER", "npm")
-	if got, err := packageManager(); err != nil || got != "npm" {
-		t.Fatalf("npm = %s, %v", got, err)
-	}
-	t.Setenv("CFGB_PACKAGE_MANAGER", "pnpm")
-	if got, err := packageManager(); err != nil || got != "pnpm" {
-		t.Fatalf("pnpm = %s, %v", got, err)
-	}
-	t.Setenv("CFGB_PACKAGE_MANAGER", "yarn")
-	if _, err := packageManager(); err == nil {
-		t.Fatal("expected yarn to be rejected")
-	}
-}
-
 func TestNodeRange(t *testing.T) {
 	pins, err := loadToolchain()
 	if err != nil {
@@ -67,9 +48,6 @@ func TestNodeRange(t *testing.T) {
 	}
 	if err := requireMinimumVersion("npm", "12.1.0-rc.1", minimumNpmVersion, "12.2.0"); err == nil {
 		t.Fatal("npm prerelease above the floor was accepted")
-	}
-	if err := requireMinimumVersion("pnpm", "11.1.0-rc.1", minimumPnpmVersion, "12.8.1"); err == nil {
-		t.Fatal("pnpm prerelease above the floor was accepted")
 	}
 	if err := requireMinimumVersion("npm", "12.2.0+build.1", minimumNpmVersion, "12.2.0"); err != nil {
 		t.Fatal(err)
@@ -137,20 +115,16 @@ func TestReleasePins(t *testing.T) {
 	}
 	var pkg struct {
 		Engines struct {
-			Npm  string `json:"npm"`
-			Pnpm string `json:"pnpm"`
+			Npm string `json:"npm"`
 		} `json:"engines"`
 	}
 	if err := json.Unmarshal(raw, &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if pkg.Engines.Npm != ">=12" || pkg.Engines.Pnpm != ">=11" {
+	if pkg.Engines.Npm != ">=12" {
 		t.Fatalf("engines = %+v", pkg.Engines)
 	}
 	if _, err := cfgb.FS.ReadFile("renderer/package-lock.json"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cfgb.FS.ReadFile("renderer/pnpm-lock.yaml"); err != nil {
 		t.Fatal(err)
 	}
 }

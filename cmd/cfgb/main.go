@@ -219,7 +219,7 @@ func newImportCommand(configPath *string) *cobra.Command {
 		Short: "Propose migrated articles from an inventory snapshot",
 		Long: "Read an inventory snapshot and reviewed decisions, and write proposed articles, reports and plan.json to --out.\n" +
 			"Nothing in the content repository changes. Paths are relative to the directory of the selected cfgb.yaml.\n" +
-			"Markdown conversion runs in the embedded renderer, so Node.js and npm or pnpm are required as for build.\n" +
+			"Markdown conversion runs in the embedded renderer, so Node.js and npm are required as for build.\n" +
 			"Images decided as owned in assets.yaml are downloaded; nothing else is fetched.",
 		Version: version.Version, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

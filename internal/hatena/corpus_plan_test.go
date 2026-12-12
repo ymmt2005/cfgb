@@ -17,7 +17,7 @@ import (
 
 // TestHatenaCorpusPlan plans the synthetic corpus with its reviewed decisions
 // through the installed renderer, and compares the proposed articles with the
-// expected migrated site. It needs Node.js and npm or pnpm, like build.
+// expected migrated site. It needs Node.js and npm, like build.
 func TestHatenaCorpusPlan(t *testing.T) {
 	fixtures, dir, _ := corpusSnapshot(t)
 	convert := corpusConverter(t)
@@ -105,7 +105,7 @@ func TestHatenaCorpusPlan(t *testing.T) {
 }
 
 // corpusConverter installs the renderer once for a test and returns its
-// migration script runner. Without Node.js or a package manager the test is
+// migration script runner. Without Node.js or npm the test is
 // skipped unless CFGB_REQUIRE_EXAMPLE=1, which CI sets as it does for the
 // example corpus builds.
 func corpusConverter(t *testing.T) func(mode string, job, result any) error {

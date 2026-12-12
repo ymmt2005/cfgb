@@ -42,10 +42,10 @@ present, including a branch name for a detached checkout. A missing or differing
 value stays in the manifest only as a diagnostic and leaves the command
 successful. The manifest carries no configuration, input, or output hashes.
 npm >= 12 is
-the default installer. `NODE_VERSION` must be Node 24.15.0 or newer on the Node
+the installer. `NODE_VERSION` must be Node 24.15.0 or newer on the Node
 24 line, or Node 26.0.0 or newer. Node 25 is outside that set. These releases
-bundle npm 11, so the build environment installs npm >= 12 separately. `PNPM_VERSION` applies only when `CFGB_PACKAGE_MANAGER=pnpm`, and that pnpm must be >= 11.
-The selected package manager is checked at runtime. Node itself is not pinned by
+bundle npm 11, so the build environment installs npm >= 12 separately.
+npm is checked at runtime. Node itself is not pinned by
 the lockfile. The workspace is a fresh `cfgb-build-*` directory. Its basename is
 `toolchainSessionId`. The installed Wrangler survives through the same build's
 upload command, which finds the directory by joining `os.TempDir()` with that

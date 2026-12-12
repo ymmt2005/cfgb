@@ -28,18 +28,14 @@ import (
 // minimumNpmVersion is the oldest npm whose install scripts are opt-in.
 const minimumNpmVersion = "12.0.0"
 
-// minimumPnpmVersion is the oldest optional pnpm release CFGB accepts.
-const minimumPnpmVersion = "11.0.0"
-
 // minimumWranglerVersion is the oldest Wrangler that can create Worker Previews.
 const minimumWranglerVersion = "4.135.0"
 
-// testedNodeVersion, testedNpmVersion, and testedPnpmVersion are the releases
-// exercised by CI. They are recorded in the manifest and named in errors.
+// testedNodeVersion and testedNpmVersion are the releases exercised by CI.
+// They are recorded in the manifest and named in errors.
 const (
 	testedNodeVersion = "24.21.0"
 	testedNpmVersion  = "12.2.0"
-	testedPnpmVersion = "12.8.1"
 )
 
 // ExitError is a command failure with a CFGB exit code.
@@ -75,12 +71,10 @@ type releasePins struct {
 	WranglerVersion string
 }
 
-// toolchainCheck is the package manager selected for this build.
+// toolchainCheck records the installed Node.js and npm versions.
 type toolchainCheck struct {
-	Node           string
-	PackageManager string
-	NpmVersion     string
-	PnpmVersion    string
+	Node       string
+	NpmVersion string
 }
 
 type siteJSON struct {
@@ -191,7 +185,7 @@ func Run(opts Options) (err error) {
 		return &ExitError{Code: 3, Err: err}
 	}
 	routesPath := filepath.Join(workspace, "routes.json")
-	if err := installDependencies(rendererDir, opts.Stdout, opts.Stderr, tc); err != nil {
+	if err := installDependencies(rendererDir, opts.Stdout, opts.Stderr); err != nil {
 		return err
 	}
 	markdownIndexPath := filepath.Join(workspace, "markdown-index.json")
@@ -199,7 +193,7 @@ func Run(opts Options) (err error) {
 	if _, err := fmt.Fprintln(opts.Stdout, "rendering"); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("write build progress: %w", err)}
 	}
-	if err := renderSite(rendererDir, opts.Stdout, opts.Stderr, env, tc); err != nil {
+	if err := renderSite(rendererDir, opts.Stdout, opts.Stderr, env); err != nil {
 		return &ExitError{Code: 1, Err: err}
 	}
 	routes, err := readRoutes(routesPath)
@@ -270,12 +264,12 @@ func usableToolchain() (releasePins, toolchainCheck, error) {
 
 // installDependencies reports progress and installs the renderer's pinned
 // dependencies in dir; failures exit 3.
-func installDependencies(dir string, stdout, stderr io.Writer, tc toolchainCheck) error {
-	if _, err := fmt.Fprintf(stdout, "installing renderer dependencies with %s\n", tc.PackageManager); err != nil {
+func installDependencies(dir string, stdout, stderr io.Writer) error {
+	if _, err := fmt.Fprintln(stdout, "installing renderer dependencies with npm"); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("write progress: %w", err)}
 	}
-	if err := installRenderer(dir, stdout, stderr, tc); err != nil {
-		return &ExitError{Code: 3, Err: err}
+	if err := command(dir, stdout, stderr, nil, "npm", "ci"); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("npm ci: %w", err)}
 	}
 	return nil
 }
@@ -317,17 +311,6 @@ func loadToolchain() (releasePins, error) {
 	return pins, nil
 }
 
-func packageManager() (string, error) {
-	switch strings.TrimSpace(os.Getenv("CFGB_PACKAGE_MANAGER")) {
-	case "", "npm":
-		return "npm", nil
-	case "pnpm":
-		return "pnpm", nil
-	default:
-		return "", fmt.Errorf("CFGB_PACKAGE_MANAGER must be npm or pnpm")
-	}
-}
-
 func checkToolchain(pins releasePins) (toolchainCheck, error) {
 	var tc toolchainCheck
 	node, err := output("node", "-p", "process.versions.node")
@@ -340,75 +323,25 @@ func checkToolchain(pins releasePins) (toolchainCheck, error) {
 	if !nodeInRange(node, pins.NodeRange) {
 		return tc, fmt.Errorf("node %s is outside %s", node, pins.NodeRange)
 	}
-	manager, err := packageManager()
+	tc.Node = node
+	npm, err := output("npm", "-v")
 	if err != nil {
+		return tc, fmt.Errorf("npm >= %s is required (tested %s): %w", minimumNpmVersion, testedNpmVersion, err)
+	}
+	npm = strings.TrimPrefix(npm, "v")
+	if err := requireMinimumVersion("npm", npm, minimumNpmVersion, testedNpmVersion); err != nil {
 		return tc, err
 	}
-	tc.Node = node
-	tc.PackageManager = manager
-	switch manager {
-	case "npm":
-		npm, err := output("npm", "-v")
-		if err != nil {
-			return tc, fmt.Errorf("npm >= %s is required (tested %s): %w", minimumNpmVersion, testedNpmVersion, err)
-		}
-		npm = strings.TrimPrefix(npm, "v")
-		if err := requireMinimumVersion("npm", npm, minimumNpmVersion, testedNpmVersion); err != nil {
-			return tc, err
-		}
-		tc.NpmVersion = npm
-	case "pnpm":
-		pnpm, err := output("pnpm", "-v")
-		if err != nil {
-			return tc, fmt.Errorf("pnpm >= %s is required (tested %s): %w", minimumPnpmVersion, testedPnpmVersion, err)
-		}
-		pnpm = strings.TrimPrefix(pnpm, "v")
-		if err := requireMinimumVersion("pnpm", pnpm, minimumPnpmVersion, testedPnpmVersion); err != nil {
-			return tc, err
-		}
-		tc.PnpmVersion = pnpm
-	}
+	tc.NpmVersion = npm
 	return tc, nil
 }
 
-func installRenderer(dir string, stdout, stderr io.Writer, tc toolchainCheck) error {
-	switch tc.PackageManager {
-	case "npm":
-		if err := command(dir, stdout, stderr, nil, "npm", "ci"); err != nil {
-			return fmt.Errorf("npm ci: %w", err)
-		}
-	case "pnpm":
-		if err := command(dir, stdout, stderr, []string{"COREPACK_ENABLE_AUTO_PIN=0"}, "pnpm", "install", "--frozen-lockfile"); err != nil {
-			return fmt.Errorf("pnpm install: %w", err)
-		}
-	default:
-		return fmt.Errorf("unsupported package manager %s", tc.PackageManager)
+func renderSite(dir string, stdout, stderr io.Writer, env []string) error {
+	if err := command(dir, stdout, stderr, env, "npm", "exec", "--", "astro", "build"); err != nil {
+		return fmt.Errorf("render: %w", err)
 	}
-	return nil
-}
-
-func renderSite(dir string, stdout, stderr io.Writer, extra []string, tc toolchainCheck) error {
-	env := extra
-	if tc.PackageManager == "pnpm" {
-		env = append([]string{"COREPACK_ENABLE_AUTO_PIN=0"}, extra...)
-	}
-	switch tc.PackageManager {
-	case "npm":
-		if err := command(dir, stdout, stderr, env, "npm", "exec", "--", "astro", "build"); err != nil {
-			return fmt.Errorf("render: %w", err)
-		}
-		if err := command(dir, stdout, stderr, env, "npm", "exec", "--", "pagefind", "--site", "dist"); err != nil {
-			return fmt.Errorf("pagefind: %w", err)
-		}
-	case "pnpm":
-		if err := command(dir, stdout, stderr, env, "pnpm", "exec", "astro", "build"); err != nil {
-			return fmt.Errorf("render: %w", err)
-		}
-		if err := command(dir, stdout, stderr, env, "pnpm", "exec", "pagefind", "--site", "dist"); err != nil {
-			return fmt.Errorf("pagefind: %w", err)
-		}
-	default:
-		return fmt.Errorf("unsupported package manager %s", tc.PackageManager)
+	if err := command(dir, stdout, stderr, env, "npm", "exec", "--", "pagefind", "--site", "dist"); err != nil {
+		return fmt.Errorf("pagefind: %w", err)
 	}
 	return nil
 }
@@ -1111,15 +1044,12 @@ func manifestJSON(cfg *config.File, pins releasePins, tc toolchainCheck, workspa
 		"toolchain": map[string]any{
 			"nodeRange":               pins.NodeRange,
 			"testedNodeVersion":       testedNodeVersion,
-			"packageManager":          tc.PackageManager,
 			"npmVersion":              testedNpmVersion,
-			"pnpmVersion":             testedPnpmVersion,
 			"wranglerVersion":         pins.WranglerVersion,
 			"workerCompatibilityDate": worker.CompatibilityDate,
 			"rendererVersion":         pins.RendererVersion,
 			"nodeVersion":             tc.Node,
 			"observedNpmVersion":      tc.NpmVersion,
-			"observedPnpmVersion":     tc.PnpmVersion,
 		},
 	}
 	if commit != "" {

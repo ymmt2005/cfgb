@@ -54,7 +54,6 @@ func deployFixture(t *testing.T) (DeployOptions, deployManifest, string) {
 	m := deployManifest{SchemaVersion: 1, ToolchainSessionID: filepath.Base(workspace), Checks: []string{"render", "pagefind"}, Publications: []publicationRecord{{ArticleKey: "article", Locale: "en", Summary: "Summary", PublishedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}}}
 	m.Toolchain.NodeRange = pins.NodeRange
 	m.Toolchain.NodeVersion = testedNodeVersion
-	m.Toolchain.PackageManager = "npm"
 	m.Toolchain.WranglerVersion = pins.WranglerVersion
 	m.Toolchain.WorkerCompatibilityDate = worker.CompatibilityDate
 	writeDeployManifest(t, artifact, m)
@@ -89,7 +88,6 @@ func TestDeployUploadsEditedArtifactAndCleansSessions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("CFGB_PACKAGE_MANAGER", "unused-during-upload")
 			if dryRun {
 				t.Setenv("CLOUDFLARE_API_TOKEN", "")
 			}

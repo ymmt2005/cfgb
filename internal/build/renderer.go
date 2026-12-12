@@ -21,8 +21,7 @@ type Renderer struct {
 // are *ExitError values: 2 for an unusable toolchain, 3 for I/O and installs.
 // A failure after the workspace exists removes it.
 func PrepareRenderer(stdout, stderr io.Writer) (*Renderer, error) {
-	_, tc, err := usableToolchain()
-	if err != nil {
+	if _, _, err := usableToolchain(); err != nil {
 		return nil, err
 	}
 	workspace, err := newWorkspace()
@@ -30,7 +29,7 @@ func PrepareRenderer(stdout, stderr io.Writer) (*Renderer, error) {
 		return nil, &ExitError{Code: 3, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
 	}
 	r := &Renderer{Dir: filepath.Join(workspace, "renderer"), workspace: workspace}
-	if err := installIn(r, stdout, stderr, tc); err != nil {
+	if err := installIn(r, stdout, stderr); err != nil {
 		if removeErr := r.Remove(); removeErr != nil {
 			err = errors.Join(err, &ExitError{Code: 3, Err: removeErr})
 		}
@@ -39,11 +38,11 @@ func PrepareRenderer(stdout, stderr io.Writer) (*Renderer, error) {
 	return r, nil
 }
 
-func installIn(r *Renderer, stdout, stderr io.Writer, tc toolchainCheck) error {
+func installIn(r *Renderer, stdout, stderr io.Writer) error {
 	if err := extractRenderer(r.Dir); err != nil {
 		return &ExitError{Code: 3, Err: err}
 	}
-	return installDependencies(r.Dir, stdout, stderr, tc)
+	return installDependencies(r.Dir, stdout, stderr)
 }
 
 // Node runs node with args in the renderer directory.

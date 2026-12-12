@@ -29,8 +29,8 @@ jobs:
       - name: Vet
         run: go vet ./...
       # TestExampleCorpus, TestExampleStaticHost, TestHatenaCorpusPlan and
-      # TestHatenaCorpusApply install the renderer, so they need Node and npm
-      # or pnpm. Those combinations run in the typescript jobs.
+      # TestHatenaCorpusApply install the renderer, so they need Node and npm.
+      # They run in the typescript jobs.
       - name: Test
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
@@ -46,13 +46,12 @@ jobs:
         run: test -z "$(gofmt -l .)"
 
   typescript:
-    name: typescript (Node ${{ matrix.node }}, ${{ matrix.package-manager }})
+    name: typescript (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         node: ["24.21.0", "26.10.0"]
-        package-manager: ["npm", "pnpm"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -64,13 +63,7 @@ jobs:
       - name: Release workflow tests
         run: node --test scripts/tests/release*.test.mjs
       - name: Install npm 12
-        if: matrix.package-manager == 'npm'
         run: npm install -g npm@12.2.0
-      - uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3.0.0
-        if: matrix.package-manager == 'pnpm'
-        with:
-          version: "12.8.1"
-          install: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ymmt2005/cfgb-example
@@ -81,38 +74,33 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: renderer/node_modules
-          key: renderer-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-${{ matrix.package-manager }}-${{ hashFiles('renderer/package.json', 'renderer/package-lock.json', 'renderer/pnpm-lock.yaml', 'renderer/pnpm-workspace.yaml', '.github/workflows/ci.yml') }}
+          key: renderer-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-npm-${{ hashFiles('renderer/package.json', 'renderer/package-lock.json', '.github/workflows/ci.yml') }}
       - name: Install renderer dependencies
         if: steps.renderer-dependencies.outputs.cache-hit != 'true'
         working-directory: renderer
-        run: |
-          if [ "${{ matrix.package-manager }}" = "pnpm" ]; then
-            COREPACK_ENABLE_AUTO_PIN=0 pnpm install --frozen-lockfile
-          else
-            npm ci
-          fi
+        run: npm ci
       - name: Renderer unit tests
         working-directory: renderer
         run: node --test tests/*.test.mjs
       - name: Cache browser test dependencies
-        if: matrix.node == '24.21.0' && matrix.package-manager == 'npm'
+        if: matrix.node == '24.21.0'
         id: browser-dependencies
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: renderer/tests/browser/node_modules
           key: browser-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-npm-${{ hashFiles('renderer/tests/browser/package.json', 'renderer/tests/browser/package-lock.json', '.github/workflows/ci.yml') }}
       - name: Install browser test dependencies
-        if: matrix.node == '24.21.0' && matrix.package-manager == 'npm' && steps.browser-dependencies.outputs.cache-hit != 'true'
+        if: matrix.node == '24.21.0' && steps.browser-dependencies.outputs.cache-hit != 'true'
         working-directory: renderer/tests/browser
         run: npm ci
       - name: Browser interaction tests
-        if: matrix.node == '24.21.0' && matrix.package-manager == 'npm'
+        if: matrix.node == '24.21.0'
         working-directory: renderer/tests/browser
         run: |
           npx --no-install playwright install --with-deps chromium
           node --test *.test.mjs
       - name: Editor build and tests
-        if: matrix.node == '24.21.0' && matrix.package-manager == 'npm'
+        if: matrix.node == '24.21.0'
         working-directory: editor
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
@@ -125,14 +113,12 @@ jobs:
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
           CFGB_REQUIRE_EXAMPLE: "1"
-          CFGB_PACKAGE_MANAGER: ${{ matrix.package-manager }}
-          CFGB_REQUIRE_SEARCH: ${{ matrix.node == '24.21.0' && matrix.package-manager == 'npm' && '1' || '0' }}
+          CFGB_REQUIRE_SEARCH: ${{ matrix.node == '24.21.0' && '1' || '0' }}
         run: go test ./internal/build -run '^TestExample(Corpus|StaticHost)$' -count=1
       - name: Hatena plan and apply corpus replay
         env:
           # Fail instead of skipping when the renderer toolchain is unusable.
           CFGB_REQUIRE_EXAMPLE: "1"
-          CFGB_PACKAGE_MANAGER: ${{ matrix.package-manager }}
         run: go test ./internal/hatena -run '^TestHatenaCorpus(Plan|Apply)$' -count=1
 
   links:

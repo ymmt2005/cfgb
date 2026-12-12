@@ -33,7 +33,7 @@ and GitHub release attestation. Its setup implementation is maintained separatel
 Download the binary for your OS/architecture from [CFGB releases](https://github.com/ymmt2005/cfgb/releases).
 Release assets are raw executables; Windows assets end in `.exe`. Verify the
 immutable release and asset with `gh release verify` / `gh release verify-asset`.
-Building also requires Node.js and npm or pnpm compatible with the release's
+Building also requires Node.js and npm compatible with the release's
 `toolchain-requirements.json`.
 
 ```sh
@@ -110,7 +110,7 @@ are diagnostics.
 publishing and does not require an API token. It retains the build toolchain for
 the real upload. Build and deploy must share the same temporary filesystem and use
 a compatible Node version; deployment uses the build's pinned Wrangler directly
-and does not invoke npm or pnpm.
+and does not invoke npm.
 An actual upload consumes that temporary toolchain on success or failure. A
 missing session fails explicitly; recreating upload dependencies for transferred
 artifacts is not implemented yet.
@@ -196,7 +196,7 @@ earlier releases is now an unknown field: remove it and pass `--blog` instead.
 
 Next, plan the migration in the content repository. Planning reads the snapshot
 and optional reviewed decisions, and stages proposed articles without changing
-the repository. Like `build`, it needs Node.js and npm or pnpm:
+the repository. Like `build`, it needs Node.js and npm:
 
 ```sh
 cfgb import hatena plan --input .cfgb-work/hatena/inventory \

@@ -39,7 +39,7 @@ use exact content bytes as specified there. Do not normalize artifact output byt
 | `summarize ARTICLE --lang LOCALE --replace-manual` | One explicit variant | Deliberately replace a manual summary; flag never used in CI |
 | `ai eval summary --corpus PATH --candidates PATH --out DIR` | Candidate config and review corpus | Generate anonymized review bundle; do not modify articles |
 | `import hatena inventory --blog LOCALE=BLOG_ID... --out DIR [--force\|-f]` | Blogs from flags; authenticated online read; reads no `cfgb.yaml`, `--out` relative to the working directory | Confirm replacement of existing output unless forced; fetch paginated inventory, source and rendered snapshots |
-| `import hatena plan --input DIR [--decisions DIR] --out DIR [--force\|-f]` | Inventory snapshot, reviewed decision files, `cfgb.yaml`; Node.js and npm or pnpm as for `build` | Confirm replacement of existing output unless forced; stage proposed articles, URL/fragment map, owned assets, reports and `plan.json`; download only images decided as owned; no repository writes |
+| `import hatena plan --input DIR [--decisions DIR] --out DIR [--force\|-f]` | Inventory snapshot, reviewed decision files, `cfgb.yaml`; Node.js and npm as for `build` | Confirm replacement of existing output unless forced; stage proposed articles, URL/fragment map, owned assets, reports and `plan.json`; download only images decided as owned; no repository writes |
 | `import hatena apply --plan DIR [--dry-run]` | Reviewed plan, `cfgb.yaml`, `migration/hatena/manifest.json`, hash preconditions | Write targets whose preconditions hold through staged files, a journal and renames; record successes in the manifest; report conflicts under `.cfgb-work/hatena/`; resume an interrupted apply from its journal |
 | `hatena mark-moved --plan PATH --apply` | Separate reviewed remote edit plan | Explicit old-site update; never invoked by import |
 | `migrate schema --to N [--dry-run]` | Supported schema migration | Require clean worktree, show diff; no silent migration |
@@ -128,9 +128,7 @@ remote image fetch or source mutation occurs. Node.js remains required in v1.
 The [build runtime contract](10-build-runtime.md) defines bootstrap, runtime
 requirements, retained toolchain sessions and diagnostic source metadata. Build
 checks the actual Node range and requires npm >= 12 before
-installing frozen dependencies. `CFGB_PACKAGE_MANAGER=pnpm` selects optional pnpm >= 11
-instead. That choice is an environment variable, not a field in
-the content repository. Its installed Wrangler survives for the same
+installing frozen dependencies. Its installed Wrangler survives for the same
 build's upload command, outside the content repository and deployable artifact.
 
 `--out` may be inside or outside the repository; relative paths resolve from the
@@ -255,7 +253,7 @@ Diagnostic codes: `E_ARTIFACT` for a missing required file, a corrupt artifact, 
 an unsupported runtime requirement such as `workerCompatibilityDate`,
 `E_DEPLOY_TARGET` for branch/target errors,
 and `E_PREVIEW_ACCESS` for absent/unverifiable Access coverage. `E_TOOLCHAIN`
-(exit 2) identifies missing/incompatible Node, npm, optional pnpm, Wrangler or toolchain sessions.
+(exit 2) identifies missing/incompatible Node, npm, Wrangler or toolchain sessions.
 Publication content failures retain the same `E_*` codes as `validate --publish`. Missing build/upload prerequisites
 are configuration failures (exit 2); remote upload failures and actual artifact
 filesystem I/O failures use exit 3. Missing required artifact files use exit 1. Gate
