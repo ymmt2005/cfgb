@@ -173,9 +173,10 @@ third-party scripts are acceptable; inventory and review migration embeds. Rejec
 javascript URLs. No MDX/code execution. Imported inline event handlers, iframes
 and scripts are surfaced as review blockers before publication. Any approved
 embed must be consistent with the final CSP/privacy policy: the CSP allows
-iframes from the site itself and from HTTPS origins (`frame-src 'self' https:`),
-so a reviewed iframe embed can render, while `script-src` still blocks
-third-party and inline scripts. Script-based embeds therefore need another form,
+iframes from HTTPS origins (`frame-src 'self' https:`), so a reviewed iframe
+embed of another HTTPS site can render, while `script-src` still blocks
+third-party and inline scripts. Pages of the site itself cannot be shown in an
+iframe, because every response forbids framing (`frame-ancestors 'none'`). Script-based embeds therefore need another form,
 such as a plain link.
 
 Original PNG/JPEG/SVG/etc. remain in Git. Astro processes local Markdown images,
