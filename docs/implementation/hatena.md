@@ -247,8 +247,8 @@ locale and route. Each variant is classified against it and the target file:
 Replacing a target that still has the last applied bytes also covers an
 unchanged source whose proposal changed, for example after a decision or CFGB
 conversion change. A deleted target with an unchanged source stays deleted. Apply then checks that every target still has the hash the plan
-observed and that the manifest still gives the planned action; otherwise the
-variant is a `concurrent-edit` conflict.
+observed and that the manifest still has the entry the plan saw and gives the
+planned action; otherwise the variant is a `concurrent-edit` conflict.
 
 Plan and apply read and write through an `os.Root` of the repository, like
 build: the content root may lie outside the configuration directory, and
@@ -278,7 +278,8 @@ conflict report included.
 
 Conflicts leave the target, its manifest entry and its sidecar record
 unchanged and are written to `.cfgb-work/hatena/conflicts.json` (the
-`migration-conflicts` schema), once per entry. Other variants are still
+`migration-conflicts` schema), once per entry, in the manifest's article key
+and locale order. Other variants are still
 applied. Apply then
 exits 1 with `E_CONFLICT`; an apply without conflicts removes an earlier report.
 `--dry-run` prints the same counts and exit status without writing anything.

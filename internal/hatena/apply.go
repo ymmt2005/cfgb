@@ -2,6 +2,7 @@ package hatena
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -266,8 +267,9 @@ func (s *applyState) conflict(e ManifestEntry, reason, observed, proposed string
 }
 
 // decide checks each variant of an article against the current target and
-// manifest, and queues its writes. A target that changed since the plan, or
-// a manifest that no longer gives the planned action, is a concurrent edit.
+// manifest, and queues its writes. A target or manifest entry that changed
+// since the plan, or a manifest that no longer gives the planned action, is a
+// concurrent edit.
 func (s *applyState) decide(a Article) error {
 	withAssets := false          // whether the article's absent images are written
 	current := map[string]bool{} // locales whose import record is current
@@ -290,7 +292,7 @@ func (s *applyState) decide(a Article) error {
 			last = &e
 		}
 		action, reason := classify(v.SourceHash, entry.TargetHash, observed, last)
-		if action != actionUnchanged && (observed != v.ObservedTargetHash || action != v.Action) {
+		if action != actionUnchanged && (observed != v.ObservedTargetHash || action != v.Action || !sameManifestEntry(last, v.LastApplied)) {
 			action, reason = actionConflict, "concurrent-edit"
 		}
 		switch action {
@@ -325,6 +327,14 @@ func (s *applyState) decide(a Article) error {
 		}
 	}
 	return s.mergeSidecar(a, current)
+}
+
+// sameManifestEntry reports whether a and b are both absent or equal.
+func sameManifestEntry(a, b *ManifestEntry) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // mergeSidecar sets the import records of current variants in the article's
@@ -501,6 +511,11 @@ func (s *applyState) writeConflicts() error {
 	if len(s.conflicts) == 0 {
 		return removeOptional(s.repo.root, name)
 	}
+	// Recovery reports its conflicts before the plan's; the report has one
+	// order, the manifest's, so an identical rerun leaves it unchanged.
+	slices.SortFunc(s.conflicts, func(a, b Conflict) int {
+		return cmp.Or(cmp.Compare(a.ArticleKey, b.ArticleKey), compareLocales(a.Locale, b.Locale, s.defaultLocale), cmp.Compare(a.SourceID, b.SourceID))
+	})
 	raw, err := indentJSON(ConflictReport{SchemaVersion: 1, Conflicts: s.conflicts})
 	if err != nil {
 		return &build.ExitError{Code: 3, Err: err}

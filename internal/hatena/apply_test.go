@@ -838,3 +838,62 @@ func TestApplyRecoveryWaitsForEveryCheck(t *testing.T) {
 		t.Errorf("manifest written: %v", err)
 	}
 }
+
+// A manifest entry moved after planning is a concurrent edit, even when the
+// old target still has the last applied bytes.
+func TestApplyDetectsMovedManifestEntries(t *testing.T) {
+	repo, snapshot, out := applyFixture(t)
+	mustApply(t, repo, out)
+	conv := defaultCanned()
+	conv.analyzed["ja-2"] = cannedEntry{markdown: "## Next\n\nRevised.\n", headings: []string{"next"}, fragments: map[string]string{"old": "next"}}
+	editSource(t, snapshot, "ja-2", "two, revised")
+	out = replan(t, repo, snapshot, conv)
+	target := readOutput(t, repo, jaNext)
+	m := readManifest(t, repo)
+	moved := m["ja-2"]
+	moved.ArticleKey, moved.TargetURL = "2020/2020-02-03-moved", "/ja/posts/moved/"
+	m["ja-2"] = moved
+	raw, err := encodeManifest(m, "ja")
+	if err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, filepath.Join(repo, filepath.FromSlash(ManifestPath)), string(raw))
+	if _, err := runApply(repo, out, false, applyEnv{}); exitCode(err) != 1 {
+		t.Fatalf("err = %v", err)
+	}
+	if readOutput(t, repo, jaNext) != target {
+		t.Error("the old target was replaced")
+	}
+	if got := readManifest(t, repo)["ja-2"]; got != moved {
+		t.Errorf("ja-2 manifest entry = %+v, want the moved %+v", got, moved)
+	}
+}
+
+// The conflict report has one order, whether recovery or the plan found the
+// conflict, so an identical rerun leaves it unchanged.
+func TestApplyConflictReportOrderIsStable(t *testing.T) {
+	interrupted := errors.New("interrupted")
+	repo, snapshot, _ := planFixture(t, fullDecisions)
+	putFile(t, filepath.Join(repo, enIntro), "mine\n")
+	out := replan(t, repo, snapshot, defaultCanned())
+	if _, err := runApply(repo, out, false, applyEnv{afterRenames: func() error { return interrupted }}); !errors.Is(err, interrupted) {
+		t.Fatalf("err = %v", err)
+	}
+	putFile(t, filepath.Join(repo, jaNext), "Edited after the interruption.\n")
+	if _, err := runApply(repo, out, false, applyEnv{}); exitCode(err) != 1 {
+		t.Fatalf("err = %v", err)
+	}
+	report := filepath.Join(repo, filepath.FromSlash(ConflictsPath))
+	first := readOutput(t, "", report)
+	var parsed ConflictReport
+	readJSON(t, report, &parsed)
+	if c := parsed.Conflicts; len(c) != 2 || c[0].SourceID != "en-1" || c[1].SourceID != "ja-2" {
+		t.Fatalf("report = %+v", c)
+	}
+	if _, err := runApply(repo, out, false, applyEnv{}); exitCode(err) != 1 {
+		t.Fatalf("err = %v", err)
+	}
+	if readOutput(t, "", report) != first {
+		t.Error("an identical rerun rewrote the conflict report")
+	}
+}
