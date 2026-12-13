@@ -109,6 +109,3 @@ with networking disabled. The `image-tag` job then tags one multi-platform
 image made of the tested digests, `ghcr.io/ymmt2005/cfgb:<tag>`, and attests
 its provenance. Rerunning the release workflow run rebuilds the image. CI
 builds and tests both platforms from the source on every pull request.
-
-GHCR creates the package as private on its first push. Make it public once, in
-the package settings on GitHub, so that anyone can pull the image.
