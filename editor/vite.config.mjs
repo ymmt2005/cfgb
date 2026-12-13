@@ -14,6 +14,10 @@ export default defineConfig(({ mode }) => ({
     __CFGB_PIPELINE_VERSION__: JSON.stringify(release),
     "process.env.ASTRO_PERFORMANCE_BENCHMARK": "false",
   },
+  // The editor and the preview window it opens.
+  environments: {
+    client: { build: { rolldownOptions: { input: { editor: "index.html", preview: "preview.html" } } } },
+  },
   resolve: {
     dedupe: ["unified", "remark-parse", "remark-gfm", "remark-stringify", "mdast-util-to-markdown"],
   },

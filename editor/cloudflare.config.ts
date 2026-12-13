@@ -16,7 +16,9 @@ export default defineConfig({
     domains: [setting("CFGB_EDITOR_HOSTNAME")],
     workersDev: false,
     previewUrls: false,
-    assets: { runWorkerFirst: true },
+    // The Worker passes pages to Static Assets, which serves /preview from
+    // preview.html.
+    assets: { runWorkerFirst: true, htmlHandling: "auto-trailing-slash" },
     env: {
       ASSETS: bindings.assets(),
       CFGB_ACCESS_ISSUER: bindings.text(setting("CFGB_ACCESS_ISSUER")),

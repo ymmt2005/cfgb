@@ -135,11 +135,26 @@ test("article workflow previews and commits edits across languages", async () =>
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("の追記");
-    await page.getByRole("tab", { name: "Preview" }).click();
-    await page.getByRole("button", { name: "Refresh" }).click();
-    const preview = page.frameLocator("#preview");
+    // The preview window follows the page and the language being edited.
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    previewPage.on("pageerror", (error) => errors.push(error));
+    const preview = previewPage.frameLocator("#preview");
     await preview.locator(".alert-note").waitFor();
     await preview.getByText("元の本文の追記").waitFor();
+    assert.equal(await previewPage.title(), "Preview · guide");
+    // Later edits replace the content in place, keeping the reader's place.
+    const frameDocument = () => previewPage.locator("#preview").evaluateHandle((frame) => frame.contentDocument.documentElement);
+    await (await frameDocument()).evaluate((root) => { root.dataset.kept = "yes"; });
+    await prose.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("と更新");
+    await preview.getByText("元の本文の追記と更新").waitFor();
+    assert.equal(await (await frameDocument()).evaluate((root) => root.dataset.kept), "yes");
+    // Width and theme apply to the preview only.
+    await previewPage.getByRole("button", { name: "Phone" }).click();
+    assert.equal(await previewPage.locator("#preview").evaluate((frame) => frame.getBoundingClientRect().width), 390);
+    await previewPage.getByLabel("Theme").selectOption("dark");
+    assert.equal(await (await frameDocument()).evaluate((root) => root.dataset.theme), "dark");
     await page.getByRole("button", { name: "Markdown source" }).click();
     await page.locator("#source .cm-content").waitFor();
     await page.getByRole("button", { name: "Markdown source" }).click();
@@ -156,21 +171,22 @@ test("article workflow previews and commits edits across languages", async () =>
       buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>'),
     });
     await page.getByText("Added 図.svg to this draft.").waitFor();
-    await page.getByRole("tab", { name: "Settings" }).click();
     await page.locator("#metadata summary").click();
     const yaml = page.getByLabel("Front matter YAML");
     await yaml.fill("title: Guide");
     await prose.click();
     await page.keyboard.press("Home");
     await page.keyboard.insertText("Translated text");
-    await page.getByRole("tab", { name: "Preview" }).click();
-    await page.getByRole("button", { name: "Refresh" }).click();
     await preview.getByText("Translated text").waitFor();
     await preview.locator("img").evaluate(async (image) => {
       try { await image.decode(); }
       catch (error) { throw new Error(`${image.getAttribute("src")?.slice(0, 130)}: ${error.message}`); }
     });
-    await page.getByRole("tab", { name: "Settings" }).click();
+    // The window can show another language of the page.
+    await previewPage.getByLabel("Language").selectOption({ label: "日本語" });
+    await preview.getByText("元の本文の追記と更新").waitFor();
+    await previewPage.getByLabel("Language").selectOption("");
+    await preview.getByText("Translated text").waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
     const newImage = page.getByRole("dialog").locator(".change").filter({ hasText: "New image" }).getByRole("img", { name: "図.svg" });
     await newImage.evaluate((image) => image.decode());
@@ -294,18 +310,21 @@ test("the built local editor saves to a checkout without provider credentials", 
   const article = "src/content/posts/2026/guide/ja.md";
   const source = path.join(repo, article);
   const indexPath = path.join(repo, "markdown-index.json");
+  // The images come next to the edited text, so the review shows them.
+  const images = [
+    '![Short](./assets/a.svg)',
+    "",
+    '<img alt="Long" src="./assets/a.svg.png" srcset="./assets/a.svg 1x, ./assets/a.svg.png 2x">',
+    "",
+  ].join("\n");
   const tail = [
     "",
     "[https://example.org/](https://elsewhere.invalid/)",
     "",
     "<https://example.org/>",
     "",
-    '![Short](./assets/a.svg)',
-    "",
-    '<img alt="Long" src="./assets/a.svg.png" srcset="./assets/a.svg 1x, ./assets/a.svg.png 2x">',
-    "",
   ].join("\n");
-  const articleText = (body) => "---\ntitle: Guide\n---\n\n" + body + "\n" + tail;
+  const articleText = (body) => "---\ntitle: Guide\n---\n\n" + images + body + "\n" + tail;
   const assets = path.join(path.dirname(source), "assets");
   await mkdir(assets, { recursive: true });
   await writeFile(source, articleText("Local text"));
@@ -331,33 +350,43 @@ test("the built local editor saves to a checkout without provider credentials", 
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
-    // Hold the longer URL's preview response until the shorter one is delivered.
-    // Milkdown's own <img> requests do not participate in this race.
+    // Hold the longer URL's response for the review's embedded images until
+    // the shorter one is delivered. Image elements' own requests do not
+    // participate in this race.
     const shortResponse = Promise.withResolvers();
     await page.route("**/api/asset?*", async (route) => {
       const asset = new URL(route.request().url()).searchParams.get("path");
-      const isPreview = route.request().resourceType() === "fetch";
-      if (isPreview && asset.endsWith("/a.svg.png")) await shortResponse.promise;
+      const embedded = route.request().resourceType() === "fetch";
+      if (embedded && asset.endsWith("/a.svg.png")) await shortResponse.promise;
       await route.fulfill({ response: await route.fetch() });
-      if (isPreview && asset.endsWith("/a.svg")) shortResponse.resolve();
+      if (embedded && asset.endsWith("/a.svg")) shortResponse.resolve();
     });
     await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByText("Local checkout", { exact: true }).waitFor();
-    await page.getByRole("tab", { name: "Preview" }).click();
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    previewPage.on("pageerror", (error) => errors.push(error));
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
     const prose = page.locator(".ProseMirror");
-    const preview = page.frameLocator("#preview");
+    const preview = previewPage.frameLocator("#preview");
+    // The preview window loads images from the editor's API.
+    const asset = (name) => "/api/asset?" + new URLSearchParams({ path: `src/content/posts/2026/guide/assets/${name}` });
     const long = preview.getByRole("img", { name: "Long" });
-    assert.match(await long.getAttribute("src"), /^data:image\/png;base64,[\w+/=]+$/);
-    assert.match(await long.getAttribute("srcset"), /^data:image\/svg\+xml;base64,[\w+/=]+ 1x, data:image\/png;base64,[\w+/=]+ 2x$/);
+    assert.equal(await long.getAttribute("src"), asset("a.svg.png"));
+    assert.equal(await long.getAttribute("srcset"), `${asset("a.svg")} 1x, ${asset("a.svg.png")} 2x`);
     await long.evaluate((image) => image.decode());
     await prose.getByText("Example card", { exact: true }).first().waitFor();
     assert.equal(await prose.getByText("Example card", { exact: true }).count(), 1);
     await page.locator(".ProseMirror").getByText("Local text").click();
     await page.keyboard.press("End");
     await page.keyboard.insertText(" edited");
-    await page.getByRole("button", { name: "Refresh" }).click();
-    await page.frameLocator("#preview").getByText("Local text edited").waitFor();
+    await preview.getByText("Local text edited").waitFor();
+    // The review's frame, with an opaque origin, embeds them.
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const reviewed = page.getByRole("dialog").locator(".change iframe").contentFrame().getByRole("img", { name: "Long" });
+    assert.match(await reviewed.getAttribute("src"), /^data:image\/png;base64,[\w+/=]+$/);
+    assert.match(await reviewed.getAttribute("srcset"), /^data:image\/svg\+xml;base64,[\w+/=]+ 1x, data:image\/png;base64,[\w+/=]+ 2x$/);
+    await reviewed.evaluate((image) => image.decode());
+    await page.keyboard.press("Escape");
     await writeFile(source, articleText("External edit"));
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Save to checkout" }).click();
@@ -371,6 +400,16 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(source, "utf-8"), articleText("Local text edited"));
+    // After saving, the window shows the saved image instead of the draft's.
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Add image", exact: true }).click()]);
+    await chooser.setFiles({ name: "added.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3"/>') });
+    const added = preview.locator('img[src^="blob:"]');
+    await added.waitFor();
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    await preview.locator('img[src^="/api/asset?"][src*="added.svg"]').waitFor();
+    assert.equal(await added.count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -839,6 +878,113 @@ test("the review notes what the rendered view cannot show", async (t) => {
     const missing = await changes.filter({ hasText: "en.md" }).locator(".note").filter({ hasText: "missing.png" }).textContent();
     assert.equal(missing, "Could not load src/content/posts/2026/guide/assets/missing.png from the content source.");
     assert.equal(await changes.filter({ hasText: "ja.md" }).locator(".note").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the preview window follows the editor across a reload", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-preview-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const indexPath = path.join(repo, "markdown-index.json");
+  for (const [file, text] of [["home/en.md", "Home text"], ["home/ja.md", "ホーム"], ["pages/about/en.md", "About text"]]) {
+    await mkdir(path.dirname(path.join(repo, "src/content", file)), { recursive: true });
+    await writeFile(path.join(repo, "src/content", file), text + "\n");
+  }
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" }, ja: { label: "日本語" } }, entries: {}, linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    // Pages in one context share session storage copies and channels.
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    previewPage.on("pageerror", (error) => errors.push(error));
+    await previewPage.getByText("Select a page in the editor.").waitFor();
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    const preview = previewPage.frameLocator("#preview");
+    await preview.getByText("Home text").waitFor();
+    // A language the next page lacks gives way to the one edited.
+    await previewPage.getByLabel("Language").selectOption({ label: "日本語" });
+    await preview.getByText("ホーム").waitFor();
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await preview.getByText("About text").waitFor();
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await preview.getByText("Home text").waitFor();
+    assert.equal(await previewPage.getByLabel("Language").inputValue(), "");
+
+    // A duplicated tab starts with a copy of this tab's session storage; its
+    // preview is its own, and this tab keeps its window.
+    const name = await page.evaluate(() => sessionStorage.getItem("cfgb-preview"));
+    const duplicate = await context.newPage();
+    await duplicate.addInitScript((name) => sessionStorage.setItem("cfgb-preview", name), name);
+    duplicate.on("pageerror", (error) => errors.push(error));
+    await duplicate.goto(server.origin);
+    const [duplicatePreview] = await Promise.all([duplicate.waitForEvent("popup"), duplicate.getByRole("button", { name: "Preview", exact: true }).click()]);
+    duplicatePreview.on("pageerror", (error) => errors.push(error));
+    await duplicate.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /^About/ }).click();
+    await duplicatePreview.frameLocator("#preview").getByText("About text").waitFor();
+    await page.bringToFront();
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await preview.getByText("About text").waitFor();
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await preview.getByText("Home text").waitFor();
+    // The duplicate's window still shows the duplicate's page.
+    await duplicate.bringToFront();
+    await duplicate.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /^About/ }).waitFor();
+    assert.equal(await duplicatePreview.title(), "Preview · About");
+    assert.notEqual(await duplicate.evaluate(() => sessionStorage.getItem("cfgb-preview")), name);
+    await duplicate.close();
+
+    // Reloading changed files while the window asks for a page keeps what
+    // the reload read: the preview records no edits of its own.
+    await page.locator(".ProseMirror").getByText("Home text").waitFor();
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await page.locator(".ProseMirror").getByText("About text").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" mine");
+    await writeFile(path.join(repo, "src/content/home/en.md"), "Home external\n");
+    await writeFile(path.join(repo, "src/content/pages/about/en.md"), "About external\n");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("changed on disk", { exact: false }).waitFor();
+    await page.keyboard.press("Escape");
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await preview.getByText("Home text").waitFor();
+    const held = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    await page.route("**/api/file?*home%2Fen.md*", async (route) => {
+      held.resolve();
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Reload changed files" }).click();
+    await held.promise;
+    const asked = page.evaluate((name) => new Promise((resolve) => {
+      const channel = new BroadcastChannel("cfgb-preview-" + name);
+      channel.onmessage = ({ data }) => { if (data.type === "hello") { channel.close(); resolve(); } };
+    }), name);
+    await previewPage.evaluate(() => { document.getElementById("language").dispatchEvent(new Event("change")); });
+    // The editor's channel, opened first, has the hello before this one.
+    await asked;
+    release.resolve();
+    await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
+    assert.equal((await page.locator(".ProseMirror").textContent()).trim(), "Home external");
+
+    await page.reload();
+    await previewPage.getByText("Select a page in the editor.").waitFor();
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await preview.getByText("About external").waitFor();
+    assert.equal(await previewPage.title(), "Preview · About");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

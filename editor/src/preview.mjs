@@ -30,34 +30,44 @@ export async function drawDiagrams(root, prefix) {
   }
 }
 
-// The content source's images at a commit as data URLs, by request URL. A
-// local checkout has no commit: its files can change, so they are read again
-// each time. A failed request is tried again next time.
-const images = new Map();
-let imagesHead;
+// A cache of reads from the content source at one commit, by key; it is
+// emptied when the commit changes. A local checkout has no commit: its files
+// can change, so they are read again each time. A failed read is tried again
+// next time.
+export function commitCache() {
+  const values = new Map();
+  let cachedHead;
+  return (key, head, read) => {
+    if (head !== cachedHead) {
+      values.clear();
+      cachedHead = head;
+    }
+    if (!head) return read();
+    if (!values.has(key)) {
+      values.set(key, read());
+      values.get(key).catch(() => values.delete(key));
+    }
+    return values.get(key);
+  };
+}
+
+// The content source's images as data URLs, by request URL.
+const images = commitCache();
 function contentImage(url, head) {
-  if (head !== imagesHead) {
-    images.clear();
-    imagesHead = head;
-  }
-  if (!head) images.delete(url);
-  if (!images.has(url)) {
-    images.set(url, (async () => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "application/octet-stream";
-      return `data:${mime};base64,${new Uint8Array(await response.arrayBuffer()).toBase64()}`;
-    })());
-    images.get(url).catch(() => images.delete(url));
-  }
-  return images.get(url);
+  return images(url, head, async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "application/octet-stream";
+    return `data:${mime};base64,${new Uint8Array(await response.arrayBuffer()).toBase64()}`;
+  });
 }
 
 // Render a page body to HTML with the build's Markdown processor. Images
-// from the content source and the draft become data URLs, since the HTML is
-// shown in a sandboxed frame without the editor's origin. Diagram IDs start
-// with diagramPrefix.
-export async function renderBody(body, { index, source, head, draftAssets, diagramPrefix = "preview-diagram" }) {
+// from the content source load from the editor's API, and draft images from
+// the URLs the editor made for them. With embedImages, both become data URLs
+// instead, for a frame with an opaque origin, which can load neither. Diagram
+// IDs start with diagramPrefix.
+export async function renderBody(body, { index, source, head, draftAssets, embedImages = false, diagramPrefix = "preview-diagram" }) {
   const { renderMarkdown } = await import("../../renderer/src/markdown/index.mjs");
   const diagnostics = [];
   const localImages = new Map();
@@ -74,8 +84,9 @@ export async function renderBody(body, { index, source, head, draftAssets, diagr
   const fragment = document.createElement("template");
   fragment.innerHTML = result.code;
   const replacements = new Map(await Promise.all([...localImages].map(async ([url, path]) => {
+    const added = draftAssets.get(path);
+    if (!embedImages) return [url, added?.url ?? url];
     try {
-      const added = draftAssets.get(path);
       return [url, added ? `data:${added.mime};base64,${added.content}` : await contentImage(url, head)];
     } catch {
       diagnostics.push(`Could not load ${path} from the content source.`);
@@ -95,14 +106,14 @@ export async function renderBody(body, { index, source, head, draftAssets, diagr
   return { html: fragment.innerHTML, diagnostics };
 }
 
-// A document for a sandboxed frame, which isolates authored HTML, including
-// scripts and navigations, from the editor and its authenticated API.
+// A document for a frame showing authored HTML. Its policy runs no scripts
+// and loads images by scheme (http, https, blob and data), the editor's own
+// origin included. The frame's sandbox adds the rest of the isolation: the
+// review's frame has an opaque origin, and the preview window's keeps the
+// editor's origin so that it can update in place; neither may allow scripts.
+// Image requests from the preview window's frame to the editor carry its
+// cookies, but every GET of the editor's API only reads, and the frame cannot
+// see what it returns.
 export function frameDocument(html, css = "") {
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${articleCSS}main { padding: 1rem 1.25rem; }${css}</style><main class="prose">${html}</main>`;
-}
-
-export async function renderPreview(frame, body, options) {
-  const { html, diagnostics } = await renderBody(body, options);
-  frame.srcdoc = frameDocument(html);
-  return diagnostics;
 }
