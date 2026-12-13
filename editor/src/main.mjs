@@ -747,10 +747,13 @@ async function renderedChange(path, before, after) {
     rendered.append(table);
   }
   const options = { index: session.index, source: path, head: session.head, draftAssets: assets };
-  const [{ html: oldHTML }, { html: newHTML }] = await Promise.all([
-    before ? renderBody(old.body, options) : { html: "" },
+  const [{ html: oldHTML, diagnostics: oldDiagnostics }, { html: newHTML, diagnostics: newDiagnostics }] = await Promise.all([
+    before ? renderBody(old.body, options) : { html: "", diagnostics: [] },
     renderBody(edited.body, options),
   ]);
+  // An image that could not be loaded may show as changed.
+  const diagnostics = [...new Set([...oldDiagnostics, ...newDiagnostics])];
+  if (diagnostics.length) rendered.append(note(diagnostics.join(" ")));
   const html = bodyDiff(oldHTML, newHTML);
   const frame = document.createElement("iframe");
   frame.title = `Rendered changes in ${path}`;

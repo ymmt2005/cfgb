@@ -773,7 +773,7 @@ test("the review notes front matter changes that only the source shows", async (
   const article = "src/content/posts/2026/guide/en.md";
   const indexPath = path.join(repo, "markdown-index.json");
   await mkdir(path.join(repo, path.dirname(article)), { recursive: true });
-  await writeFile(path.join(repo, article), "---\ntitle: Guide\n---\n\nBody\n");
+  await writeFile(path.join(repo, article), "---\ntitle: Guide\n---\n\nBody\n\n![Missing](./assets/missing.png)\n");
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
     locales: { en: { label: "English" }, ja: { label: "日本語" } },
@@ -797,6 +797,9 @@ test("the review notes front matter changes that only the source shows", async (
     await page.getByRole("button", { name: "Review changes" }).click();
     const changes = page.getByRole("dialog").locator(".change");
     await changes.filter({ hasText: "en.md" }).getByText("The front matter changed in its formatting or comments; see the source diff.").waitFor();
+    // An image the review could not load is reported rather than left to
+    // look removed or added.
+    await changes.filter({ hasText: "en.md" }).getByText(/Could not load .*missing\.png/).waitFor();
     assert.equal(await changes.filter({ hasText: "ja.md" }).locator(".note").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
