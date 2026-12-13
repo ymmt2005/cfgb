@@ -211,3 +211,13 @@ test("release metadata uses the same Go version string as Bash detection", (t) =
   );
   assert.equal(metadata.cfgbVersion, detect(cwd).outputs.tag);
 });
+
+test("the Dockerfile defaults to the tested Node.js and npm versions", () => {
+  const build = readFileSync(join(root, "internal/build/build.go"), "utf8");
+  const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
+  for (const [arg, constant] of [["NODE_VERSION", "testedNodeVersion"], ["NPM_VERSION", "testedNpmVersion"]]) {
+    const tested = build.match(new RegExp(`\\b${constant}\\s*=\\s*"([^"]+)"`))?.[1];
+    assert.ok(tested, constant);
+    assert.equal(dockerfile.match(new RegExp(`^ARG ${arg}=(\\S+)$`, "m"))?.[1], tested, arg);
+  }
+});

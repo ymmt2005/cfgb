@@ -2,10 +2,12 @@
 # Node.js, npm, Git and an npm cache holding the renderer's dependencies, so
 # builds do not download packages. The release workflow builds it from the
 # published binaries; see docs/development.md.
-ARG NODE_VERSION
+# The workflows pass the release's tested versions. The defaults are the
+# tested versions in internal/build/build.go; a release test checks them.
+ARG NODE_VERSION=26.15.0
 FROM node:${NODE_VERSION}-trixie-slim
 
-ARG NPM_VERSION
+ARG NPM_VERSION=12.2.0
 ARG TARGETARCH
 
 # Checkouts mounted from the host or a CI runner belong to another user.
