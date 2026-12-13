@@ -14,6 +14,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.detect.outputs.tag }}
+      verify: ${{ steps.detect.outputs.verify }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,3 +102,102 @@ jobs:
             if [ "$attempt" -lt 12 ]; then sleep 10; fi
           done
           exit 1
+
+  # Build ghcr.io/<owner>/cfgb:<tag> for linux/amd64 and linux/arm64 from the
+  # published release's verified binaries. Rerunning the workflow run replaces
+  # the tag with a new build.
+  image:
+    needs: release
+    if: needs.release.outputs.verify == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - name: Name the image
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      # The release commit, which the release job tagged.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Assemble the build context from the verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release verify "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
+          mkdir -p image/renderer
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir image \
+            --pattern cfgb-linux-amd64 --pattern cfgb-linux-arm64 --pattern toolchain-requirements.json
+          for asset in cfgb-linux-amd64 cfgb-linux-arm64 toolchain-requirements.json; do
+            gh release verify-asset "$RELEASE_TAG" "image/$asset" --repo "$GITHUB_REPOSITORY"
+          done
+          # The binaries embed this commit's renderer; fill the npm cache from
+          # the same lockfile.
+          cp renderer/package.json renderer/package-lock.json image/renderer/
+          node_version="$(jq -er .testedNodeVersion image/toolchain-requirements.json)"
+          npm_version="$(jq -er .testedNpmVersion image/toolchain-requirements.json)"
+          # Test with the example corpus pinned by CI.
+          example_ref="$(sed -nE 's/^  CFGB_EXAMPLE_REF: ([0-9a-f]{40})$/\1/p' .github/workflows/ci.yml)"
+          test -n "$example_ref"
+          {
+            echo "NODE_VERSION=$node_version"
+            echo "NPM_VERSION=$npm_version"
+            echo "EXAMPLE_REF=$example_ref"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ymmt2005/cfgb-example
+          ref: ${{ env.EXAMPLE_REF }}
+          path: cfgb-example
+      - name: Put the example on its production branch
+        run: git -C cfgb-example switch --create main
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Push without a tag, test that digest, then tag it: the tagged image is
+      # the one tested.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: image
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            NODE_VERSION=${{ env.NODE_VERSION }}
+            NPM_VERSION=${{ env.NPM_VERSION }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.release.outputs.tag }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - name: Test each platform offline
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            scripts/test-image.sh "$IMAGE@$DIGEST" "$platform" "$RELEASE_TAG" cfgb-example
+          done
+      - name: Tag the tested image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --tag "$IMAGE:$RELEASE_TAG" "$IMAGE@$DIGEST"
+          tagged="$(docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" --format '{{json .Manifest.Digest}}')"
+          if [[ "$tagged" != "\"$DIGEST\"" ]]; then
+            echo "$IMAGE:$RELEASE_TAG is $tagged, not the tested $DIGEST" >&2
+            exit 1
+          fi
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

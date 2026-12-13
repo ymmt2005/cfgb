@@ -49,6 +49,10 @@ Download the executable for your platform from
 your `PATH`. Each release is immutable and attested; you can check a download
 with `gh release verify-asset <tag> <file> --repo ymmt2005/cfgb`.
 
+Or skip the installation: from the release after v0.8.0, the container image
+`ghcr.io/ymmt2005/cfgb:<tag>` bundles CFGB with Node.js, npm and the renderer's
+packages. See [Building in a container](docs/hosting.md#building-in-a-container).
+
 A minimal blog:
 
 ```text
