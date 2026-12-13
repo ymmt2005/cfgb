@@ -828,19 +828,21 @@ test("the preview window follows the editor across a reload", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-preview-browser-"));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const indexPath = path.join(repo, "markdown-index.json");
-  for (const [name, text] of [["home", "Home text"], ["pages/about", "About text"]]) {
-    await mkdir(path.join(repo, "src/content", name), { recursive: true });
-    await writeFile(path.join(repo, "src/content", name, "en.md"), text + "\n");
+  for (const [file, text] of [["home/en.md", "Home text"], ["home/ja.md", "ホーム"], ["pages/about/en.md", "About text"]]) {
+    await mkdir(path.dirname(path.join(repo, "src/content", file)), { recursive: true });
+    await writeFile(path.join(repo, "src/content", file), text + "\n");
   }
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
-    locales: { en: { label: "English" } }, entries: {}, linkcards: {},
+    locales: { en: { label: "English" }, ja: { label: "日本語" } }, entries: {}, linkcards: {},
   }));
   const server = await startLocalEditor({ repo, indexPath, port: 0 });
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
-    const page = await browser.newPage();
+    // Pages in one context share session storage copies and channels.
+    const context = await browser.newContext();
+    const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
@@ -851,11 +853,29 @@ test("the preview window follows the editor across a reload", async (t) => {
     await pages.getByRole("button", { name: /^Home/ }).click();
     const preview = previewPage.frameLocator("#preview");
     await preview.getByText("Home text").waitFor();
-    // Several updates, so that the reloaded editor's count starts below them.
+    // A language the next page lacks gives way to the one edited.
+    await previewPage.getByLabel("Language").selectOption({ label: "日本語" });
+    await preview.getByText("ホーム").waitFor();
     await pages.getByRole("button", { name: /^About/ }).click();
     await preview.getByText("About text").waitFor();
     await pages.getByRole("button", { name: /^Home/ }).click();
     await preview.getByText("Home text").waitFor();
+    assert.equal(await previewPage.getByLabel("Language").inputValue(), "");
+
+    // A duplicated tab starts with a copy of this tab's session storage; its
+    // preview is its own, and this tab keeps its window.
+    const name = await page.evaluate(() => sessionStorage.getItem("cfgb-preview"));
+    const duplicate = await context.newPage();
+    await duplicate.addInitScript((name) => sessionStorage.setItem("cfgb-preview", name), name);
+    duplicate.on("pageerror", (error) => errors.push(error));
+    await duplicate.goto(server.origin);
+    await duplicate.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /^About/ }).click();
+    await page.bringToFront();
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await preview.getByText("Home text").waitFor();
+    assert.notEqual(await duplicate.evaluate(() => sessionStorage.getItem("cfgb-preview")), name);
+    await duplicate.close();
 
     await page.reload();
     await previewPage.getByText("Select a page in the editor.").waitFor();

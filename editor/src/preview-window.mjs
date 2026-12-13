@@ -40,7 +40,7 @@ channel.onmessage = ({ data }) => {
     return hello();
   }
   if (data.type === "closed") {
-    $("state").textContent = "The editor was closed or reloaded. This preview updates when it opens the page again.";
+    $("state").textContent = "The editor was closed or reloaded. This preview follows it again when it is reloaded in the same tab.";
     return;
   }
   if (data.type !== "preview" || data.sequence < latest) return;
@@ -52,6 +52,8 @@ channel.onmessage = ({ data }) => {
   $("language").replaceChildren(new Option(data.page ? `As edited (${data.editing})` : "As edited", ""),
     ...data.languages.map(([lang, label]) => new Option(label, lang)));
   $("language").value = data.languages.some(([lang]) => lang === chosen) ? chosen : "";
+  // A page without the chosen language shows the one edited, from now on.
+  if (chosen && !$("language").value) hello();
   $("approximation").textContent = data.notes.length ? "Approximate preview. " + data.notes.join(" ") : "";
   $("diagnostics").textContent = data.diagnostics.join(" · ");
   show(data.html);

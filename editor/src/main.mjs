@@ -133,21 +133,27 @@ async function load(path, exists) {
   return changes.get(path)?.content ?? originals.get(path);
 }
 
-function capture() {
-  if (!initial) return;
-  const path = file();
+// The open file's text as edited, or undefined while no editor shows it.
+function editedText() {
+  if (!initial || !(editing || code)) return undefined;
   const serialized = editing?.markdown();
   const leading = initial.body.match(/^(?:[ \t]*\r?\n)+/)?.[0] ?? "";
   const body = serialized === originalBody ? initial.body
     : leading + (serialized?.replace(/^(?:[ \t]*\r?\n)+/, "") ?? "");
 
   const source = code?.state.sliceDoc();
-  const text = code ? (source === originalSource.normalized ? originalSource.text : source) : joinArticle({
+  return code ? (source === originalSource.normalized ? originalSource.text : source) : joinArticle({
     ...initial,
     yaml: $("yaml").value === (initial.yaml ?? "").replace(/\r\n/g, "\n")
       ? initial.yaml : $("yaml").value.replaceAll("\n", initial.opening?.endsWith("\r\n") ? "\r\n" : "\n"),
     body,
   });
+}
+
+function capture() {
+  const text = editedText();
+  if (text === undefined) return;
+  const path = file();
   if (text === originals.get(path) || text === newTranslationTemplate) changes.delete(path);
   else changes.set(path, { path, content: text, encoding: "utf-8" });
 }
@@ -383,8 +389,9 @@ function assetURL(url) {
 // The preview window of this tab. The editor renders the open page, in the
 // language edited or the one the window asks for, and sends it whenever the
 // text changes; a window that opens later, or outlives a reload, asks for it.
-const previewName = editorPreviewName();
-const previews = previewChannel(previewName);
+const editorId = crypto.randomUUID();
+let previewName = editorPreviewName();
+let previews;
 let previewLanguage = "";
 let previewOpen = false;
 let previewTimer;
@@ -411,11 +418,14 @@ async function sendPreview() {
     previews.postMessage({ type: "preview", sequence, page: "", languages: [], notes: [], diagnostics: [], html: "" });
     return;
   }
-  capture();
+  // The preview only reads: it must not record edits or files that a running
+  // action, such as reloading changed files, is replacing.
   const languages = [...groups.get(group).locales];
   const lang = languages.includes(previewLanguage) ? previewLanguage : locale;
   const path = file(lang);
-  const text = await load(path, groups.get(group).locales.has(lang));
+  const text = lang === locale ? editedText()
+    : changes.get(path)?.content ?? originals.get(path) ?? (await readFile(path, session.head)).text;
+  if (text === undefined) return;
   const key = { path, text, locale, head: session.head };
   if (previewSent && Object.entries(key).every(([name, value]) => previewSent[name] === value)) return;
   const { body } = splitArticle(text, isArticle());
@@ -434,16 +444,33 @@ async function sendPreview() {
   });
 }
 
-previews.onmessage = ({ data }) => {
-  if (data.type === "bye") previewOpen = false;
-  if (data.type !== "hello") return;
-  previewOpen = true;
-  previewLanguage = data.language;
-  // A window that says hello has not seen the page yet.
-  previewSent = undefined;
-  refreshPreview();
-};
-previews.postMessage({ type: "editor" });
+function connectPreviews() {
+  previews?.close();
+  previews = previewChannel(previewName);
+  previews.onmessage = ({ data }) => {
+    if (data.type === "bye") previewOpen = false;
+    if (data.type === "editor" && data.id !== editorId) {
+      // A duplicate of this tab loaded with its name; it takes another, and
+      // this tab's window, which said hello to it, is sent this page again.
+      previews.postMessage({ type: "taken" });
+      previewSent = undefined;
+      schedulePreview();
+    }
+    if (data.type === "taken") {
+      previewOpen = false;
+      previewName = editorPreviewName({ renew: true });
+      connectPreviews();
+    }
+    if (data.type !== "hello") return;
+    previewOpen = true;
+    previewLanguage = data.language;
+    // A window that says hello has not seen the page yet.
+    previewSent = undefined;
+    refreshPreview();
+  };
+  previews.postMessage({ type: "editor", id: editorId });
+}
+connectPreviews();
 addEventListener("pagehide", () => previews.postMessage({ type: "closed" }));
 $("open-preview").onclick = () => window.open(`/preview#${previewName}`, previewWindowName(previewName));
 // Any change to the text shown in the editor updates the preview.

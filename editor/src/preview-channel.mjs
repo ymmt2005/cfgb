@@ -2,8 +2,10 @@
 // editor tab keeps its own name for the life of the tab, so a reloaded editor
 // finds its window again. The messages:
 //
-// - editor → window `{ type: "editor" }`: the editor has loaded; a window
-//   that is open replies with hello.
+// - editor → window `{ type: "editor", id }`: an editor has loaded; a window
+//   that is open replies with hello. Another editor already on the channel,
+//   such as the tab this one was duplicated from, replies with taken.
+// - editor → editor `{ type: "taken" }`: the loaded editor takes a new name.
 // - editor → window `{ type: "closed" }`: the editor is unloading.
 // - window → editor `{ type: "hello", language }`: the window is open and
 //   wants the page in `language`, or in the language being edited when "".
@@ -19,9 +21,11 @@ export const previewChannel = (name) => new BroadcastChannel(prefix + name);
 // The name of the preview window that an editor tab opens.
 export const previewWindowName = (name) => prefix + name;
 
-export function editorPreviewName() {
+// The name of this editor tab's channel, or a new one. A duplicated tab
+// starts with a copy of the name, so it asks for a new one.
+export function editorPreviewName({ renew = false } = {}) {
   let name = sessionStorage.getItem("cfgb-preview");
-  if (!name) {
+  if (!name || renew) {
     name = crypto.randomUUID();
     sessionStorage.setItem("cfgb-preview", name);
   }
