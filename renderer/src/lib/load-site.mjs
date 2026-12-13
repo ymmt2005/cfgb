@@ -115,6 +115,11 @@ export function archiveTitle(year, month, locale) {
   throw new Error(`locale ${locale} has no archive title`);
 }
 
+// A language's own title, or the site title when it has none.
+export function siteTitle(site, locale) {
+  return (Object.hasOwn(site.locales, locale) && site.locales[locale].title) || site.title;
+}
+
 export function copyFor(locale) {
   return localeEntry(locale).ui;
 }

@@ -31,6 +31,8 @@ type File struct {
 	} `yaml:"site"`
 	Locales map[string]struct {
 		Label string `yaml:"label"`
+		// Title replaces Site.Title on this language's pages when set.
+		Title string `yaml:"title"`
 	} `yaml:"locales"`
 	Content struct {
 		Root      string `yaml:"root"`

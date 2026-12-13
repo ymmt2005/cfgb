@@ -18,6 +18,7 @@ locales:
     label: 日本語
   en:
     label: English
+    title: CFGB Example in English
 home:
   latestPosts: 5
 deploy:
@@ -33,6 +34,7 @@ deploy:
 | `site.defaultLocale` | | The language for visitors whose preference CFGB does not support. One of `locales`. |
 | `site.timezone` | UTC | The IANA time zone that decides which monthly archive an article belongs to. |
 | `locales` | | The languages of the site and the label of each in the language menu. Supported: `ja`, `en`, `zh-Hans` and `ko`. |
+| `locales.<language>.title` | `site.title` | The site name on that language's pages, feed and social-sharing cards. The 404 page that lists every language and the redirect pages of `--static` builds use `site.title`. |
 | `content.root` | `src/content` | The content directory. |
 | `content.topics` | `src/data/topics.yaml` | The topic names. |
 | `content.linkcards` | `src/data/linkcards` | Link-card metadata. |

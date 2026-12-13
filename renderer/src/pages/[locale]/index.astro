@@ -3,7 +3,7 @@ import Base from "../../layouts/Base.astro";
 import PostList from "../../components/PostList.astro";
 import { posts, renderedProse } from "../../lib/content";
 import { pageCounterparts } from "../../lib/locale-link.mjs";
-import { copyFor, loadSite } from "../../lib/load-site.mjs";
+import { copyFor, loadSite, siteTitle } from "../../lib/load-site.mjs";
 
 export function getStaticPaths() {
   const { site } = loadSite();
@@ -18,9 +18,9 @@ const home = await renderedProse("home", locale);
 const aside = await renderedProse("aside", locale);
 const counterparts = pageCounterparts(Object.keys(site.locales), (item) => `/${item}/`);
 ---
-<Base locale={locale} title={site.title} path={`/${locale}/`} counterparts={counterparts} showAside={!!aside}>
+<Base locale={locale} title={siteTitle(site, locale)} path={`/${locale}/`} counterparts={counterparts} showAside={!!aside}>
   {aside && <Fragment slot="aside"><aside.Content /></Fragment>}
-  <h1 class="home-title">{site.title}</h1>
+  <h1 class="home-title">{siteTitle(site, locale)}</h1>
   {home && <div class="home-intro prose"><home.Content /></div>}
   <h2>{copy.latest}</h2>
   <PostList locale={locale} posts={latest} />
