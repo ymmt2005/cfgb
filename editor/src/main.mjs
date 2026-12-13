@@ -11,7 +11,7 @@ import {
 } from "@milkdown/kit/preset/commonmark";
 import { fieldChanges, now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
-import { renderBody, frameDocument } from "./preview.mjs";
+import { renderBody, frameDocument, commitCache } from "./preview.mjs";
 import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
 import { bodyDiff, DIFF_CSS } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
@@ -108,7 +108,7 @@ async function run(action) {
   }
   finally {
     busy = false;
-    // The preview waited for the action; send what it left.
+    // The preview waited for the action; send the page as the action left it.
     schedulePreview(0);
     for (const element of tools) element.inert = false;
     if (tools.some((element) => element.contains(focused)) && document.activeElement === document.body) focused.focus();
@@ -399,19 +399,11 @@ let previewTimer;
 let previewSequence = 0;
 let previewSent;
 
-// Files of other languages the preview reads, kept for the loaded commit; a
-// local checkout's files can change, so they are read each time. Unlike
-// load(), these leave the editor's own files alone while an action replaces
-// them.
-const previewReads = new Map();
+// Files of other languages the preview reads. Unlike load(), these leave the
+// editor's own files alone while an action replaces them.
+const previewReads = commitCache();
 function previewRead(path) {
-  if (!session.head) return readFile(path).then(({ text }) => text);
-  const key = `${session.head}:${path}`;
-  if (!previewReads.has(key)) {
-    previewReads.set(key, readFile(path, session.head).then(({ text }) => text));
-    previewReads.get(key).catch(() => previewReads.delete(key));
-  }
-  return previewReads.get(key);
+  return previewReads(path, session.head, () => readFile(path, session.head).then(({ text }) => text));
 }
 
 function schedulePreview(delay = 400) {

@@ -914,9 +914,8 @@ test("the preview window follows the editor across a reload", async (t) => {
       channel.onmessage = ({ data }) => { if (data.type === "hello") { channel.close(); resolve(); } };
     }), name);
     await previewPage.evaluate(() => { document.getElementById("language").dispatchEvent(new Event("change")); });
+    // The editor's channel, opened first, has the hello before this one.
     await asked;
-    // Let the editor's answer run before the read returns.
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
     release.resolve();
     await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
     assert.equal((await page.locator(".ProseMirror").textContent()).trim(), "Home external");

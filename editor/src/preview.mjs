@@ -16,27 +16,36 @@ export async function drawDiagrams(root) {
   }
 }
 
-// The content source's images at a commit as data URLs, by request URL. A
-// local checkout has no commit: its files can change, so they are read again
-// each time. A failed request is tried again next time.
-const images = new Map();
-let imagesHead;
+// A cache of reads from the content source at one commit, by key; it is
+// emptied when the commit changes. A local checkout has no commit: its files
+// can change, so they are read again each time. A failed read is tried again
+// next time.
+export function commitCache() {
+  const values = new Map();
+  let cachedHead;
+  return (key, head, read) => {
+    if (head !== cachedHead) {
+      values.clear();
+      cachedHead = head;
+    }
+    if (!head) return read();
+    if (!values.has(key)) {
+      values.set(key, read());
+      values.get(key).catch(() => values.delete(key));
+    }
+    return values.get(key);
+  };
+}
+
+// The content source's images as data URLs, by request URL.
+const images = commitCache();
 function contentImage(url, head) {
-  if (head !== imagesHead) {
-    images.clear();
-    imagesHead = head;
-  }
-  if (!head) images.delete(url);
-  if (!images.has(url)) {
-    images.set(url, (async () => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "application/octet-stream";
-      return `data:${mime};base64,${new Uint8Array(await response.arrayBuffer()).toBase64()}`;
-    })());
-    images.get(url).catch(() => images.delete(url));
-  }
-  return images.get(url);
+  return images(url, head, async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "application/octet-stream";
+    return `data:${mime};base64,${new Uint8Array(await response.arrayBuffer()).toBase64()}`;
+  });
 }
 
 // Render a page body to HTML with the build's Markdown processor. Images
