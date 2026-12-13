@@ -751,9 +751,10 @@ async function renderedChange(path, before, after) {
     before ? renderBody(old.body, options) : { html: "", diagnostics: [] },
     renderBody(edited.body, options),
   ]);
-  // An image that could not be loaded may show as changed.
+  // The renderer's diagnostics, such as an image it could not load, explain
+  // differences that are not edits.
   const diagnostics = [...new Set([...oldDiagnostics, ...newDiagnostics])];
-  if (diagnostics.length) rendered.append(note(diagnostics.join(" ")));
+  if (diagnostics.length) rendered.append(note(diagnostics.join(" · ")));
   const html = bodyDiff(oldHTML, newHTML);
   const frame = document.createElement("iframe");
   frame.title = `Rendered changes in ${path}`;

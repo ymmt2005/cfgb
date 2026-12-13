@@ -767,7 +767,7 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
   }
 });
 
-test("the review notes front matter changes that only the source shows", async (t) => {
+test("the review notes what the rendered view cannot show", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-review-notes-browser-"));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const article = "src/content/posts/2026/guide/en.md";
@@ -799,7 +799,8 @@ test("the review notes front matter changes that only the source shows", async (
     await changes.filter({ hasText: "en.md" }).getByText("The front matter changed in its formatting or comments; see the source diff.").waitFor();
     // An image the review could not load is reported rather than left to
     // look removed or added.
-    await changes.filter({ hasText: "en.md" }).getByText(/Could not load .*missing\.png/).waitFor();
+    const missing = await changes.filter({ hasText: "en.md" }).locator(".note").filter({ hasText: "missing.png" }).textContent();
+    assert.equal(missing, "Could not load src/content/posts/2026/guide/assets/missing.png from the content source.");
     assert.equal(await changes.filter({ hasText: "ja.md" }).locator(".note").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
