@@ -49,7 +49,7 @@ R2.
 | Token | Permissions |
 | --- | --- |
 | Deploy (`CLOUDFLARE_API_TOKEN`) | Account → Workers → Edit, and Zone → Workers Routes → Edit for the site's zone. The first deploy creates the Worker and its custom domain, so it needs Workers → Admin instead of Edit; lower it to Edit afterwards. |
-| Preview upload (`CLOUDFLARE_API_TOKEN` in the `preview` environment of [GitHub Actions](github-actions.md#cloudflare-workers)) | Account → Workers → Edit. A separate token keeps the zone permission away from branches that are not reviewed yet. |
+| Preview upload (`CLOUDFLARE_API_TOKEN` in the `preview` environment of [GitHub Actions](github-actions.md#cloudflare-workers)) | Account → Workers → Edit. It lacks the deploy token's zone permission, but it can still deploy the Worker; see [who can use it](github-actions.md#repository-settings). |
 | Access check (`CFGB_CF_ACCESS_API_TOKEN`) | Account → Access: Apps and Policies → Read. Add Access: Groups → Read when a Service Auth policy uses a group, and Access: Service Tokens → Read when a policy names the service token by ID. |
 
 Workers → Edit replaces the legacy Workers Scripts → Edit. Grant it on the

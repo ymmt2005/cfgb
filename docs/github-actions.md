@@ -42,7 +42,12 @@ Access service token as environment secrets:
 
 Environment secrets reach only the jobs that name the environment. Since
 `production` accepts only the production branch, a pull request cannot use the
-deploy token, even if it changes the workflow.
+deploy token. The preview upload token is not as limited: Workers → Edit also
+lets it upload a new version of the production Worker, and a pull request's
+branch can change the workflow to do so. Anyone who can push a branch to the
+repository can therefore publish to production. Give push access only to people
+you trust with that, or add required reviewers to the `preview` environment so
+that each preview waits for approval.
 
 ### Workflow
 
@@ -75,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build and deploy
         env:
           CFGB_CF_WORKER_NAME: ${{ vars.CFGB_CF_WORKER_NAME }}
@@ -92,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: preview
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
       # cfgb preview names the preview after the current branch.
@@ -130,6 +135,9 @@ jobs:
 - **First runs:** the first production deploy creates the Worker, so it needs
   the deploy token's Admin permission, and previews fail with
   `E_PREVIEW_ACCESS` until it has run.
+- **Pinned actions:** the jobs receive deployment credentials, so refer to
+  actions by full commit SHA, which cannot change, rather than by a tag such as
+  `v7`.
 - **Upgrading:** change `CFGB_IMAGE` to the new tag and its digest.
 
 To check links before publishing, build in a separate job first, as the example
