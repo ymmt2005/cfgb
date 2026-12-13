@@ -6,7 +6,7 @@ on:
   pull_request:
 
 env:
-  # The container image workflow reads this line from the release's commit.
+  # The release workflow's image job reads this line.
   CFGB_EXAMPLE_REF: 19c703c4fea6df90782dcd64fcd6cd7b1f01401f
 
 jobs:
@@ -171,7 +171,7 @@ jobs:
   # as success, so this stays skipped unless a needed job fails or is cancelled,
   # and then it runs and fails. Add every new job to needs.
   # Build the release container image from this source for linux/amd64 and
-  # test it as the image workflow does, so a broken image cannot be released.
+  # test it as the release workflow does, so a broken image cannot be released.
   image:
     name: image
     runs-on: ubuntu-latest
