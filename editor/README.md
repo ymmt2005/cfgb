@@ -7,6 +7,16 @@ for comparison. Images added by file picker, paste or drop go into the page's
 `assets/` directory. Review the diff, then save every edited language and image
 together.
 
+Above the front matter, an article's topics show by name in the current
+language. Add a listed topic, remove one, or create a new topic with an ID and
+a name per language; leave a name empty to omit it. The picker rewrites only
+the `topics` entry of the front matter, as a one-line list; comments inside
+that entry are not kept. A new topic is appended to the topics file
+(`content.topics`) when a page that uses it is saved, in the same review and
+commit. When the topics entry is written in a form the picker cannot read, edit
+it in the front matter YAML. When the editor cannot read or change the topics
+file, such as a symlink, edit that file in the repository.
+
 The editor previews Markdown with the same processor as `cfgb build`, including
 link cards and Mermaid diagrams. Page layout, image processing and code
 highlighting differ from the published site; the draft's
@@ -21,8 +31,8 @@ The editor runs in two ways:
 ## Run locally
 
 Use the Node.js and npm versions that `cfgb build` needs, and CFGB built from
-the same revision as the editor. The editor reads the routes and link cards
-from a build of your blog. From a CFGB checkout:
+the same revision as the editor. The editor reads the routes, link cards and
+topics file location from a build of your blog. From a CFGB checkout:
 
 ```sh
 go build -o /tmp/cfgb ./cmd/cfgb
@@ -44,6 +54,8 @@ you to reload the comparison base and review again.
 The editor reads `dist/markdown-index.json` in the checkout.
 `--index /absolute/path/to/markdown-index.json` names another file. Rebuild the
 blog and restart the editor after changing slugs, languages or other settings.
+An index built by an older CFGB has no topics file location, and the editor then
+hides the topic picker.
 
 ## Drafts on Cloudflare
 

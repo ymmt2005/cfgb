@@ -72,6 +72,7 @@ func TestExampleCorpus(t *testing.T) {
 	}
 	var markdownIndex struct {
 		ContentRoot string                          `json:"contentRoot"`
+		TopicsFile  string                          `json:"topicsFile"`
 		Entries     map[string]struct{ URL string } `json:"entries"`
 	}
 	if err := json.Unmarshal(indexBytes, &markdownIndex); err != nil {
@@ -81,6 +82,10 @@ func TestExampleCorpus(t *testing.T) {
 		if !filepath.IsLocal(path) || !strings.HasPrefix(path, markdownIndex.ContentRoot+"/") {
 			t.Errorf("site index path is not relative to repository content: %q", path)
 		}
+	}
+	// The editor edits the topics file at this repository path.
+	if markdownIndex.TopicsFile != "src/data/topics.yaml" {
+		t.Errorf("site index topics file = %q, want src/data/topics.yaml", markdownIndex.TopicsFile)
 	}
 	entry := markdownIndex.ContentRoot + "/posts/2026/2026-09-20-markdown-showcase/ja.md"
 	if markdownIndex.Entries[entry].URL != "/ja/posts/markdown-showcase/" {

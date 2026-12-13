@@ -294,3 +294,54 @@ test("Git Data treats a deleted or dot-segment draft branch as missing", async (
     await assert.rejects(repo.save(branch, parent, changes, "Edit page", false), { status: 409 });
   assert.deepEqual(writes, []);
 });
+
+test("Worker lists and saves the topics file but no other data file", async () => {
+  const head = "a".repeat(40);
+  const ja = "src/content/posts/2026/Guide/ja.md";
+  const topics = "src/data/topics.yaml";
+  const index = {
+    schemaVersion: 1, contentRoot: "src/content", topicsFile: topics, locales: { ja: {} }, entries: {},
+  };
+  const env = { ASSETS: { fetch: () => Response.json(index) } };
+  const saves = [];
+  const blob = (path) => ({ path, type: "blob", mode: "100644", sha: path });
+  let tree = new Map([ja, topics, "src/data/linkcards/a.json"].map((path) => [path, blob(path)]));
+  const worker = editorWorker({
+    async verify() {},
+    async connect() {
+      return {
+        async head() { return head; },
+        async branches() { return []; },
+        async tree() { return tree; },
+        async blob(sha) { return { content: Buffer.from(sha === topics ? "go:\n  ja: Go\n" : "x").toString("base64") }; },
+        async save(branch, expected, changes) { saves.push({ branch, changes }); return "b".repeat(40); },
+      };
+    },
+  });
+  const origin = "https://editor.example.invalid";
+  const request = (path, body) => worker.fetch(new Request(origin + path, {
+    method: body ? "POST" : "GET", headers: { Origin: origin }, body: body ? JSON.stringify(body) : undefined,
+  }), env);
+  const session = await (await request("/api/session")).json();
+  assert.deepEqual(session.files, [{ path: ja, kind: "article" }, { path: topics, kind: "topics" }]);
+  assert.equal((await (await request("/api/file?" + new URLSearchParams({ head, path: topics }))).json()).text, "go:\n  ja: Go\n");
+  const change = (path) => ({ path, content: "text", encoding: "utf-8" });
+  const save = (changes) => request("/api/save", { draft: null, head, changes, message: "Edit" });
+  assert.equal((await save([change("src/data/linkcards/a.json")])).status, 400);
+  // The page names the draft even when the topics file comes first.
+  assert.match((await (await save([change(topics), change(ja)])).json()).branch, /^edit\/\d{8}-\d{6}-Guide$/);
+  assert.match((await (await save([change(topics)])).json()).branch, /^edit\/\d{8}-\d{6}$/);
+  assert.equal(saves.length, 2);
+  // A symlinked topics file, or one behind a symlinked directory, is listed
+  // as not editable and refuses saves.
+  for (const links of [[topics], ["src/data"]]) {
+    tree = new Map([[ja, blob(ja)], ...links.map((path) => [path, { path, type: "blob", mode: "120000", sha: path }])]);
+    const linked = await (await request("/api/session")).json();
+    assert.deepEqual(linked.files, [{ path: ja, kind: "article" }, { path: topics, kind: "topics", editable: false }]);
+  }
+  for (const link of [topics, "src/data", "src/content/posts"]) {
+    tree = new Map([[link, { path: link, type: "blob", mode: "120000", sha: link }]]);
+    assert.equal((await save([change(link === "src/content/posts" ? ja : topics)])).status, 400, link);
+  }
+  assert.equal(saves.length, 2);
+});

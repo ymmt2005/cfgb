@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { json } from "node:stream/consumers";
@@ -361,6 +361,153 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(source, "utf-8"), articleText("Local text edited"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the topic picker edits article topics and adds new topics to the topics file", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-topics-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const article = "src/content/posts/2026/guide/ja.md";
+  const topicsFile = "src/data/topics.yaml";
+  const indexPath = path.join(repo, "markdown-index.json");
+  const articleText = (topics) => "---\ntitle: Guide\n" + topics + "lead: >-\n  A lead that\n  spans lines.\n---\n\nBody\n";
+  // The build reads the names 2024 and true as strings.
+  const topicsText = "# Topic names\ngo:\n  ja: Go言語\n  en: Go\nprotobuf:\n  ja: プロトコルバッファ\ny2024:\n  ja: 2024\nflag:\n  ja: true\n";
+  await mkdir(path.join(repo, "src/content/posts/2026/guide"), { recursive: true });
+  await mkdir(path.join(repo, "src/data"), { recursive: true });
+  await writeFile(path.join(repo, article), articleText("topics:\n- go\n"));
+  await writeFile(path.join(repo, topicsFile), topicsText);
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", topicsFile, baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" }, en: { label: "English" } },
+    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
+    linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    // The topics file is not a page.
+    assert.equal(await page.locator("#pages button").count(), 1);
+    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    const topics = page.getByRole("group", { name: "Topics" });
+    const chips = topics.getByRole("listitem");
+    await chips.filter({ hasText: "Go言語" }).waitFor();
+    const yaml = page.getByLabel("YAML frontmatter");
+    const menu = topics.getByLabel("Add topic");
+    assert.deepEqual(await menu.locator("option").allTextContents(),
+      ["Choose…", "2024 (y2024)", "true (flag)", "プロトコルバッファ (protobuf)"]);
+
+    // Moving through the menu with the keyboard adds nothing; Add does.
+    await menu.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    assert.match(await yaml.inputValue(), /^title: Guide\ntopics:\n- go\nlead:/);
+    await menu.selectOption("protobuf");
+    await topics.getByRole("button", { name: "Add", exact: true }).click();
+    await chips.filter({ hasText: "プロトコルバッファ" }).waitFor();
+    assert.match(await yaml.inputValue(), /^title: Guide\ntopics: \[go, protobuf\]\nlead: >-\n/);
+    await topics.getByRole("button", { name: "Remove Go言語" }).click();
+    await chips.filter({ hasText: "Go言語" }).waitFor({ state: "detached" });
+    assert.deepEqual(await chips.allTextContents(), ["プロトコルバッファ×"]);
+
+    // An existing ID is refused inside the dialog; a new topic is added to the article.
+    const dialog = page.getByRole("dialog", { name: "New topic" });
+    const newTopic = async (id, names = {}) => {
+      await topics.getByRole("button", { name: "New topic" }).click();
+      await dialog.getByLabel("ID").fill(id);
+      for (const [label, name] of Object.entries(names)) await dialog.getByLabel(label).fill(name);
+      await dialog.getByRole("button", { name: "Add topic" }).click();
+    };
+    await newTopic("go");
+    await dialog.getByRole("alert").getByText("Topic go already exists.").waitFor();
+    await dialog.getByLabel("ID").fill("notes");
+    await dialog.getByLabel("日本語").fill("ノート");
+    await dialog.getByLabel("English").fill("Notes: misc");
+    await dialog.getByRole("button", { name: "Add topic" }).click();
+    await page.getByText("Added topic notes to this draft.").waitFor();
+    assert.equal(await dialog.isVisible(), false);
+    assert.deepEqual(await chips.allTextContents(), ["プロトコルバッファ×", "ノート×"]);
+    assert.equal(await menu.locator("option", { hasText: "ノート" }).count(), 0);
+    // A new topic the article no longer uses is not saved.
+    await newTopic("draft", { English: "Draft" });
+    await topics.getByRole("button", { name: "Remove draft" }).click();
+    await chips.filter({ hasText: "draft" }).waitFor({ state: "detached" });
+
+    // A topic missing from the file is flagged; creating it does not repeat it.
+    await page.locator("#metadata summary").click();
+    await yaml.fill((await yaml.inputValue()).replace("[protobuf, notes]", "[protobuf, notes, nosuch]"));
+    await chips.filter({ hasText: "nosuch (not in the topics file)" }).waitFor();
+    await newTopic("nosuch");
+    await page.getByText("Added topic nosuch to this draft.").waitFor();
+    assert.equal(await page.locator(".unlisted").count(), 0);
+    assert.match(await yaml.inputValue(), /\ntopics: \[protobuf, notes, nosuch\]\n/);
+    // Unreadable topics disable the picker.
+    const edited = await yaml.inputValue();
+    await yaml.fill(edited.replace("[protobuf, notes, nosuch]", "nope"));
+    await topics.getByText("Edit the topics in the front matter YAML.").waitFor();
+    assert.equal(await topics.getByRole("button", { name: "New topic" }).isDisabled(), true);
+    await yaml.fill(edited);
+    await chips.filter({ hasText: "ノート" }).waitFor();
+
+    // Another edit to the topics file conflicts; after reloading, the new
+    // topics are added to the changed file.
+    const added = "rust:\n  ja: Rust\n";
+    await writeFile(path.join(repo, topicsFile), topicsText + added);
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("changed on disk", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Reload changed files" }).click();
+    await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    await review.getByText(/\+notes:/).waitFor();
+    await review.getByText(/\+topics: \[protobuf, notes, nosuch\]/).waitFor();
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    assert.equal(await readFile(path.join(repo, article), "utf-8"), articleText("topics: [protobuf, notes, nosuch]\n"));
+    assert.equal(await readFile(path.join(repo, topicsFile), "utf-8"),
+      topicsText + added + "notes:\n  ja: ノート\n  en: \"Notes: misc\"\nnosuch: {}\n");
+
+    // The saved topics are listed after the editor reloads.
+    await page.reload();
+    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await chips.filter({ hasText: "ノート" }).waitFor();
+    assert.equal(await page.locator(".unlisted").count(), 0);
+
+    // Creating a listed-but-missing topic on an unchanged article saves only
+    // the topics file.
+    await writeFile(path.join(repo, article), articleText("topics: [protobuf, later]\n"));
+    await page.reload();
+    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await chips.filter({ hasText: "later (not in the topics file)" }).waitFor();
+    await newTopic("later", { English: "Later" });
+    await page.getByText("Added topic later to this draft.").waitFor();
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await review.getByText(/\+later:/).waitFor();
+    assert.equal(await review.locator("pre").count(), 1);
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    assert.equal(await readFile(path.join(repo, topicsFile), "utf-8"),
+      topicsText + added + "notes:\n  ja: ノート\n  en: \"Notes: misc\"\nnosuch: {}\nlater:\n  en: Later\n");
+    assert.equal(await readFile(path.join(repo, article), "utf-8"), articleText("topics: [protobuf, later]\n"));
+
+    // A symlinked topics file leaves the editor working, with the picker read-only.
+    await rm(path.join(repo, topicsFile));
+    await writeFile(path.join(repo, "src/data/shared.yaml"), topicsText);
+    await symlink("shared.yaml", path.join(repo, topicsFile));
+    await page.reload();
+    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await topics.getByText("The editor cannot change the topics file", { exact: false }).waitFor();
+    assert.deepEqual(await chips.allTextContents(), ["protobuf×", "later×"]);
+    assert.equal(await topics.getByRole("button", { name: "New topic" }).isDisabled(), true);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

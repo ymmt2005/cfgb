@@ -82,6 +82,16 @@ export async function localFiles(directory, index) {
     for (const [section, depth] of [["posts", 2], ["home", 0], ["pages/about", 0], ["aside", 0]]) {
       await scan(prefix + section, depth);
     }
+    if (contentPath(index.topicsFile, index) === "topics") {
+      // A symlinked topics file is listed as not editable, as articles behind
+      // symlinks are skipped, instead of failing the whole list.
+      try {
+        if ((await entry(index.topicsFile)).info) files.push({ path: index.topicsFile, kind: "topics" });
+      } catch (error) {
+        if (!(error instanceof LocalError)) throw error;
+        files.push({ path: index.topicsFile, kind: "topics", editable: false });
+      }
+    }
     return files;
   }
 

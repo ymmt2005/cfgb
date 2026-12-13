@@ -36,6 +36,7 @@ export function createSiteIndex(corpus, sourcePath) {
     cfgbVersion: site?.cfgbVersion,
     baseUrl: site?.baseUrl,
     contentRoot: site?.repositoryContentRoot,
+    topicsFile: site?.repositoryTopicsFile,
     locales: site?.locales,
     entries,
     routes: [...(routes ?? [])].sort(),
