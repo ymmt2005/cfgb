@@ -267,6 +267,16 @@ only after those checks pass; when they fail, it deletes the upload. A later
 production deploy disables preview URLs again, and the next preview re-enables
 them after the same checks.
 
+A preview prints two kinds of URL:
+
+```text
+Private preview of branch my-draft: https://my-draft-my-blog.example.workers.dev/
+Private preview of this upload: https://1a2b3c4d-my-blog.example.workers.dev/
+```
+
+The branch URL stays the same and serves the branch's latest preview. The
+upload URL serves only this upload, and the next push gets another one.
+
 Previews of merged or deleted branches are not cleaned up automatically.
 
 ## API tokens

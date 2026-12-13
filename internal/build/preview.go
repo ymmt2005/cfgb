@@ -65,10 +65,25 @@ func (c *previewClient) publish(t *previewTarget, artifact string, manifest depl
 		return &ExitError{Code: 3, Err: err}
 	}
 	verified = true
-	for _, address := range slices.Compact(urls) {
-		entry := strings.TrimSuffix(address, "/") + prefix + "/"
-		if _, err := fmt.Fprintf(opts.Stdout, "Private preview ready: %s\n", entry); err != nil {
-			return &ExitError{Code: 3, Err: fmt.Errorf("write preview result: %w", err)}
+	// Branch URLs keep serving the branch's latest upload; upload URLs serve
+	// only this one. A URL reported as both is printed once, as a branch URL.
+	printed := map[string]bool{}
+	for _, group := range []struct {
+		label string
+		urls  []string
+	}{
+		{"branch " + t.branch, result.PreviewURLs},
+		{"this upload", result.DeploymentURLs},
+	} {
+		for _, address := range group.urls {
+			entry := strings.TrimSuffix(address, "/") + prefix + "/"
+			if printed[entry] {
+				continue
+			}
+			printed[entry] = true
+			if _, err := fmt.Fprintf(opts.Stdout, "Private preview of %s: %s\n", group.label, entry); err != nil {
+				return &ExitError{Code: 3, Err: fmt.Errorf("write preview result: %w", err)}
+			}
 		}
 	}
 	return nil

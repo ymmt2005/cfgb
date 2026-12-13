@@ -239,7 +239,7 @@ func (h *previewHarness) run(t *testing.T, manifest deployManifest) toolCommand 
 		if h.noPreviewID {
 			previewID = ""
 		}
-		return json.NewEncoder(stdout).Encode(map[string]any{"type": "preview", "version": 1, "preview_id": previewID, "preview_urls": urls, "deployment_id": "failed-deployment", "deployment_urls": []string{"https://deployment.example.com"}})
+		return json.NewEncoder(stdout).Encode(map[string]any{"type": "preview", "version": 1, "preview_id": previewID, "preview_urls": urls, "deployment_id": "failed-deployment", "deployment_urls": []string{"https://deployment.example.com", "https://branch.example.com/"}})
 	}
 }
 
@@ -257,7 +257,11 @@ func TestPreviewPrivateUploadAndDryRun(t *testing.T) {
 			if err := uploadArtifact(opts, h.run(t, m), h.client); err != nil {
 				t.Fatal(err)
 			}
-			if dry && stdout.Len() != 0 || !dry && !strings.Contains(stdout.String(), "Private preview ready: https://deployment.example.com/blog%20space/\n") {
+			// The branch URL that cf also reports for the upload is printed once.
+			want := "Private preview of branch feature/diagram: https://branch.example.com/blog%20space/\n" +
+				"Private preview of branch feature/diagram: https://feature-diagram-example-worker.team.workers.dev/blog%20space/\n" +
+				"Private preview of this upload: https://deployment.example.com/blog%20space/\n"
+			if dry && stdout.Len() != 0 || !dry && stdout.String() != want {
 				t.Fatalf("readiness output: %s", stdout.String())
 			}
 			_, err = os.Stat(workspace)
