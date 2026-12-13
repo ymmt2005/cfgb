@@ -1,0 +1,130 @@
+# Editor
+
+A browser editor for CFGB blogs. Open a page, choose its language, and edit it
+in a rich-text editor (Milkdown) or as Markdown source (CodeMirror), with the
+front matter as YAML.
+
+The editor runs in two ways:
+
+- **Locally**, saving to a checkout of your blog without credentials.
+- **On Cloudflare Workers** behind Cloudflare Access, committing each draft to
+  its own branch and pull request through a GitHub App.
+
+## Editing
+
+A read-only pane shows another language of the same page for comparison.
+Images added by file picker, paste or drop go into the page's `assets/`
+directory. Review the diff, then save every edited language and image together.
+
+Above the front matter, an article's topics show by name in the current
+language. Add a listed topic, remove one, or create a new topic with an ID and
+a name per language; leave a name empty to omit it. The picker rewrites only
+the `topics` entry of the front matter, as a one-line list; comments inside
+that entry are not kept. A new topic is appended to the topics file
+(`content.topics`) when a page that uses it is saved, in the same review and
+commit. When the topics entry is written in a form the picker cannot read, edit
+it in the front matter YAML. When the editor cannot read or change the topics
+file, such as a symlink, edit that file in the repository.
+
+The editor previews Markdown with the same processor as `cfgb build`, including
+link cards and Mermaid diagrams. Page layout, image processing and code
+highlighting differ from the published site; the draft's
+[private preview](cloudflare.md#private-previews) shows the exact result.
+
+## Running locally
+
+Use the Node.js and npm versions that
+[`cfgb build`](building.md#running-a-build) needs, and CFGB built from the same
+revision as the editor. The editor reads the routes, link cards and
+topics file location from a build of your blog. From a CFGB checkout:
+
+```sh
+go build -o /tmp/cfgb ./cmd/cfgb
+(cd /path/to/blog && /tmp/cfgb build --out dist)
+npm --prefix renderer ci
+npm --prefix editor ci
+npm --prefix editor run build:local
+npm --prefix editor run local -- --repo /path/to/blog
+```
+
+Open <http://127.0.0.1:5173/>. `--port PORT` chooses another port. The server
+listens only on the local machine.
+
+Choose a page, edit it, then select **Review changes** and **Save to checkout**.
+The editor writes the Markdown and images into the checkout; review them with
+Git and commit when ready. If a file changed on disk meanwhile, the editor asks
+you to reload the comparison base and review again.
+
+The editor reads `dist/markdown-index.json` in the checkout.
+`--index /absolute/path/to/markdown-index.json` names another file. Rebuild the
+blog and restart the editor after changing slugs, languages or other settings.
+An index built by an older CFGB has no topics file location, and the editor then
+hides the topic picker.
+
+## Drafts on Cloudflare
+
+Opening the deployed editor starts a new draft from the production branch. The
+first save creates the draft's branch, such as `edit/20261213-031245-my-article`:
+the UTC time the draft started and the page's directory name. Later saves go to
+the same branch. **Open draft PR** opens the draft's pull request, where the
+build checks and preview run.
+
+The **Draft** menu lists the repository's `edit/` branches, newest first;
+select one to resume it. Deleting a branch deletes its draft, so enable GitHub's
+automatic deletion of merged branches.
+
+If the branch moved since you loaded it, saving reports a conflict. **Reload
+changed files** refreshes the comparison base and keeps your edits; review the
+diff and save again. If the draft's branch was deleted, reloading moves your
+edits to a new draft. Two drafts of the same page started in the same second
+get the same branch name: the second save reports a conflict, and saving again
+after reloading creates its own branch.
+
+## Deploying to Cloudflare
+
+You need:
+
+- A host name for the editor, such as `edit.example.com`, in a zone on your
+  Cloudflare account, protected by a self-hosted Cloudflare Access application
+  that admits the people who may edit. The Worker checks the Access assertion on
+  every request. Its `workers.dev` and preview URLs are disabled.
+- A GitHub App with **Contents** and **Pull requests** read and write
+  permissions, installed on the blog repository only.
+- `markdown-index.json` from a build of the blog, by CFGB from the same
+  revision as the editor. Redeploy with a fresh copy when routes change.
+
+Keep the deployment settings outside the CFGB checkout, for example as
+`NAME=value` lines in `~/.config/cfgb/editor.env`:
+
+| Variable | Value |
+| --- | --- |
+| `CFGB_EDITOR_HOSTNAME` | The editor's host name |
+| `CFGB_ACCESS_ISSUER` | The Access team URL, such as `https://team.cloudflareaccess.com` |
+| `CFGB_ACCESS_AUD` | The Access application's audience tag |
+| `CFGB_REPOSITORY` | The blog repository as `owner/name` |
+| `CFGB_BASE_BRANCH` | The production branch, `main` by default |
+| `CFGB_APP_ID` | The GitHub App ID |
+| `CFGB_INSTALLATION_ID` | The App's installation ID on the repository |
+
+The App's private key becomes the Worker secret `CFGB_APP_PRIVATE_KEY`. Put the
+PEM file that GitHub downloads into a secrets file outside the checkout:
+
+```sh
+(umask 077; jq -n --rawfile key /path/to/app.private-key.pem \
+  '{CFGB_APP_PRIVATE_KEY: $key}' > ~/.config/cfgb/editor-secrets.json)
+```
+
+Sign in with `cf auth login` or set `CLOUDFLARE_API_TOKEN`, then deploy from
+the CFGB checkout with the editor's pinned Cloudflare CLI:
+
+```sh
+npm --prefix renderer ci
+npm --prefix editor ci
+mkdir -p editor/public
+cp /path/to/blog/dist/markdown-index.json editor/public/
+set -a; . ~/.config/cfgb/editor.env; set +a
+cd editor
+npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.json
+```
+
+The build stops if a setting is missing.

@@ -25,7 +25,7 @@ rules for errors, files and tests.
 | `internal/hatena/` | Hatena Blog migration |
 | `internal/worker/` | The generated Worker |
 | `renderer/` | The embedded Astro project; see [its README](../renderer/README.md) |
-| `editor/` | The [browser editor](../editor/README.md) |
+| `editor/` | The [browser editor](editor.md) |
 | `schemas/` | JSON Schemas for editors |
 | `scripts/` | Link checking and release helpers |
 | `docs/releases/` | Release notes |
@@ -86,6 +86,19 @@ node scripts/check-links.mjs /path/to/dist/site https://example.invalid --config
 ```
 
 Add `--online --output external-links.md` to check external links too.
+
+The [editor](editor.md) has its own tests. Its browser tests use the renderer's
+Playwright installation above, and the dry run builds and checks the Worker
+without credentials; it needs the
+[deployment settings](editor.md#deploying-to-cloudflare), which may be
+placeholders:
+
+```sh
+npm --prefix editor test
+npm --prefix editor run build:local
+CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/browser.mjs
+(cd editor && npm exec -- cf deploy --dry-run)
+```
 
 ## Releasing
 
