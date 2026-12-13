@@ -1,8 +1,9 @@
 # Configuration
 
 `cfgb.yaml` at the root of the blog repository holds the site settings. CFGB
-commands look for it in the current directory and its parents; `--config PATH`
-selects another file. Paths in it are relative to its directory.
+commands look for it in the current directory and its parents, up to the root
+of the Git repository; outside a Git repository, only in the current
+directory. `--config PATH` selects another file. Paths in it are relative to its directory.
 
 ```yaml
 schemaVersion: 1

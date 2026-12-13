@@ -23,7 +23,7 @@ CFGB is an independent open-source project, not affiliated with Cloudflare, Inc.
   browser, an RSS feed per language, sitemaps, generated social-sharing images,
   and redirects from old URLs.
 - **Reading experience.** Light and dark themes, a table of contents, monthly
-  archives and topic pages. Pages work without JavaScript.
+  archives and topic pages. Reading works without JavaScript.
 - **Hosting.** Cloudflare Workers with private branch previews behind
   Cloudflare Access, or GitHub Pages and other static hosts.
 - **Browser editor.** An optional editor that saves each draft to its own
@@ -45,8 +45,9 @@ npm install --global npm@12
 
 Download the executable for your platform from
 [Releases](https://github.com/ymmt2005/cfgb/releases), rename it `cfgb`
-(`cfgb.exe` on Windows), and put it on your `PATH`. Each release is immutable and attested; you can check a
-download with `gh release verify-asset <tag> <file> --repo ymmt2005/cfgb`.
+(`cfgb.exe` on Windows), make it executable with `chmod +x cfgb`, and put it on
+your `PATH`. Each release is immutable and attested; you can check a download
+with `gh release verify-asset <tag> <file> --repo ymmt2005/cfgb`.
 
 A minimal blog:
 

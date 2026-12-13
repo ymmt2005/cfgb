@@ -25,8 +25,8 @@ src/
 An article is a directory under `posts/<YYYY>/`. Name it after its creation
 date and subject, such as `2026-12-13-hello`. The directory name identifies the
 article and its translations; the URL comes from the slug, and the date from
-the front matter. Image URLs include the directory name, so keep it once the
-article is published.
+the front matter. Keep the directory name once the article is published: the
+URLs of images in raw HTML include it.
 
 Each language is a Markdown file named after its language: `en.md`, `ja.md`,
 `zh-Hans.md` or `ko.md`. Translations of an article live in the same directory
@@ -161,8 +161,9 @@ there:
 ### Images
 
 Put images in the article's `assets/` directory and refer to them as
-`./assets/<file>`, in Markdown or in raw HTML. CFGB adds their dimensions and
-publishes them with the site. A local image path names a file, so it takes no
+`./assets/<file>`. Markdown images are converted for the web and get their
+dimensions. Images in raw HTML are published as they are, at a URL that
+includes the article's directory name. A local image path names a file, so it takes no
 query string or fragment. Remote images are left as they are.
 
 ### Raw HTML
