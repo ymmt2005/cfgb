@@ -115,7 +115,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <header class="mast">
   <div class="wrap">
     <div class="mast-row">
-      <a class="brand" href={sitePath(site, `/${locale}/`)}>{name.split(" ")[0]} <span>{name.split(" ").slice(1).join(" ")}</span></a>
+      <a class="brand" href={sitePath(site, `/${locale}/`)}>{name}</a>
       <div class="tools">
         {/* The language choice switches the whole site: each language links to its home. */}
         {languages.length > 2 ? (

@@ -93,7 +93,9 @@ test("built articles publish explicit and fallback PNGs with canonical social me
       const page = parse(readFileSync(path.join(dist, locale, "index.html"), "utf8"));
       assert.equal(find(page, (node) => node.tagName === "title").childNodes[0].value, siteName[locale]);
       assert.equal(find(page, (node) => node.tagName === "h1").childNodes[0].value, siteName[locale]);
-      assert.equal(textOf(find(page, (node) => node.tagName === "a" && attr(node, "class") === "brand")).trim().replace(/\s+/g, " "), siteName[locale]);
+      // The header shows the whole title as written, in one style.
+      const brand = find(page, (node) => node.tagName === "a" && attr(node, "class") === "brand");
+      assert.deepEqual(brand.childNodes.map((node) => [node.nodeName, node.value]), [["#text", siteName[locale]]]);
       const footer = find(page, (node) => node.tagName === "footer");
       assert.equal(textOf(find(footer, (node) => node.tagName === "span")), `${siteName[locale]} · example.invalid`);
       const feed = readFileSync(path.join(dist, locale, "feed.xml"), "utf8");
