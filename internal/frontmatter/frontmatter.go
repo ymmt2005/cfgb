@@ -178,6 +178,14 @@ func Collect(contentRoot, topicsFile string, locales []string) (index Index, err
 	if err != nil {
 		return index, err
 	}
+	// An unlisted topic would link to a topic page that is never generated.
+	for _, post := range posts {
+		for _, topic := range post.Data.Topics {
+			if _, ok := topics[topic]; !ok {
+				return index, &ValidationError{Code: "E_TOPIC", Err: fmt.Errorf("%s.md: topic %q is not listed in topics.yaml", post.ID, topic)}
+			}
+		}
+	}
 	prose, err := collectProse(contentRoot, root, locales)
 	if err != nil {
 		return index, err

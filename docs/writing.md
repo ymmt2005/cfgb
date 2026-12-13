@@ -86,8 +86,9 @@ oss:
   en: Open Source
 ```
 
-Each listed topic used by an article gets a page at
-`/<locale>/topics/<id>/`. A topic missing from the file gets no page.
+Each topic used by an article gets a page at `/<locale>/topics/<id>/`. An
+article with a topic that the file does not list fails the build with
+`E_TOPIC`. A topic without a name in some language shows its ID there.
 
 ## Home, About and the side column
 
