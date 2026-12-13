@@ -388,12 +388,6 @@ a:hover { color: var(--accent); }
   letter-spacing: 0.04em;
   font-size: 0.95rem;
 }
-.brand span {
-  font-weight: 450;
-  letter-spacing: 0;
-  color: var(--muted);
-  margin-left: 0.35rem;
-}
 
 .tools { gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
 
