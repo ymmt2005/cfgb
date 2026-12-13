@@ -32,7 +32,7 @@ rules for errors, files and tests.
 
 ## Testing
 
-Use the Node.js and npm versions that [building](hosting.md#building) needs.
+Use the Node.js and npm versions that [building](building.md#running-a-build) needs.
 
 ```sh
 go build ./...

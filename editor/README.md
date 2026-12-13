@@ -20,7 +20,7 @@ file, such as a symlink, edit that file in the repository.
 The editor previews Markdown with the same processor as `cfgb build`, including
 link cards and Mermaid diagrams. Page layout, image processing and code
 highlighting differ from the published site; the draft's
-[private preview](../docs/hosting.md#private-previews) shows the exact result.
+[private preview](../docs/cloudflare.md#private-previews) shows the exact result.
 
 The editor runs in two ways:
 
