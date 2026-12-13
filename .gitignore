@@ -1,8 +1,6 @@
 /cfgb
 /dist/
 node_modules/
-__pycache__/
-*.pyc
 .lycheecache
 external-links.md
 /.release/

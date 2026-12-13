@@ -39,7 +39,7 @@ export default defineConfig({
       themeCssSelector: (theme) =>
         theme.type === "dark" ? '[data-theme="dark"]' : '[data-theme="light"]',
       useStyleReset: false,
-      // Use the same spacing and palette tokens as the approved mockup.
+      // Use the same spacing and palette tokens as the site styles.
       styleOverrides: {
         borderRadius: "0.45rem",
         borderWidth: "1px",

@@ -401,7 +401,7 @@ describe(
                 assert.equal(
                   layout.copyBorder,
                   "0px",
-                  "mockup button styles must not decorate the copy wrapper",
+                  "site button styles must not decorate the copy wrapper",
                 );
               }
               const long = page

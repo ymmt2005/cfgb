@@ -1,4 +1,4 @@
-// Match the mockup's presentation using generated HTML nodes, without
+// Add the site's presentation classes to generated HTML nodes, without
 // modifying authored raw HTML or literal Markdown examples.
 export function rehypePresentation() {
   return (tree) => {
