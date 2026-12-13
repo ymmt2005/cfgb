@@ -19,12 +19,13 @@ export const GET: APIRoute = async ({ params }) => {
   const locale = params.locale || "";
   const { site } = loadSite();
   const items = (await posts()).filter((post) => post.locale === locale);
+  const name = siteTitle(site, locale);
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
 <channel>
-<title>${escapeXml(siteTitle(site, locale))}</title>
+<title>${escapeXml(name)}</title>
 <link>${escapeXml(absolute(site, `/${locale}/`))}</link>
-<description>${escapeXml(siteTitle(site, locale))}</description>
+<description>${escapeXml(name)}</description>
 ${items
   .map(
     (post) => `<item>

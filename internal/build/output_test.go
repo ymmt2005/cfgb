@@ -943,8 +943,7 @@ func TestSiteJSONCarriesLocaleTitles(t *testing.T) {
 	if site.Title != "CFGB Example" || string(site.Locales["ja"]["title"]) != `"日本語のタイトル"` {
 		t.Fatalf("site.json: %s", raw)
 	}
-	// A language without a title leaves the field out, so the renderer
-	// falls back to the site title.
+	// A language without a title omits the field.
 	if _, exists := site.Locales["en"]["title"]; exists {
 		t.Fatalf("en title: %s", raw)
 	}

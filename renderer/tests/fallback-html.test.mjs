@@ -27,10 +27,10 @@ test("a language's 404 uses its own title, and the root 404 the site title", () 
     site: {
       title: "Site & Co",
       defaultLocale: "ja",
-      locales: { ja: { label: "日本語" }, en: { label: "English", title: "English & Title" } },
+      locales: { ja: { label: "日本語", title: "日本語のタイトル" }, en: { label: "English", title: "English & Title" } },
     },
   };
   assert.match(fallbackHtml(corpus, "en"), /<title>[^<]* · English &amp; Title<\/title>/);
-  assert.match(fallbackHtml(corpus, "ja"), /<title>[^<]* · Site &amp; Co<\/title>/);
+  assert.match(fallbackHtml(corpus, "ja"), /<title>[^<]* · 日本語のタイトル<\/title>/);
   assert.match(fallbackHtml(corpus, "both"), /<title>[^<]* · Site &amp; Co<\/title>/);
 });

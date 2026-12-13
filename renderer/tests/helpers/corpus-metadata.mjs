@@ -31,12 +31,12 @@ for (const article of expected.articles) {
     return found[0];
   };
   const meta = (name) => attr(single("meta", name.startsWith("twitter:") || name === "description" ? "name" : "property", name), "content");
-  assert.equal(text(single("title")), `${article.data.title} · ${expected.title}`, canonical);
+  assert.equal(text(single("title")), `${article.data.title} · ${expected.titles[article.locale]}`, canonical);
   assert.equal(attr(single("link", "rel", "canonical"), "href"), canonical);
   assert.equal(meta("description"), article.data.lead);
   assert.equal(meta("og:url"), canonical);
   assert.equal(meta("og:type"), "article");
-  assert.equal(meta("og:site_name"), expected.title);
+  assert.equal(meta("og:site_name"), expected.titles[article.locale]);
   assert.equal(meta("og:locale"), catalog.locales[article.locale].ogLocale, `${canonical}: catalog OG locale`);
   for (const name of ["og:title", "twitter:title"]) assert.equal(meta(name), article.data.title, `${canonical}: ${name}`);
   for (const name of ["og:description", "twitter:description"]) assert.equal(meta(name), article.data.lead, `${canonical}: ${name}`);
