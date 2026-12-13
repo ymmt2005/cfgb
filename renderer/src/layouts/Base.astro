@@ -114,7 +114,8 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <header class="mast">
   <div class="wrap">
     <div class="mast-row">
-      <a class="brand" href={sitePath(site, `/${locale}/`)}>{name}</a>
+      {/* The site's name follows the icon, so the icon needs no text of its own. */}
+      <a class="brand" href={sitePath(site, `/${locale}/`)}>{site.image && <img class="brand-icon" src={sitePath(site, "/favicon.png")} srcset={`${sitePath(site, "/favicon.png")} 32w, ${sitePath(site, "/apple-touch-icon.png")} 180w`} sizes="1.5rem" width="32" height="32" alt="" />}{name}</a>
       <div class="tools">
         {/* The language choice switches the whole site: each language links to its home. */}
         {languages.length > 2 ? (

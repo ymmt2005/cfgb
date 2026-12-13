@@ -94,9 +94,13 @@ test("built articles publish explicit and fallback PNGs with canonical social me
       const page = parse(readFileSync(path.join(dist, locale, "index.html"), "utf8"));
       assert.equal(find(page, (node) => node.tagName === "title").childNodes[0].value, siteName[locale]);
       assert.equal(find(page, (node) => node.tagName === "h1").childNodes[0].value, siteName[locale]);
-      // The header shows the whole title as written, in one style.
+      // The header shows the site image and the whole title as written, in one style.
       const brand = find(page, (node) => node.tagName === "a" && attr(node, "class") === "brand");
-      assert.deepEqual(brand.childNodes.map((node) => [node.nodeName, node.value]), [["#text", siteName[locale]]]);
+      assert.deepEqual(brand.childNodes.map((node) => [node.nodeName, node.value]), [["img", undefined], ["#text", siteName[locale]]]);
+      const icon = brand.childNodes[0];
+      assert.deepEqual(["src", "srcset", "sizes", "alt"].map((name) => attr(icon, name)), [
+        "/blog/favicon.png", "/blog/favicon.png 32w, /blog/apple-touch-icon.png 180w", "1.5rem", "",
+      ]);
       const footer = find(page, (node) => node.tagName === "footer");
       assert.equal(textOf(find(footer, (node) => node.tagName === "span")), `${siteName[locale]} · example.invalid`);
       const feed = readFileSync(path.join(dist, locale, "feed.xml"), "utf8");
