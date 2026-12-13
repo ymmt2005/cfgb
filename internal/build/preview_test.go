@@ -423,12 +423,12 @@ func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
 	}
 }
 
-func TestPreviewBranchGateAndSummary(t *testing.T) {
-	for _, kind := range []string{"production", "missing branch", "missing summary"} {
+func TestPreviewBranchGateAndLead(t *testing.T) {
+	for _, kind := range []string{"production", "missing branch", "missing lead"} {
 		t.Run(kind, func(t *testing.T) {
 			opts, m, _, h := previewFixture(t)
-			if kind == "missing summary" {
-				m.Publications[0].Summary = ""
+			if kind == "missing lead" {
+				m.Publications[0].Lead = ""
 				writeDeployManifest(t, filepath.Join(opts.Dir, opts.From), m)
 			} else {
 

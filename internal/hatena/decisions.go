@@ -50,12 +50,12 @@ type EntryDecisions struct {
 }
 
 // EntryDecision sets one entry's slug, replaces its category-derived topics
-// when Topics is non-empty, and supplies a human-written summary.
+// when Topics is non-empty, and supplies a human-written lead.
 type EntryDecision struct {
 	SourceID string   `yaml:"sourceId"`
 	Slug     string   `yaml:"slug"`
 	Topics   []string `yaml:"topics"`
-	Summary  string   `yaml:"summary"`
+	Lead     string   `yaml:"lead"`
 }
 
 // AssetDecisions record which remote images the author owns. Only owned

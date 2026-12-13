@@ -319,7 +319,7 @@ temporary upload directory. `cf` derives the Preview's slug from that name. A tr
 its manifest. Upload leaves that file unchanged.
 
 The manifest also records `publications`: each variant's article key, locale,
-slug, summary, and timestamps. Production deploy uses that snapshot for the
+slug, lead, and timestamps. Production deploy uses that snapshot for the
 current-time future-date check. The snapshot is publication metadata. It is not
 a hash of source content.
 

@@ -33,13 +33,18 @@ New runtime rejection rules require explicit human approval under `AGENTS.md`;
 see the [PR #3 policy audit](../reviews/pr-3-policy-audit.md) for unverified rules.
 
 The documented article structure includes `title`, `slug`, `publishedAt`, `topics`.
-`summary` is structurally optional and may be empty during authoring. Default
-validation and publication require a nonempty summary as a semantic rule.
+`lead` is structurally optional and may be empty during authoring. Default
+validation and publication require a nonempty lead as a semantic rule.
+The lead introduces the article to readers deciding whether to open it: it
+appears under the title in post lists, feeds and search results, above the
+article body, and as the page description. It invites reading in the author's
+voice rather than condensing the article's conclusions. Aim for about 160–320
+Unicode code points in Japanese or 50–100 words in English.
 Optionally `updatedAt`, `ogImage`, `aliases`. No other keys.
 `slug` is lowercase ASCII letters/digits separated by single hyphens, unique
 within locale. `publishedAt`/`updatedAt` are RFC3339 strings with explicit zone;
-quote them in YAML. `topics` is a nonempty unique array. `summary` is plain text,
-trimmed, without markup or newlines after YAML folding. Titles/summaries are
+quote them in YAML. `topics` is a nonempty unique array. `lead` is plain text,
+trimmed, without markup or newlines after YAML folding. Titles/leads are
 escaped in HTML, JSON-LD, XML and attributes. `ogImage` is a local `./assets/`
 image; no remote OG dependency. All paths must remain within the article group.
 
@@ -49,7 +54,7 @@ title: "Protocol Buffers のスキーマを読む"
 slug: protobuf-schema-guide
 publishedAt: "2026-09-19T13:12:40+09:00"
 topics: [protobuf, oss]
-summary: "A human-reviewed summary belongs here."
+lead: "A human-reviewed lead belongs here."
 ogImage: ./assets/schema.svg
 aliases: [/ja/posts/old-protobuf-guide/]
 ---
@@ -126,7 +131,7 @@ The article notice links every real translation by its configured language label
 it reports no translations only when no other group member exists.
 Only a real counterpart receives the article-level translation
 notice and reciprocal `hreflang`. Each member uses its own canonical and its
-own summary/dates. Do not pretend untranslated content has an alternate. Home
+own lead/dates. Do not pretend untranslated content has an alternate. Home
 and about use the same map over the configured locales. Root may use
 `x-default`; unpaired articles must not invent a language alternate.
 
@@ -265,8 +270,8 @@ may load the small global theme controller; no Mermaid/Pagefind there.
 
 Run Pagefind Extended on built output. Each page has correct `<html lang>`;
 load search only at `/<locale>/search/`, and reinitialize when locale changes.
-Use `data-pagefind-body` on the article title, summary, and Markdown body, with
-metadata for title, summary, publication date and topics; filters use stable topic IDs and the archive-timezone publication year.
+Use `data-pagefind-body` on the article title, lead, and Markdown body, with
+metadata for title, lead, publication date and topics; filters use stable topic IDs and the archive-timezone publication year.
 The publication timestamp is the `datetime` attribute of its `time` element,
 recorded as `published[datetime]`, not as a bracketed literal value.
 Pages that are not articles, including generated 404 pages, carry
@@ -278,7 +283,7 @@ for delivery. The checked-in query corpus specifies top-k inclusion, not brittle
 ranking.
 
 Generate canonical, reciprocal alternates, OpenGraph, Twitter cards, BlogPosting
-JSON-LD, sitemap and RSS. Feed descriptions reuse summaries; no full-body feed is
+JSON-LD, sitemap and RSS. Feed descriptions reuse leads; no full-body feed is
 required in v1. RSS dates are correctly formatted instants; sitemap includes
 canonical public pages only, excluding search/fallback/alias/preview URLs.
 Use `updatedAt` when present for modification metadata. Escape `</script>` in

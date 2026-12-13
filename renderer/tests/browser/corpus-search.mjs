@@ -33,7 +33,7 @@ function checkData(data, locale, filters, origin) {
   assert.deepEqual(new Set(data.filters.topic), new Set(article.data.topics));
   assert.deepEqual(data.filters.year, [article.year]);
   assert.equal(data.meta.title, article.data.title);
-  assert.equal(data.meta.summary, article.data.summary);
+  assert.equal(data.meta.lead, article.data.lead);
   assert.equal(new Date(data.meta.published).toISOString(), new Date(article.data.publishedAt).toISOString());
   for (const [name, value] of Object.entries(filters || {})) {
     assert(data.filters[name]?.includes(value), `${route} violates ${name}=${value}`);

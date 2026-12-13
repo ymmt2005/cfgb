@@ -102,7 +102,7 @@ cfgb deploy --from dist
 `--from` is required and resolves relative to the current working directory.
 Deployment uploads the supplied Worker and site files without rebuilding or
 changing them, including any edits you made to the artifact. It checks the
-publication snapshot for summaries and future timestamps. The current checkout's
+publication snapshot for leads and future timestamps. The current checkout's
 branch controls the production gate; recorded commits, branches and dirty state
 are diagnostics.
 
@@ -146,7 +146,7 @@ cfgb preview --from dist
 ```
 
 `--from` and global `--config` work as for deploy. Preview allows future-dated
-articles and still requires summaries. It preserves the current Git branch as
+articles and still requires leads. It preserves the current Git branch as
 the Preview name, including on detached Workers Builds checkouts through
 `WORKERS_CI_BRANCH`. A dry run reads Cloudflare metadata and runs a local `cf`
 dry run, which checks only its arguments; it needs inspection credentials but
@@ -207,7 +207,7 @@ cfgb import hatena plan --input .cfgb-work/hatena/inventory \
 
 Review `review.md`, `candidates.yaml` and the staged articles under `content/`.
 Copy the files in `proposed/` to the decisions directory, edit the slugs,
-topics, summaries, translation pairs and image ownership, and plan again.
+topics, leads, translation pairs and image ownership, and plan again.
 Then write the plan into the repository and commit the result:
 
 ```sh

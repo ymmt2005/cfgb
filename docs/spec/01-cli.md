@@ -20,7 +20,7 @@ loaders add no AST/tag/document or mandatory JSON Schema gate. The line reader
 isolates the front-matter block and preserves valid UTF-8 article body bytes.
 Source-file encoding checks reject malformed UTF-8 and remove a file-start BOM;
 interior characters and line endings remain. Hash normalization follows
-the domain contract: [AI summary input](05-ai.md#input-and-output-hashes) normalizes
+the domain contract: [AI lead input](05-ai.md#input-and-output-hashes) normalizes
 body newlines; [migration source/target hashes](06-migration.md#assets-and-restart-safety)
 use exact content bytes as specified there. Do not normalize artifact output bytes.
 
@@ -29,15 +29,15 @@ use exact content bytes as specified there. Do not normalize artifact output byt
 | Command | Inputs/defaults | Effects |
 | --- | --- | --- |
 | `new --lang ja --slug SLUG TITLE` | Locale required; explicit ASCII slug when title cannot be slugified | Require clean Git worktree, create `post/<article-key>` branch and variant skeleton |
-| `translate ARTICLE --to en --slug SLUG` | Article key, not ambiguous title | Create missing variant in same group; copy topics/title as placeholders; empty body and summary; never overwrite or translate with AI |
+| `translate ARTICLE --to en --slug SLUG` | Article key, not ambiguous title | Create missing variant in same group; copy topics/title as placeholders; empty body and lead; never overwrite or translate with AI |
 | `prepare [ARTICLE...] [--offline] [--refresh-links] [--dry-run]` | All variants if no selection | Report assets; fetch missing link cards unless offline; no LLM or commits |
 | `validate [--authoring\|--publish] [--now RFC3339]` | Regular validation by default | Read-only structural and semantic checks |
 | `build [--out DIR] [--force\|-f]` | Default `dist`; regular validation, embedded fixed toolchain | Confirm replacement of existing output unless forced; generate the site artifact; no upload |
 | `deploy --from DIR [--dry-run]` | Supplied artifact and the current invocation's production target | Check publication conditions and deploy that artifact; no rebuild |
 | `preview --from DIR` | Supplied artifact and the current invocation's non-production branch | Create/update a private Worker Preview; no rebuild |
-| `summarize [ARTICLE...] [--changed-since REF] [--dry-run]` | Explicit selection or changed variants | Generate eligible summaries and sidecars; never automatically commit |
-| `summarize ARTICLE --lang LOCALE --replace-manual` | One explicit variant | Deliberately replace a manual summary; flag never used in CI |
-| `ai eval summary --corpus PATH --candidates PATH --out DIR` | Candidate config and review corpus | Generate anonymized review bundle; do not modify articles |
+| `lead [ARTICLE...] [--changed-since REF] [--dry-run]` | Explicit selection or changed variants | Generate eligible leads and sidecars; never automatically commit |
+| `lead ARTICLE --lang LOCALE --replace-manual` | One explicit variant | Deliberately replace a manual lead; flag never used in CI |
+| `ai eval lead --corpus PATH --candidates PATH --out DIR` | Candidate config and review corpus | Generate anonymized review bundle; do not modify articles |
 | `import hatena inventory --blog LOCALE=BLOG_ID... --out DIR [--force\|-f]` | Blogs from flags; authenticated online read; reads no `cfgb.yaml`, `--out` relative to the working directory | Confirm replacement of existing output unless forced; fetch paginated inventory, source and rendered snapshots |
 | `import hatena plan --input DIR [--decisions DIR] --out DIR [--force\|-f]` | Inventory snapshot, reviewed decision files, `cfgb.yaml`; Node.js and npm as for `build` | Confirm replacement of existing output unless forced; stage proposed articles, URL/fragment map, owned assets, reports and `plan.json`; download only images decided as owned; no repository writes |
 | `import hatena apply --plan DIR [--dry-run]` | Reviewed plan, `cfgb.yaml`, `migration/hatena/manifest.json`, hash preconditions | Write targets whose preconditions hold through staged files, a journal and renames; record successes in the manifest; report conflicts under `.cfgb-work/hatena/`; resume an interrupted apply from its journal |
@@ -47,7 +47,7 @@ use exact content bytes as specified there. Do not normalize artifact output byt
 `ARTICLE` is the POSIX path relative to `content.root/posts`, e.g.
 `2026/2026-09-19-protobuf-guide`. Selection by article key includes every variant
 unless `--lang` restricts it. Empty selection is a successful no-op, not “all”.
-`summarize` requires selection or `--changed-since`; it does not surprise authors
+`lead` requires selection or `--changed-since`; it does not surprise authors
 by sending the entire repository. Deleted variants are omitted from generation
 but still matter for link validation. Renames are detected by Git and reported.
 
@@ -57,21 +57,21 @@ used for monthly archive classification. No future scheduling.
 It prints the created branch and path, but makes no commit. The author must review
 the date at publication. `translate` uses the current branch, sets a new locale
 publication date, does not copy source aliases, ogImage or generated ownership,
-and requires author review of title and summary. Translation tooling is v1
+and requires author review of title and lead. Translation tooling is v1
 scaffolding only; `--ai` is reserved, not accepted.
-Both commands write `summary: ""`, not a bare `summary:` key (parsed as null).
-Empty content is scaffolding, not input for an AI summary; refuse generation from
-an empty/whitespace-only body without writing a summary or ownership record.
+Both commands write `lead: ""`, not a bare `lead:` key (parsed as null).
+Empty content is scaffolding, not input for an AI lead; refuse generation from
+an empty/whitespace-only body without writing a lead or ownership record.
 
 ## Validation modes
 
 | Rule | `--authoring` | default | `--publish` |
 | --- | --- | --- | --- |
 | Decoder failure or an approved topic/path/date/URL/asset/link violation | Error | Error | Error |
-| Missing, empty or whitespace-only summary | Warning | Error | Error |
-| Summary value that cannot decode into the Go string field | Error | Error | Error |
+| Missing, empty or whitespace-only lead | Warning | Error | Error |
+| Lead value that cannot decode into the Go string field | Error | Error | Error |
 | Valid future `publishedAt` | Warning | Warning | Error |
-| Summary outside recommended length | Warning | Warning | Warning |
+| Lead outside recommended length | Warning | Warning | Warning |
 | Unknown generated sidecar version | Error | Error | Error |
 | Missing link-card cache | Warning | Warning | Warning |
 | Missing alt/unused/duplicate/large image | Warning | Warning | Warning |
@@ -79,11 +79,11 @@ an empty/whitespace-only body without writing a summary or ownership record.
 `--now` is a test clock, never read from untrusted frontmatter. Production CI
 does not override the clock. `updatedAt >= publishedAt`; publication requires
 both timestamps not later than now. Warnings do not become errors implicitly.
-Default `validate` is the final PR content gate after summary generation.
+Default `validate` is the final PR content gate after lead generation.
 
-Apply mode-specific summary checks to the decoded Go string. A summary is missing
+Apply mode-specific lead checks to the decoded Go string. A lead is missing
 when absent or empty after trimming Unicode White_Space characters. Emit
-`W_SUMMARY_REQUIRED` in authoring and `E_SUMMARY_REQUIRED` otherwise, without a
+`W_LEAD_REQUIRED` in authoring and `E_LEAD_REQUIRED` otherwise, without a
 second length warning for that field. Values converted to strings by the decoder
 are strings for these checks; only a decoding failure produces `E_SCHEMA` at the
 loading boundary. The optional article Schema has its own string/newline rules;
@@ -160,13 +160,13 @@ followed. Escapes fail at the rooted open, which keeps the build inside its
 inputs. Copying has no fixed directory-depth limit. Detect a directory cycle by
 comparing its filesystem identity with the current ancestor chain; a directory
 reached independently through another branch may be copied again. Default build validation allows future
-publication dates for previews but requires existing valid summaries.
+publication dates for previews but requires existing valid leads.
 
 The artifact contains `site/` (static assets), `worker/index.js` (bundled Worker),
 `build-manifest.json` and a repository-relative `markdown-index.json` for the editor. The manifest records CFGB and renderer versions, the
 toolchain workspace basename, required and observed runtime versions, completed
 checks, the effective `baseUrl`, and the publication snapshot. That snapshot lists each variant's article
-key, locale, slug, summary, and timestamps, so production deploy can apply the
+key, locale, slug, lead, and timestamps, so production deploy can apply the
 current-time future-date rule. Source commit, source branch, the opaque build
 identifier (`buildUUID`), provenance provider, and a dirty-worktree flag are
 optional diagnostics. Build records each value the checkout or CI environment
@@ -275,10 +275,10 @@ ancestor search or a YAML decoding/usage error remains exit 2. JSON diagnostics 
 `line` may be null. Human messages may evolve; codes are the test contract.
 
 Core codes: `E_SCHEMA`, `E_TOPIC`, `E_SLUG_DUPLICATE`, `E_DATE`, `E_FUTURE_DATE`,
-`E_SUMMARY_REQUIRED`, `E_ASSET_MISSING`, `E_LOCAL_PATH`, `E_LINK_BROKEN`,
+`E_LEAD_REQUIRED`, `E_ASSET_MISSING`, `E_LOCAL_PATH`, `E_LINK_BROKEN`,
 `E_TRANSLATION_GROUP`, `E_ALIAS_DUPLICATE`, `E_URL_COLLISION`,
 `E_SIDECAR_VERSION`, `E_CONFLICT`, `E_PROVIDER_CONFIG`, `E_FETCH_UNSAFE`.
-Warnings include `W_SUMMARY_LENGTH`, `W_SUMMARY_REQUIRED`, `W_FUTURE_DATE`,
+Warnings include `W_LEAD_LENGTH`, `W_LEAD_REQUIRED`, `W_FUTURE_DATE`,
 `W_ALT_EMPTY`, `W_ASSET_UNUSED`, `W_ASSET_DUPLICATE`, `W_ASSET_LARGE`,
 `W_LINKCARD_MISSING`. Collect independent errors; don't invent cascading results
 from a file that cannot be parsed.

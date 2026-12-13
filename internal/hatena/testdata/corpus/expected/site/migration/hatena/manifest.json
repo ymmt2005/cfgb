@@ -8,7 +8,7 @@
       "sourceHash": "sha256:cfa9a3e41aa6062fd01b5f6820930c4ac6553fce14069daabd8d5ad95312c660",
       "articleKey": "2020/2020-01-02-imported-intro",
       "targetUrl": "/ja/posts/imported-intro/",
-      "targetHash": "sha256:6fcdb02b906a20a4b8c30201795dbdb31461b4e111da65fcfccffeb23fcc23e6"
+      "targetHash": "sha256:8d0ef0a8ed7e5a1a7c582910793c37f56caf5074b66a1fb57bb9a90f288cb62c"
     },
     {
       "sourceId": "synthetic-en-001",
@@ -17,7 +17,7 @@
       "sourceHash": "sha256:db984245d295983369e0052e10a9fef6cc4667bb67e413bba145e809694fa196",
       "articleKey": "2020/2020-01-02-imported-intro",
       "targetUrl": "/en/posts/migration-introduction/",
-      "targetHash": "sha256:543923c6682c061440aeac511d2d273835e56a21a8b8c7c61bbad04724128e38"
+      "targetHash": "sha256:6e6d392b58fb097e87a4ca26aaaa56731892d4e6b6c25e36ab4543dbec79b496"
     },
     {
       "sourceId": "synthetic-ja-002",
@@ -26,7 +26,7 @@
       "sourceHash": "sha256:ed19afe0dc9bfb20aa4528c987a761409d5f8f1858b5749fa28ce2500d83e6b2",
       "articleKey": "2020/2020-02-03-imported-followup",
       "targetUrl": "/ja/posts/imported-followup/",
-      "targetHash": "sha256:ce7a720b10f50b50f6e0fc84de2e929420afd90e5efa1e9637389bd8a4436c99"
+      "targetHash": "sha256:cfd2957608d3494138e7ce3d7f65c1137e2ba02164b9372968555010cfb705cb"
     }
   ]
 }

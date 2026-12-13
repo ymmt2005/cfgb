@@ -150,7 +150,7 @@ validation is still part of the later semantic validation milestone.
 
 Astro's sitemap integration owns sitemap XML. The renderer supplies canonical
 route membership and translation groups. Alias redirects exist only in
-`_redirects`; no alias HTML is generated. Pagefind indexes title, summary, and
+`_redirects`; no alias HTML is generated. Pagefind indexes title, lead, and
 Markdown content on canonical articles. Navigation, TOC, aside, non-article
 pages, and fallback pages are excluded. Publication metadata comes from the
 `time` element's `datetime`, not a literal in Pagefind's attribute syntax.
@@ -181,7 +181,7 @@ Astro build tests inspect generated DOM, image dimensions and emitted files,
 article and asset destinations, heading targets, cached-card behavior, layout
 and aside composition, translations, and literal examples. The URL matrix also
 builds a real Pagefind index and checks canonical article membership and
-searchable title/summary text. The pinned example corpus goes through the actual
+searchable title/lead text. The pinned example corpus goes through the actual
 Go CLI, embedded extraction, dependency installation, Astro, and Pagefind.
 
 Both the normal and prefixed static CLI builds consume the example's article
@@ -189,7 +189,7 @@ and sitemap expectation fixtures. Acceptance parses the complete sitemap index
 and every referenced file, compares canonical URL sets and translation links,
 checks source-based modification dates, and verifies the robots sitemap URL.
 RSS is parsed for each configured locale and compared with source titles,
-summaries, publication instants and ordering. Article HTML is parsed with Parse5;
+leads, publication instants and ordering. Article HTML is parsed with Parse5;
 canonical/alternate links, OpenGraph, Twitter and JSON-LD are checked against
 the fixture URLs and source metadata. Sharp decodes the published PNGs and
 compares declared dimensions with the explicit source image or fallback card size.
@@ -303,7 +303,7 @@ OpenGraph and Twitter cards share canonical image URLs, dimensions and alt text.
 Article publication/modification metadata and BlogPosting image metadata use the
 same normalized article data. Tests parse actual generated HTML, decode emitted
 PNGs, inspect SVG/raster pixels and fallback branding, and verify prefixed icon
-links, title/summary escaping, source errors and long multilingual text.
+links, title/lead escaping, source errors and long multilingual text.
 
 ## Optional Cloudflare deployment
 
@@ -317,7 +317,7 @@ require a matching commit/clean worktree.
 Deployment checks the manifest format, completed render/Pagefind checks,
 publication snapshot, actual Node runtime, and exact installed `cf`. Staging
 rejects any symbolic link in `site/` with `E_ARTIFACT` before upload. The
-snapshot requires summaries and rejects future publication/update timestamps.
+snapshot requires leads and rejects future publication/update timestamps.
 It uses `CFGB_CF_WORKER_NAME`, `CLOUDFLARE_ACCOUNT_ID` and
 `CLOUDFLARE_API_TOKEN`, stages private temporary `cf` Build Output (the Worker
 module unchanged, the site as assets, and the Worker settings), and calls the
@@ -357,7 +357,7 @@ override to exercise asset delegation through the real runtime. These tests do n
 that a live Cloudflare account/custom domain has been deployed.
 
 `cfgb preview --from DIR [--dry-run]` shares artifact/runtime/session handling.
-Its branch gate rejects production and accepts future timestamps with summaries.
+Its branch gate rejects production and accepts future timestamps with leads.
 It resolves the existing Worker identity, inspects paginated Access applications
 and effective policies using a separate read-only API token, and requires a
 previews-only Worker destination. It checks higher-precedence hostname/path

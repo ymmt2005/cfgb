@@ -44,9 +44,9 @@ type File struct {
 		Provider string `yaml:"provider"`
 	} `yaml:"search"`
 	AI struct {
-		Enabled bool                     `yaml:"enabled"`
-		Gateway string                   `yaml:"gateway"`
-		Summary map[string]SummaryConfig `yaml:"summary"`
+		Enabled bool                  `yaml:"enabled"`
+		Gateway string                `yaml:"gateway"`
+		Lead    map[string]LeadConfig `yaml:"lead"`
 	} `yaml:"ai"`
 	Deploy struct {
 		ProductionBranch string `yaml:"productionBranch"`
@@ -58,8 +58,8 @@ type File struct {
 	root string
 }
 
-// SummaryConfig selects one locale's summary model.
-type SummaryConfig struct {
+// LeadConfig selects one locale's lead model.
+type LeadConfig struct {
 	Provider string `yaml:"provider"`
 	Model    string `yaml:"model"`
 }

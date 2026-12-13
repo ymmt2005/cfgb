@@ -49,21 +49,21 @@ func TestSplitPreservesScalarsArraysAndBody(t *testing.T) {
 	}
 
 	data = decodedFront(t, ""+
-		"summary: >\n"+
+		"lead: >\n"+
 		"  hello\n"+
 		"  world\n"+
 		"---\n")
-	if data.Summary != "hello world\n" {
-		t.Fatalf("folded = %q", data.Summary)
+	if data.Lead != "hello world\n" {
+		t.Fatalf("folded = %q", data.Lead)
 	}
 
 	data = decodedFront(t, ""+
-		"summary: |\n"+
+		"lead: |\n"+
 		"  hello\n"+
 		"  world\n"+
 		"---\n")
-	if data.Summary != "hello\nworld\n" {
-		t.Fatalf("literal = %q", data.Summary)
+	if data.Lead != "hello\nworld\n" {
+		t.Fatalf("literal = %q", data.Lead)
 	}
 
 	data, _ = article(t, ""+
@@ -86,16 +86,16 @@ func TestSplitLineEndingsAndDelimiters(t *testing.T) {
 	}
 
 	data = decodedFront(t, ""+
-		"summary: |\n"+
+		"lead: |\n"+
 		"  before\n"+
 		"  ---\n"+
 		"  after\n"+
 		"---\n"+
 		"BODY\n")
-	if data.Summary != "before\n---\nafter\n" {
-		t.Fatalf("summary = %q", data.Summary)
+	if data.Lead != "before\n---\nafter\n" {
+		t.Fatalf("lead = %q", data.Lead)
 	}
-	_, body, _, err := Split(strings.NewReader("---\n" + required + "summary: |\n  before\n  ---\n  after\n---\nBODY\n"))
+	_, body, _, err := Split(strings.NewReader("---\n" + required + "lead: |\n  before\n  ---\n  after\n---\nBODY\n"))
 	if err != nil || string(body) != "BODY\n" {
 		t.Fatalf("body = %q, %v", body, err)
 	}
@@ -151,7 +151,7 @@ func TestArticleUsesTypedDecoder(t *testing.T) {
 			t.Fatalf("incompatible Go field type accepted: %q", fields)
 		}
 	}
-	for _, fields := range []string{"", "title: 1\n", "topics: []\n", "summary: null\n"} {
+	for _, fields := range []string{"", "title: 1\n", "topics: []\n", "lead: null\n"} {
 		if _, _, err := ReadArticle(strings.NewReader("---\n" + fields + "---\nBody\n")); err != nil {
 			t.Fatalf("decodable Go fields rejected: %q: %v", fields, err)
 		}
@@ -164,7 +164,7 @@ func TestArticleUsesTypedDecoder(t *testing.T) {
 	}
 }
 
-func TestSummaryUsesDecodedString(t *testing.T) {
+func TestLeadUsesDecodedString(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		yaml string
@@ -175,9 +175,9 @@ func TestSummaryUsesDecodedString(t *testing.T) {
 		{yaml: "null", want: ""},
 	} {
 		t.Run(tc.yaml, func(t *testing.T) {
-			data := decodedFront(t, "summary: "+tc.yaml+"\n---\n")
-			if data.Summary != tc.want {
-				t.Fatalf("decoded summary = %q, want %q", data.Summary, tc.want)
+			data := decodedFront(t, "lead: "+tc.yaml+"\n---\n")
+			if data.Lead != tc.want {
+				t.Fatalf("decoded lead = %q, want %q", data.Lead, tc.want)
 			}
 		})
 	}
@@ -242,7 +242,7 @@ const required = identity + "topics: [protobuf]\n"
 
 func TestArticleRejectsUnknownFields(t *testing.T) {
 	t.Parallel()
-	for _, key := range []string{"summray", "extra", "draft"} {
+	for _, key := range []string{"summary", "laed", "extra", "draft"} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
 			_, _, err := ReadArticle(strings.NewReader("---\n" + required + key + ": value\n---\nBody\n"))
@@ -252,8 +252,8 @@ func TestArticleRejectsUnknownFields(t *testing.T) {
 		})
 	}
 	data, body, err := ReadArticle(strings.NewReader("---\n" + required +
-		"updatedAt: '2026-01-03T03:04:05Z'\nsummary: Summary\nogImage: ./assets/picture.png\naliases: [/ja/posts/old/]\n---\nBody\n---\n"))
-	if err != nil || data.UpdatedAt == nil || data.Summary != "Summary" || data.OGImage != "./assets/picture.png" || len(data.Aliases) != 1 || string(body) != "Body\n---\n" {
+		"updatedAt: '2026-01-03T03:04:05Z'\nlead: Lead\nogImage: ./assets/picture.png\naliases: [/ja/posts/old/]\n---\nBody\n---\n"))
+	if err != nil || data.UpdatedAt == nil || data.Lead != "Lead" || data.OGImage != "./assets/picture.png" || len(data.Aliases) != 1 || string(body) != "Body\n---\n" {
 		t.Fatalf("supported fields/body = %#v, %q, %v", data, body, err)
 	}
 }
@@ -429,7 +429,7 @@ func TestArticleDoesNotApplySchemaConstraints(t *testing.T) {
 	t.Parallel()
 	for _, fields := range []string{
 		"slug: Bad\n", "slug: ../outside\n", "topics: [bad_topic, bad_topic]\n",
-		"summary: |\n  first\n  second\n", "ogImage: ../outside.png\n", "aliases: [relative/]\n",
+		"lead: |\n  first\n  second\n", "ogImage: ../outside.png\n", "aliases: [relative/]\n",
 	} {
 		if _, _, err := ReadArticle(strings.NewReader("---\n" + fields + "---\nBody\n")); err != nil {
 			t.Fatalf("decodable metadata was schema-gated: %q: %v", fields, err)

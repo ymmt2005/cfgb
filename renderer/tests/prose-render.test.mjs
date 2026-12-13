@@ -106,7 +106,7 @@ test("prose pages publish local images and untranslated articles stay in their g
         slug,
         publishedAt: "2026-09-20T00:00:00Z",
         topics: ["notes"],
-        summary: title,
+        lead: title,
       },
     });
     const posts = [

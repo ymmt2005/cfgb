@@ -16,7 +16,7 @@ const { topics, site } = loadSite();
       <li>
         <p class="post-meta"><a href={sitePath(site, `/${locale}/archive/${month.year}/${month.month}/`)}><time datetime={post.data.publishedAt} data-cfgb-date={locale}>{formatDate(post.data.publishedAt, locale, "UTC")}</time></a></p>
         <h2><a href={sitePath(site, post.url)}>{post.data.title}</a></h2>
-        {post.data.summary && <p class="summary">{post.data.summary}</p>}
+        {post.data.lead && <p class="lead">{post.data.lead}</p>}
         <p class="topics">
           {post.data.topics.map((topic: string) => (
             <a href={sitePath(site, `/${locale}/topics/${topic}/`)}>{topics[topic]?.[locale] || topic}</a>

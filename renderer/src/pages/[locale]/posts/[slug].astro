@@ -29,7 +29,7 @@ const jsonLd = {
   headline: post.data.title,
   datePublished: post.data.publishedAt,
   dateModified: post.data.updatedAt || post.data.publishedAt,
-  description: post.data.summary || "",
+  description: post.data.lead || "",
   inLanguage: locale,
   mainEntityOfPage: absolute(site, post.url),
   image: socialImage.url,
@@ -38,7 +38,7 @@ const jsonLd = {
 <Base
   locale={locale}
   title={post.data.title}
-  description={post.data.summary || ""}
+  description={post.data.lead || ""}
   path={post.url}
   counterparts={counterparts}
   untranslated={untranslated}
@@ -61,7 +61,7 @@ const jsonLd = {
         ))}
       </p>
     </div>
-    {post.data.summary && <p class="summary" data-pagefind-body data-pagefind-meta="summary">{post.data.summary}</p>}
+    {post.data.lead && <p class="lead" data-pagefind-body data-pagefind-meta="lead">{post.data.lead}</p>}
     <div class="prose" data-pagefind-body>
       <Content />
     </div>

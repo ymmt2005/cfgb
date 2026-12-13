@@ -233,8 +233,8 @@ func readDeployManifest(artifact string) (manifest deployManifest, err error) {
 func publicationGate(publications []publicationRecord, now time.Time, production bool) error {
 	for _, article := range publications {
 		context := article.ArticleKey + "/" + article.Locale
-		if strings.TrimSpace(article.Summary) == "" {
-			return &ExitError{Code: 1, Err: fmt.Errorf("E_SUMMARY_REQUIRED: %s: publication requires a summary", context)}
+		if strings.TrimSpace(article.Lead) == "" {
+			return &ExitError{Code: 1, Err: fmt.Errorf("E_LEAD_REQUIRED: %s: publication requires a lead", context)}
 		}
 		if production && (article.PublishedAt.After(now) || (article.UpdatedAt != nil && article.UpdatedAt.After(now))) {
 			return &ExitError{Code: 1, Err: fmt.Errorf("E_FUTURE_DATE: %s: publication timestamp is in the future", context)}

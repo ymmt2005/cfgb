@@ -40,7 +40,7 @@ rewrites. The user approved these conversions on 2026-12-12: known Hatena
 notation is converted (table of contents markers, title links, footnotes,
 Fotolife images and embeds) and anything else is reported; an embed that Hatena
 renders as a provider iframe stays an iframe, while script-based embeds and
-Hatena web cards become plain links. Slugs and summaries are human decisions
+Hatena web cards become plain links. Slugs and leads are human decisions
 supplied to `plan`; see the [implementation notes](../implementation/hatena.md)
 for the decision files. For `text/html` or `text/x-hatena-syntax`, retain source and formatted HTML,
 generate a proposed conversion, and require review. Inventory Hatena-specific
@@ -69,9 +69,9 @@ without comparing rendered output. Raw snapshots are not committed by default.
    heading IDs. Preserve explicit IDs where feasible; unresolved/ambiguous mappings
    are blockers, never silently drop fragments.
 8. Stage proposed content, expected routes and conflict reports. Preserve any
-   explicitly supplied human summary; absent summaries remain absent/empty and
+   explicitly supplied human lead; absent leads remain absent/empty and
    require authoring-mode validation at this stage. Review before applying.
-   Generate missing summaries later through the separate `cfgb summarize` command,
+   Generate missing leads later through the separate `cfgb lead` command,
    then review and validate for publication. Migration never calls a provider.
 
 URL matching resolves relative URLs against each original article URL, maps exact

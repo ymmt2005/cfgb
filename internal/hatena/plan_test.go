@@ -108,7 +108,7 @@ var fullDecisions = map[string]string{
 	"pairs.yaml": "schemaVersion: 1\napproved:\n- ja: ja-1\n  en: en-1\n  articleKey: 2020/2020-01-02-intro\nrejected: []\n",
 	"categories.yaml": "schemaVersion: 1\nmappings:\n- {locale: ja, category: 技術, topic: software-engineering}\n" +
 		"- {locale: ja, category: Go, topic: go}\n- {locale: en, category: Engineering, topic: software-engineering}\n",
-	"entries.yaml": "schemaVersion: 1\nentries:\n- {sourceId: ja-1, slug: intro, summary: 'A summary: with colon'}\n" +
+	"entries.yaml": "schemaVersion: 1\nentries:\n- {sourceId: ja-1, slug: intro, lead: 'A lead: with colon'}\n" +
 		"- {sourceId: ja-2, slug: next}\n- {sourceId: en-1, slug: introduction, topics: [english]}\n",
 	"assets.yaml": "schemaVersion: 1\nassets:\n- {sourceUrl: 'https://img.example.invalid/owned.png', owned: true}\n" +
 		"- {sourceUrl: 'https://img.example.invalid/other.png', owned: false}\n",
@@ -251,7 +251,7 @@ func TestPlanWritesProposedArticles(t *testing.T) {
 		t.Errorf("assets = %+v", intro.Assets)
 	}
 	ja := readOutput(t, out, filepath.Join("content", "posts", "2020", "2020-01-02-intro", "ja.md"))
-	want := "---\ntitle: Title ja-1\nslug: intro\npublishedAt: \"2020-01-02T03:04:05+09:00\"\ntopics:\n- software-engineering\n- go\nsummary: \"A summary: with colon\"\n---\n" +
+	want := "---\ntitle: Title ja-1\nslug: intro\npublishedAt: \"2020-01-02T03:04:05+09:00\"\ntopics:\n- software-engineering\n- go\nlead: \"A lead: with colon\"\n---\n" +
 		"## Intro\n\n[next](/ja/posts/next/#next)\n\n![i](./assets/" + sha[:16] + ".png)\n\n![o](https://img.example.invalid/other.png)\n"
 	if ja != want {
 		t.Errorf("ja.md =\n%s\nwant\n%s", ja, want)
@@ -287,7 +287,7 @@ func TestPlanWritesProposedArticles(t *testing.T) {
 			findings[v.Locale+" "+f.Code] = true
 		}
 	}
-	if findings["ja no-summary"] || !findings["en no-summary"] || findings["ja remote-image"] {
+	if findings["ja no-lead"] || !findings["en no-lead"] || findings["ja remote-image"] {
 		t.Errorf("findings = %v", findings)
 	}
 }

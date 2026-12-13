@@ -48,7 +48,7 @@ type variant struct {
 	slug      string
 	route     string
 	topics    []string
-	summary   string
+	lead      string
 	markdown  string
 	findings  []Finding
 	fragments map[string]string
@@ -190,7 +190,7 @@ func newPlanner(cfg *config.File, snapshot loadedSnapshot, d Decisions) (*planne
 			dec := p.entryDecs[v.entry.ID]
 			v.slug = cmp.Or(dec.Slug, derivedSlug(v.entry))
 			v.route = "/" + v.entry.Locale + "/posts/" + v.slug + "/"
-			v.summary = dec.Summary
+			v.lead = dec.Lead
 			if k := [2]string{v.entry.Locale, v.slug}; slugs[k] != nil {
 				p.blockers = append(p.blockers, Finding{SourceID: v.entry.ID, Level: "blocker", Code: "duplicate-slug",
 					Message: fmt.Sprintf("slug %q is also used by %s in %s", v.slug, slugs[k].entry.ID, v.entry.Locale)})
@@ -218,8 +218,8 @@ func newPlanner(cfg *config.File, snapshot loadedSnapshot, d Decisions) (*planne
 			if len(v.topics) == 0 {
 				v.note("review", "no-topics", "no topics; add a category mapping or topics in entries.yaml")
 			}
-			if v.summary == "" {
-				v.note("review", "no-summary", "no summary; publication requires one")
+			if v.lead == "" {
+				v.note("review", "no-lead", "no lead; publication requires one")
 			}
 		}
 		slices.SortFunc(g.variants, func(a, b *variant) int {

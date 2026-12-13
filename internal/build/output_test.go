@@ -366,7 +366,7 @@ func TestManifestRecordsOptionalDiagnostics(t *testing.T) {
 			Data: frontmatter.Metadata{
 				Slug:        "markdown-showcase",
 				PublishedAt: time.Date(2026, 9, 20, 0, 0, 0, 0, time.UTC),
-				Summary:     "構文",
+				Lead:        "構文",
 				UpdatedAt:   &updated,
 			},
 		},
@@ -415,7 +415,7 @@ func TestManifestRecordsOptionalDiagnostics(t *testing.T) {
 		t.Fatalf("first publication = %#v", first)
 	}
 	second, _ := pubs[1].(map[string]any)
-	if second["summary"] != "構文" || second["updatedAt"] != "2026-09-21T00:00:00Z" {
+	if second["lead"] != "構文" || second["updatedAt"] != "2026-09-21T00:00:00Z" {
 		t.Fatalf("second publication = %#v", second)
 	}
 

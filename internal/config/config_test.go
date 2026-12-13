@@ -104,34 +104,34 @@ func TestLoadRejectsUnknownField(t *testing.T) {
 	}
 }
 
-func TestLoadSummaryEntries(t *testing.T) {
+func TestLoadLeadEntries(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name    string
-		summary string
+		lead    string
 		wantErr bool
 	}{
-		{"valid", "  summary:\n    ja:\n      provider: example\n      model: summary-v1\n", false},
-		{"offline-empty", "  summary: {}\n", false},
-		{"misspelled-provider", "  summary:\n    ja:\n      provder: example\n      model: summary-v1\n", true},
-		{"extra-field", "  summary:\n    ja:\n      provider: example\n      model: summary-v1\n      temperature: 0\n", true},
-		{"scalar-entry", "  summary:\n    ja: example\n", true},
-		{"list-entry", "  summary:\n    ja: [example]\n", true},
-		{"null-entry", "  summary:\n    ja: null\n", false},
-		{"missing-model", "  summary:\n    ja:\n      provider: example\n", false},
-		{"empty-provider", "  summary:\n    ja:\n      provider: ''\n      model: summary-v1\n", false},
+		{"valid", "  lead:\n    ja:\n      provider: example\n      model: lead-v1\n", false},
+		{"offline-empty", "  lead: {}\n", false},
+		{"misspelled-provider", "  lead:\n    ja:\n      provder: example\n      model: lead-v1\n", true},
+		{"extra-field", "  lead:\n    ja:\n      provider: example\n      model: lead-v1\n      temperature: 0\n", true},
+		{"scalar-entry", "  lead:\n    ja: example\n", true},
+		{"list-entry", "  lead:\n    ja: [example]\n", true},
+		{"null-entry", "  lead:\n    ja: null\n", false},
+		{"missing-model", "  lead:\n    ja:\n      provider: example\n", false},
+		{"empty-provider", "  lead:\n    ja:\n      provider: ''\n      model: lead-v1\n", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			writeConfig(t, dir, minimalConfig+"\nai:\n  enabled: false\n"+tc.summary)
+			writeConfig(t, dir, minimalConfig+"\nai:\n  enabled: false\n"+tc.lead)
 			cfg, err := Load(dir)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("Load error = %v, want error %v", err, tc.wantErr)
 			}
-			if tc.name == "valid" && (cfg.AI.Summary["ja"].Provider != "example" || cfg.AI.Summary["ja"].Model != "summary-v1") {
-				t.Fatalf("summary = %#v", cfg.AI.Summary)
+			if tc.name == "valid" && (cfg.AI.Lead["ja"].Provider != "example" || cfg.AI.Lead["ja"].Model != "lead-v1") {
+				t.Fatalf("lead = %#v", cfg.AI.Lead)
 			}
 		})
 	}
@@ -398,14 +398,14 @@ security:
   previewAccess: false
 ai:
   enabled: false
-  summary:
+  lead:
     ja: {provider: example}
 `)
 	cfg, err := Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Site.BaseURL != "http://example.invalid/blog" || cfg.Content.Root != "" || cfg.Home.LatestPosts != 0 || cfg.Search.Provider != "other" || cfg.Deploy.ProductionBranch != "master" || cfg.Security.PreviewAccess || cfg.AI.Summary["ja"].Model != "" {
+	if cfg.Site.BaseURL != "http://example.invalid/blog" || cfg.Content.Root != "" || cfg.Home.LatestPosts != 0 || cfg.Search.Provider != "other" || cfg.Deploy.ProductionBranch != "master" || cfg.Security.PreviewAccess || cfg.AI.Lead["ja"].Model != "" {
 		t.Fatalf("explicit values were rejected or replaced: %+v", cfg)
 	}
 }

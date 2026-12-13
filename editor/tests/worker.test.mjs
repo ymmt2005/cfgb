@@ -14,9 +14,9 @@ const appEnv = (repository) => ({
 const tokenPath = "/app/installations/123/access_tokens";
 
 test("article envelopes preserve CRLF and whole-line delimiters", () => {
-  const text = "---\r\nsummary: |\r\n  ---\r\n---\r\n\r\nbody\r\n";
+  const text = "---\r\nlead: |\r\n  ---\r\n---\r\n\r\nbody\r\n";
   const parts = splitArticle(readText(Buffer.from("\uFEFF" + text)), true);
-  assert.equal(parts.yaml, "summary: |\r\n  ---\r\n");
+  assert.equal(parts.yaml, "lead: |\r\n  ---\r\n");
   assert.equal(joinArticle(parts), text);
   assert.equal(splitArticle(text, false).body, text);
   assert.equal(splitArticle("---\ntext", true).incomplete, true);

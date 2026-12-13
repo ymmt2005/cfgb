@@ -116,7 +116,7 @@
         "gateway": {
           "const": "cloudflare"
         },
-        "summary": {
+        "lead": {
           "type": "object",
           "additionalProperties": false,
           "patternProperties": {

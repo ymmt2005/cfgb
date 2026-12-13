@@ -32,7 +32,7 @@ ${items
 <link>${escapeXml(absolute(site, post.url))}</link>
 <guid>${escapeXml(absolute(site, post.url))}</guid>
 <pubDate>${new Date(post.data.publishedAt).toUTCString()}</pubDate>
-<description>${escapeXml(post.data.summary || "")}</description>
+<description>${escapeXml(post.data.lead || "")}</description>
 </item>`,
   )
   .join("\n")}

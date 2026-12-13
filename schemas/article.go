@@ -43,7 +43,7 @@ func compile(name string) (*jsonschema.Schema, error) {
 }
 
 // ValidateArticle runs structural validation, including date-time formats.
-// Semantic requirements such as summary presence and alias ownership are separate.
+// Semantic requirements such as lead presence and alias ownership are separate.
 func ValidateArticle(value any) error {
 	schema, err := articleSchema()
 	if err != nil {

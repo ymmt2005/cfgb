@@ -110,7 +110,7 @@ with unknown fields rejected, after the shared UTF-8/BOM text-input check:
 | --- | --- |
 | `pairs.yaml` | `approved`: groups mapping locales to source IDs, with an optional `articleKey` (`<YYYY>/<key>`); `rejected`: groups that only silence candidates |
 | `categories.yaml` | `mappings`: `locale`, `category`, `topic` |
-| `entries.yaml` | `entries`: `sourceId` with an optional `slug`, `topics` (replacing category topics) and `summary` |
+| `entries.yaml` | `entries`: `sourceId` with an optional `slug`, `topics` (replacing category topics) and `lead` |
 | `assets.yaml` | `assets`: `sourceUrl` and `owned` |
 
 A decision that names an unknown source ID, puts an entry under the wrong
@@ -136,8 +136,8 @@ Planning:
   `title`, `slug`, `publishedAt` from `updated` (`published` when it is
   missing; the source offset kept), `updatedAt` from `app:edited` only when it
   is later, `topics` (mapped
-  categories or the entry decision) and `summary` only when `entries.yaml`
-  supplies one. Missing topics, unmapped categories and missing summaries are
+  categories or the entry decision) and `lead` only when `entries.yaml`
+  supplies one. Missing topics, unmapped categories and missing leads are
   review findings.
 - The renderer's migration script (`renderer/src/migration/`) converts each
   body, parsing Markdown with the renderer's own syntax and editing only source
@@ -266,7 +266,7 @@ Every new file is first staged as a temporary sibling and synced.
 new hash and its manifest entry, and the staged files are renamed: images, then
 targets, then sidecars, and their directories are synced. The images of a
 created, replaced or recorded target are written when absent; an existing
-image is kept. Sidecars keep their other records, such as summaries, and
+image is kept. Sidecars keep their other records, such as leads, and
 receive the import record of every variant whose target is current. The
 manifest is rewritten only when its bytes change, and the journal is removed
 last. If apply stops before that, the next apply first reads the journal: a

@@ -353,7 +353,7 @@ test(
             slug: c.name,
             publishedAt: "2026-09-20T00:00:00Z",
             topics: ["notes"],
-            summary: "Summary " + c.name,
+            lead: "Lead " + c.name,
             ...(c.name === "inline-svg"
               ? { aliases: ["/en/posts/old-inline-svg/"] }
               : {}),
@@ -742,10 +742,10 @@ test(
           imageOnly.content.includes("inline-raster"),
           "image-only article title is indexed",
         );
-        assert.equal(imageOnly.meta.summary, "Summary inline-raster");
+        assert.equal(imageOnly.meta.lead, "Lead inline-raster");
         assert.ok(
-          imageOnly.content.includes("Summary inline-raster"),
-          "summary is indexed",
+          imageOnly.content.includes("Lead inline-raster"),
+          "lead is indexed",
         );
         assert.ok(
           fragments.every((fragment) => !fragment.content.includes("Choice")),

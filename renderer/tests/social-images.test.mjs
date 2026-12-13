@@ -53,8 +53,8 @@ test("built articles publish explicit and fallback PNGs with canonical social me
       const meta = (name) => attribute(document, "meta", name.includes(":") && !name.startsWith("twitter:") ? "property" : "name", name, "content");
       assert.equal(meta("og:title"), post.data.title);
       assert.equal(meta("twitter:title"), post.data.title);
-      assert.equal(meta("og:description"), post.data.summary);
-      assert.equal(meta("twitter:description"), post.data.summary);
+      assert.equal(meta("og:description"), post.data.lead);
+      assert.equal(meta("twitter:description"), post.data.lead);
       assert.equal(meta("twitter:card"), "summary_large_image");
       assert.equal(meta("og:url"), `${site.baseUrl}${post.locale}/posts/${post.data.slug}/`);
       const image = new URL(meta("og:image"));
@@ -150,7 +150,7 @@ function article(locale, slug, title, ogImage) {
   return {
     id: `posts/2026/${slug}/${locale}`, group: `2026/${slug}`, year: "2026", articleKey: slug, locale,
     archive: { year: "2026", month: "09" }, body: "Article body.\n",
-    data: { title, slug, publishedAt: "2026-09-20T00:00:00Z", updatedAt: "2026-09-21T00:00:00Z", topics: [], summary: 'A summary & <literal> "quotation".', ...(ogImage ? { ogImage } : {}) },
+    data: { title, slug, publishedAt: "2026-09-20T00:00:00Z", updatedAt: "2026-09-21T00:00:00Z", topics: [], lead: 'A lead & <literal> "quotation".', ...(ogImage ? { ogImage } : {}) },
   };
 }
 

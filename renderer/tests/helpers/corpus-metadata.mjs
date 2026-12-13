@@ -33,13 +33,13 @@ for (const article of expected.articles) {
   const meta = (name) => attr(single("meta", name.startsWith("twitter:") || name === "description" ? "name" : "property", name), "content");
   assert.equal(text(single("title")), `${article.data.title} · ${expected.title}`, canonical);
   assert.equal(attr(single("link", "rel", "canonical"), "href"), canonical);
-  assert.equal(meta("description"), article.data.summary);
+  assert.equal(meta("description"), article.data.lead);
   assert.equal(meta("og:url"), canonical);
   assert.equal(meta("og:type"), "article");
   assert.equal(meta("og:site_name"), expected.title);
   assert.equal(meta("og:locale"), catalog.locales[article.locale].ogLocale, `${canonical}: catalog OG locale`);
   for (const name of ["og:title", "twitter:title"]) assert.equal(meta(name), article.data.title, `${canonical}: ${name}`);
-  for (const name of ["og:description", "twitter:description"]) assert.equal(meta(name), article.data.summary, `${canonical}: ${name}`);
+  for (const name of ["og:description", "twitter:description"]) assert.equal(meta(name), article.data.lead, `${canonical}: ${name}`);
   assert.equal(meta("twitter:card"), "summary_large_image");
 
   const alternates = {};
@@ -85,7 +85,7 @@ for (const article of expected.articles) {
   assert.equal(data["@context"], "https://schema.org");
   assert.equal(data["@type"], "BlogPosting");
   assert.equal(data.headline, article.data.title);
-  assert.equal(data.description, article.data.summary);
+  assert.equal(data.description, article.data.lead);
   assert.equal(data.inLanguage, article.locale);
   assert.equal(data.mainEntityOfPage, canonical);
   assert.equal(data.image, image);

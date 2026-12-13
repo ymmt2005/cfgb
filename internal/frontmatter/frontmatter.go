@@ -39,7 +39,7 @@ type Metadata struct {
 	PublishedAt time.Time  `yaml:"publishedAt" json:"publishedAt"`
 	UpdatedAt   *time.Time `yaml:"updatedAt" json:"updatedAt,omitempty"`
 	Topics      []string   `yaml:"topics" json:"topics,omitempty"`
-	Summary     string     `yaml:"summary" json:"summary,omitempty"`
+	Lead        string     `yaml:"lead" json:"lead,omitempty"`
 	OGImage     string     `yaml:"ogImage" json:"ogImage,omitempty"`
 	Aliases     []string   `yaml:"aliases" json:"aliases,omitempty"`
 }

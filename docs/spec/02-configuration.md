@@ -30,7 +30,7 @@ constraint. Keep those domain checks in their relevant commands.
 | `deploy.productionBranch` | Default `main`; literal Git short branch name, e.g. `master` |
 | `ai.enabled` | Default false |
 | `ai.gateway` | Default/only v1 integration `cloudflare` |
-| `ai.summary` | Map from enabled locales to `{provider,model}`; required when AI enabled |
+| `ai.lead` | Map from enabled locales to `{provider,model}`; required when AI enabled |
 | `security.previewAccess` | Only allowed value true; omission means true; preview release gate, not policy provisioning |
 
 The `locales` keys select translated content and UI from the release catalog,
@@ -57,10 +57,10 @@ fallback card. The site image also supplies `/favicon.png` and
 contain the original image with transparent padding; they do not crop or
 distort it. The original branding file is not automatically published.
 
-AI disabled with `summary: {}` is a usable offline configuration. Do not insert
+AI disabled with `lead: {}` is a usable offline configuration. Do not insert
 `TBD` as if it were a real provider/model. Missing model configuration is an
 error only when an AI command is requested or `ai.enabled` is true. No model is
-selected by these specifications. Although an empty `ai.summary` map is structurally
+selected by these specifications. Although an empty `ai.lead` map is structurally
 valid, `ai.enabled: true` requires a provider/model entry for every configured
 locale in semantic validation (`E_PROVIDER_CONFIG`, exit 2). Provider IDs and
 model IDs are adapter input;
@@ -161,7 +161,7 @@ from that root. The example repository retains a reserved non-routable origin.
 ## Schema inventory
 
 - `cfgb.schema.json`: optional standalone/editor validation of site configuration; not applied during configuration loading.
-- `article.schema.json`: optional standalone/editor article guidance; not a front-matter loading gate. Omitted/empty summary is allowed; mode-specific semantic checks are separate.
+- `article.schema.json`: optional standalone/editor article guidance; not a front-matter loading gate. Omitted/empty lead is allowed; mode-specific semantic checks are separate.
 - `topics.schema.json`: localized topic master.
 - `sidecar.schema.json`: AI and import provenance per variant.
 - `linkcard.schema.json`: committed fetch metadata.
