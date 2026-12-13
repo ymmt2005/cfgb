@@ -80,7 +80,9 @@ cfgb deploy --from dist --dry-run
 cfgb deploy --from dist
 ```
 
-`--dry-run` checks the upload without publishing and needs no API token.
+`--dry-run` checks the upload without publishing. It needs no API token, but
+`CFGB_CF_WORKER_NAME` and `CLOUDFLARE_ACCOUNT_ID` must be set; placeholders
+work.
 `--from` is relative to the current directory.
 
 Deploy uploads the built output as it is, including any change you made to it
@@ -88,7 +90,7 @@ after the build. Before uploading, it checks that:
 
 - the current Git branch is the production branch;
 - every article has a lead;
-- no article's `publishedAt` is in the future;
+- no article's `publishedAt` or `updatedAt` is in the future;
 - the output matches the toolchain of this CFGB release. Rebuild after
   upgrading CFGB.
 
@@ -174,7 +176,11 @@ so only trusted people should be able to push branches to it.
 ## Private previews
 
 `cfgb preview` uploads a branch as a Worker preview and refuses to do so unless
-Cloudflare Access protects it. Each branch keeps its own preview URL. Previews
+Cloudflare Access protects it. The Worker must already exist, so deploy the
+production site first, and it needs a `workers.dev` subdomain or a custom
+preview domain for the preview URLs. With Workers Builds, a branch pushed
+before the first production deploy fails its preview with
+`E_PREVIEW_ACCESS`. Each branch keeps its own preview URL. Previews
 allow articles dated in the future, and still require leads.
 
 ### Setting up Access
@@ -205,8 +211,10 @@ cfgb preview --from dist --dry-run
 cfgb preview --from dist
 ```
 
-The dry run checks the Access application and its policies, and validates the
-upload locally, without changing anything. A real preview enables the Worker's
+The dry run reads the Worker and its Access application and policies through
+the Cloudflare API, so it needs the API token and all three Access secrets. It
+changes nothing, and its local `cf` dry run checks only the upload's
+arguments. A real preview enables the Worker's
 preview URLs, uploads, and checks that every preview host refuses anonymous
 requests and serves the site to the service token. It prints the preview URLs
 only after those checks pass; when they fail, it deletes the upload. A later
@@ -240,4 +248,4 @@ and have not yet been confirmed as the minimum against a live Worker.
 | 2 | Invalid usage, settings or toolchain |
 | 3 | An I/O or network failure |
 
-Error messages start with a code such as `E_LEAD_REQUIRED`.
+Most error messages start with a code such as `E_LEAD_REQUIRED`.

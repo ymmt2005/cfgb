@@ -1,4 +1,4 @@
-// Package cfgb embeds the specification assets shipped inside the executable.
+// Package cfgb embeds the schemas and renderer shipped inside the executable.
 package cfgb
 
 import "embed"

@@ -30,7 +30,9 @@ article is published.
 
 Each language is a Markdown file named after its language: `en.md`, `ja.md`,
 `zh-Hans.md` or `ko.md`. Translations of an article live in the same directory
-and are linked from each other. A language without a translation links to that
+and are linked from each other. A Markdown file named after a language that
+`cfgb.yaml` does not configure, or a subdirectory other than `assets/`, fails
+the build with `E_TRANSLATION_GROUP`. A language without a translation links to that
 language's home page instead.
 
 Every article starts with YAML front matter:
@@ -143,7 +145,7 @@ the path into the article's URL and keeps the heading fragment:
 See the [Markdown showcase](../2026-09-20-markdown-showcase/en.md#code).
 ```
 
-A paragraph that holds only a link becomes a link card when
+A paragraph that holds only a bare `https://` URL becomes a link card when
 `src/data/linkcards/` has metadata for that URL. Add a JSON file of any name
 there:
 
@@ -165,9 +167,10 @@ query string or fragment. Remote images are left as they are.
 
 ### Raw HTML
 
-Raw HTML is allowed and published as written. The site's content security
-policy blocks scripts from articles, so script-based embeds do not run. Iframes
-from HTTPS sites do.
+Raw HTML is allowed and published as written. On Cloudflare Workers, the
+site's content security policy blocks scripts from articles, so script-based
+embeds do not run; iframes from HTTPS sites do. Static hosts that ignore
+`_headers`, such as GitHub Pages, apply no such policy.
 
 ## Dates
 

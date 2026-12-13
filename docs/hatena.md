@@ -33,7 +33,8 @@ to `.gitignore`. `--out` is relative to the current directory.
 
 ## 2. Plan
 
-Run plan in the blog repository; like `build`, it needs Node.js and npm:
+Run plan in the blog repository; like `build`, it needs Node.js and npm. Its
+paths, and apply's `--plan`, are relative to the directory of `cfgb.yaml`:
 
 ```sh
 cfgb import hatena plan \
@@ -65,9 +66,25 @@ again until the review is clean. Every decision file is optional:
 Plan converts Hatena notation in Markdown entries: `[:contents]`, `[URL:title]`
 and `[URL]` links, `((footnotes))`, Fotolife images and embeds. Links between
 your entries become links to the new pages, including heading fragments.
-Script embeds such as Gist and SpeakerDeck become links. HTML entries stay HTML,
+Gist and SpeakerDeck scripts become links; other scripts are removed and listed
+in `review.md`. HTML entries stay HTML,
 and entries in other formats are kept for you to convert by hand. Unconverted
 notation is listed in `review.md`.
+
+Translation pairs have no proposed file. To pair entries, write `pairs.yaml`
+with the entry IDs from `candidates.yaml`; `articleKey` optionally names the
+article directory:
+
+```yaml
+schemaVersion: 1
+approved:
+- ja: <ja entry ID>
+  en: <en entry ID>
+  articleKey: 2020/2020-01-02-intro
+rejected: []
+```
+
+A group under `rejected` only stops `candidates.yaml` from suggesting it.
 
 ## 3. Apply
 
@@ -75,8 +92,9 @@ notation is listed in `review.md`.
 cfgb import hatena apply --plan .cfgb-work/hatena/plan
 ```
 
-Apply writes the articles and downloaded images, and records each written file
-in `migration/hatena/manifest.json`. `--dry-run` reports what it would do.
+Apply writes the articles, downloaded images and a `.cfgb.json` file in each
+article directory recording where its languages came from, and records each
+written article in `migration/hatena/manifest.json`. `--dry-run` reports what it would do.
 
 An article is written when its file is new, or when it is unchanged since the
 last apply. When you edited an article and its Hatena entry did not change,

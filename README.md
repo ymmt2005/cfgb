@@ -44,11 +44,11 @@ npm install --global npm@12
 ```
 
 Download the executable for your platform from
-[Releases](https://github.com/ymmt2005/cfgb/releases), rename it `cfgb`, and
-put it on your `PATH`. Each release is immutable and attested; you can check a
+[Releases](https://github.com/ymmt2005/cfgb/releases), rename it `cfgb`
+(`cfgb.exe` on Windows), and put it on your `PATH`. Each release is immutable and attested; you can check a
 download with `gh release verify-asset <tag> <file> --repo ymmt2005/cfgb`.
 
-A blog needs three files to start:
+A minimal blog:
 
 ```text
 my-blog/

@@ -33,7 +33,7 @@ rules for errors, files and tests.
 
 ## Testing
 
-Use Node.js 26.12.0 or newer and npm 12 or newer.
+Use the Node.js and npm versions that [building](hosting.md#building) needs.
 
 ```sh
 go build ./...
