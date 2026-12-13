@@ -26,8 +26,8 @@ CFGB is an independent open-source project, not affiliated with Cloudflare, Inc.
   archives and topic pages. Reading works without JavaScript.
 - **Hosting.** Cloudflare Workers with private branch previews behind
   Cloudflare Access, or GitHub Pages and other static hosts.
-- **Browser editor.** An optional editor that saves each draft to its own
-  branch and pull request.
+- **Browser editor.** An optional [editor](docs/editor.md) that saves each
+  draft to its own branch and pull request.
 - **Hatena Blog migration.** Import a Hatena blog with its translations,
   images and internal links.
 
@@ -120,7 +120,7 @@ Then open <http://localhost:8000/>. To publish it, see
 | [Cloudflare Workers](docs/cloudflare.md) | Setting up, API tokens, deploying, private previews |
 | [GitHub Actions](docs/github-actions.md) | Workflows for GitHub Pages, deploys and previews |
 | [Workers Builds](docs/workers-builds.md) | Deploys and previews from Cloudflare's builds |
-| [Browser editor](editor/README.md) | Running and deploying the editor |
+| [Editor](docs/editor.md) | Editing in the browser, running and deploying the editor |
 | [Hatena Blog migration](docs/hatena.md) | Importing a blog from Hatena |
 | [Development](docs/development.md) | Building and testing CFGB, releasing |
 
