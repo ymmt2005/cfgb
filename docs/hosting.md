@@ -271,19 +271,27 @@ Previews of merged or deleted branches are not cleaned up automatically.
 
 ## API tokens
 
-Create user API tokens at **My Profile → API Tokens → Create Custom Token**.
-Workers Builds does not accept account-owned tokens. Do not use the token that
-Workers Builds offers to create, which can edit every zone, KV and R2.
+Create custom API tokens rather than starting from Cloudflare's templates,
+which grant much more. Workers Builds accepts only user tokens, created at
+**My Profile → API Tokens**; elsewhere, such as in GitHub Actions, an account
+token from **Manage Account → Account API Tokens** also works. Do not use the
+token that Workers Builds offers to create, which can edit every zone, KV and
+R2.
 
 | Token | Permissions |
 | --- | --- |
-| Deploy (`CLOUDFLARE_API_TOKEN`) | Account → Workers Scripts → Edit. For the first deploy, which creates the Worker and its custom domain: also Account → Workers Admin and Zone → Workers Routes → Edit for the site's zone. |
+| Deploy (`CLOUDFLARE_API_TOKEN`) | Account → Workers → Edit, and Zone → Workers Routes → Edit for the site's zone. The first deploy creates the Worker and its custom domain, so it needs Workers → Admin instead of Edit; lower it to Edit afterwards. |
 | Access check (`CFGB_CF_ACCESS_API_TOKEN`) | Account → Access: Apps and Policies → Read. Add Access: Groups → Read when a Service Auth policy uses a group, and Access: Service Tokens → Read when a policy names the service token by ID. |
 
-Limit each token to the account and, for zone permissions, the site's zone.
+Workers → Edit replaces the legacy Workers Scripts → Edit. Grant it on the
+whole account rather than on selected Workers: a Worker can be selected only
+once it exists, and Cloudflare's per-Worker roles do not cover custom domains.
+Limit zone permissions to the site's zone.
+
 Keep tokens in the secret store of whatever runs the command; never commit them
-or put them in `cfgb.yaml`. These permissions follow Cloudflare's documentation
-and have not yet been confirmed as the minimum against a live Worker.
+or put them in `cfgb.yaml`. The Access check token's permissions follow
+Cloudflare's documentation and have not yet been confirmed against a live
+Worker.
 
 ## Exit codes
 
