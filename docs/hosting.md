@@ -28,16 +28,16 @@ pinned renderer dependencies in a temporary directory, not in your repository.
 
 ### Building in a container
 
-Each release from v0.8.0 is also published as a container image for
-`linux/amd64` and `linux/arm64`: `ghcr.io/ymmt2005/cfgb:<tag>`, such as
-`ghcr.io/ymmt2005/cfgb:v0.8.0`. It holds CFGB, the tested Node.js and npm,
+Releases after v0.8.0 are also published as container images for
+`linux/amd64` and `linux/arm64`, tagged with the release:
+`ghcr.io/ymmt2005/cfgb:<tag>`. An image holds CFGB, the tested Node.js and npm,
 Git, and the renderer's packages, so builds need no other installation and no
 access to the npm registry. The image runs `cfgb`; mount the blog repository at
 `/blog`:
 
 ```sh
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/blog" \
-  ghcr.io/ymmt2005/cfgb:v0.8.0 build --static --out dist --base-url http://localhost:8000/
+  ghcr.io/ymmt2005/cfgb:<tag> build --static --out dist --base-url http://localhost:8000/
 ```
 
 `--user` makes the output belong to you rather than root. `-it` lets CFGB ask
@@ -48,7 +48,7 @@ The image has a build provenance attestation. Check it with
 `gh attestation verify oci://ghcr.io/ymmt2005/cfgb:<tag> --repo ymmt2005/cfgb`.
 Unlike the release, an image tag can be rebuilt, for example to pick up fixes
 in the Node.js base image. To use exactly the image you checked, refer to it by
-digest: `ghcr.io/ymmt2005/cfgb:v0.8.0@sha256:<digest>`.
+digest: `ghcr.io/ymmt2005/cfgb:<tag>@sha256:<digest>`.
 
 In GitHub Actions, run the job in the image. A [deploy](#deploying) must run in
 the same container as its build:
@@ -57,7 +57,7 @@ the same container as its build:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    container: ghcr.io/ymmt2005/cfgb:v0.8.0
+    container: ghcr.io/ymmt2005/cfgb:<tag>
     steps:
       - uses: actions/checkout@v7
       - run: cfgb build --force --out dist

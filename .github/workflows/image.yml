@@ -2,18 +2,12 @@ name: Container image
 
 # Build and publish ghcr.io/<owner>/cfgb:<tag> for linux/amd64 and
 # linux/arm64 from a published release's verified binaries. The release
-# workflow calls this after publishing; run it by hand to build the image for
-# an existing release. Running it again replaces the tag with a new build.
+# workflow calls this after publishing. Rerunning that workflow run replaces
+# the tag with a new build.
 on:
   workflow_call:
     inputs:
       tag:
-        required: true
-        type: string
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Published release tag, such as v0.8.0
         required: true
         type: string
 

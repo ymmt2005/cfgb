@@ -107,9 +107,8 @@ builds a `linux/amd64` and `linux/arm64` image from them with
 It pushes the image by digest, runs `scripts/test-image.sh` on each platform
 (build the example corpus and dry-run a deploy with networking disabled), then
 tags the tested digest `ghcr.io/ymmt2005/cfgb:<tag>` and attests its
-provenance. To build the image for an existing release, or to rebuild it, run
-that workflow by hand with the tag. CI builds and tests the `linux/amd64` image
-from the source on every pull request.
+provenance. Rerunning the release workflow run rebuilds the image. CI builds
+and tests the `linux/amd64` image from the source on every pull request.
 
 GHCR creates the package as private on its first push. Make it public once, in
 the package settings on GitHub, so that anyone can pull the image.
