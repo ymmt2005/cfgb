@@ -634,8 +634,16 @@ test("the settings form and the title and lead rewrite only their front matter f
     await page.getByRole("group", { name: "Updated" }).getByRole("button", { name: "Now" }).click();
     const updated = (await yaml.inputValue()).match(/\nupdatedAt: "([^"]+)"\n/)[1];
     assert.match(updated, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/);
-    // A field left empty removes its entry.
+    // Passing through a field leaves its entry alone.
     const social = page.getByLabel("Social image");
+    await page.locator("#metadata").evaluate((details) => { details.open = true; });
+    const beforeEmpty = await yaml.inputValue();
+    await yaml.fill(beforeEmpty + 'ogImage: ""\n');
+    await social.focus();
+    await social.press("Tab");
+    assert.match(await yaml.inputValue(), /\nogImage: ""\n/);
+    await yaml.fill(beforeEmpty);
+    // A field typed in and left empty removes its entry.
     await social.fill("./assets/old.png");
     assert.match(await yaml.inputValue(), /\nogImage: \.\/assets\/old\.png\n/);
     await social.fill("");

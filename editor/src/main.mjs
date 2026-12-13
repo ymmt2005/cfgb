@@ -467,16 +467,20 @@ $("yaml").addEventListener("input", () => {
   drawTopics().catch((error) => status(error.message));
 });
 $("fields").onsubmit = (event) => event.preventDefault();
-// A field emptied while typing keeps its entry until the field is left empty,
-// so retyping a value keeps the entry's place and comment.
+// A field emptied while typing keeps its entry, so retyping a value keeps the
+// entry's place and comment. Leaving a field that was typed in and is empty
+// removes the entry; change would not fire when the field ends as it began.
 for (const [key, id] of Object.entries(TEXT_FIELDS)) {
+  let typed = false;
   $(id).addEventListener("input", () => {
+    typed = true;
     if ($(id).value) changeField(key, $(id).value, { keep: $(id) });
     else countLead();
   });
-  // Not change: typing a value and deleting it again within one visit to the
-  // field fires none, but the value was written while typing.
-  $(id).addEventListener("blur", () => { if (!$(id).value) changeField(key, ""); });
+  $(id).addEventListener("blur", () => {
+    if (typed && !$(id).value) changeField(key, "");
+    typed = false;
+  });
 }
 // The title and the lead are one paragraph each. Enter still confirms text
 // being composed with an input method.

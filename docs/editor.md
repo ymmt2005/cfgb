@@ -57,7 +57,7 @@ has the **Draft** menu and **Open draft PR**.
 Each setting rewrites only its own entry of the front matter YAML, keeping the
 rest of the text and the comments outside that entry. Lists, such as old URLs,
 are written on one line, without comments inside them. Times are written in
-double quotes, and other values in double quotes when YAML would read them
+double quotes, and other values in double quotes when YAML could read them
 otherwise. A long lead on one line is written as a folded block, broken at
 spaces; a lead with line breaks is written in double quotes on one line.
 Clearing a setting removes its entry when you leave the field. A time picker
