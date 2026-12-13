@@ -1,12 +1,12 @@
-import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { Document, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 
 // The text's first line break, or a newline.
 export const eolOf = (text) => text.match(/\r?\n/)?.[0] ?? "\n";
 
 // The front matter as a YAML document, or null when it is not a mapping the
-// editor can read.
-export function frontMatter(yaml) {
-  const doc = parseDocument(yaml);
+// editor can read. Options, such as the schema, go to the YAML parser.
+export function frontMatter(yaml, options) {
+  const doc = parseDocument(yaml, options);
   if (doc.errors.length || !(isMap(doc.contents) || doc.contents === null)) return null;
   return doc;
 }
@@ -178,4 +178,44 @@ export function offset(date) {
 // The current time in the browser's time zone, in RFC 3339.
 export function now(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${offset(date)}`;
+}
+
+// A value as the review shows it: text as it is, a list of text with its
+// items joined, and other values as JSON. Absent values stay undefined.
+const display = (value) => value === undefined ? undefined : typeof value === "string" ? value
+  : Array.isArray(value) && value.every((item) => typeof item === "string") ? value.join(", ") : JSON.stringify(value);
+
+// The front matter entries that differ, by key in their new order, then the
+// removed ones. Null when either side is not YAML the editor can read.
+// Scalars are compared as text, as cfgb build reads the settings, so
+// `slug: 2024` and `slug: "2024"` are the same while `1e3` and `1000` differ;
+// a plain null, such as `lead: ~`, is empty text, unlike `lead: "null"`.
+// Values that would look the same in a table, or empty, are shown as JSON.
+export function fieldChanges(beforeYAML, afterYAML) {
+  const beforeDoc = frontMatter(beforeYAML ?? "", { schema: "failsafe" });
+  const afterDoc = frontMatter(afterYAML ?? "", { schema: "failsafe" });
+  if (!beforeDoc || !afterDoc) return null;
+  for (const doc of [beforeDoc, afterDoc]) {
+    visit(doc, {
+      Scalar(place, node) {
+        if (place !== "key" && node.type === "PLAIN" && /^(?:~|null|Null|NULL)$/.test(node.source)) node.value = "";
+      },
+    });
+  }
+  const before = beforeDoc.toJS() ?? {};
+  const after = afterDoc.toJS() ?? {};
+  const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])];
+  let json;
+  try {
+    json = new Map(keys.map((key) => [key, [JSON.stringify(before[key]), JSON.stringify(after[key])]]));
+  } catch {
+    // An alias can make a value that refers to itself, which JSON cannot hold.
+    return null;
+  }
+  return keys.filter((key) => json.get(key)[0] !== json.get(key)[1]).map((key) => {
+    const looks = (value) => display(value)?.replace(/\s+/g, " ").trim();
+    const json = looks(before[key]) === looks(after[key]);
+    const shown = (value) => value === undefined ? undefined : json || !looks(value) ? JSON.stringify(value) : display(value);
+    return { key, before: shown(before[key]), after: shown(after[key]) };
+  });
 }

@@ -172,6 +172,9 @@ test("article workflow previews and commits edits across languages", async () =>
     });
     await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Review changes" }).click();
+    const newImage = page.getByRole("dialog").locator(".change").filter({ hasText: "New image" }).getByRole("img", { name: "図.svg" });
+    await newImage.evaluate((image) => image.decode());
+    await page.getByRole("tab", { name: "Source" }).click();
     await page.getByRole("dialog").getByText(/Translated text/).waitFor();
     assert.deepEqual(saved, []);
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
@@ -272,6 +275,7 @@ test("article workflow previews and commits edits across languages", async () =>
     assert.equal(await page.locator("#branch").textContent(), "New draft from main");
     assert.equal(await page.getByRole("link", { name: "View pull request" }).isVisible(), false);
     await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("tab", { name: "Source" }).click();
     await page.getByRole("dialog").getByText(/を保留/).waitFor();
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
     await page.getByText(`Committed to ${draftBranch}.`).waitFor();
@@ -362,6 +366,7 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.getByRole("button", { name: "Reload changed files" }).click();
     await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("tab", { name: "Source" }).click();
     await page.getByRole("dialog").getByText(/External edit/).waitFor();
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
@@ -473,8 +478,9 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
     const review = page.getByRole("dialog", { name: "Review changes" });
-    await review.getByText(/\+notes:/).waitFor();
-    await review.getByText(/\+topics: \[protobuf, notes, nosuch\]/).waitFor();
+    await review.locator(".cm-changedLine").filter({ hasText: /^notes:$/ }).waitFor();
+    await review.getByRole("table", { name: "Changed settings" }).getByRole("row", { name: "topics" })
+      .getByRole("cell", { name: "protobuf, notes, nosuch" }).waitFor();
     await review.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(path.join(repo, article), "utf-8"), articleText("topics: [protobuf, notes, nosuch]\n"));
@@ -502,8 +508,8 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     assert.equal(await Promise.race([asked, reloaded]), "beforeunload");
     await chips.filter({ hasText: "Later" }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
-    await review.getByText(/\+later:/).waitFor();
-    assert.equal(await review.locator("pre").count(), 1);
+    await review.locator(".cm-changedLine").filter({ hasText: /^later:$/ }).waitFor();
+    assert.equal(await review.locator(".change").count(), 1);
     await review.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(path.join(repo, topicsFile), "utf-8"),
@@ -533,7 +539,7 @@ test("the settings form and the title and lead rewrite only their front matter f
   await mkdir(path.join(repo, "src/content/posts/2026/guide"), { recursive: true });
   await writeFile(path.join(repo, article), [
     "---", "title: Guide # shown in lists", "slug: guide", "# When it first appeared", 'publishedAt: "2026-09-19T13:12:40+09:00"',
-    "lead: >-", "  A lead that", "  spans lines.", "---", "", "Body text", "",
+    "lead: >-", "  A lead that", "  spans lines.", "---", "", "Body text", "", "Second paragraph", "",
   ].join("\n"));
   await mkdir(path.join(repo, "src/content/posts/2025/old"), { recursive: true });
   await writeFile(path.join(repo, "src/content/posts/2025/old/en.md"), "---\ntitle: Old\n---\n\nOld text\n");
@@ -672,8 +678,12 @@ test("the settings form and the title and lead rewrite only their front matter f
     await aliases.getByRole("button", { name: "Add" }).click();
     await aliases.getByRole("listitem").filter({ hasText: "/ja/posts/old-guide/" }).waitFor();
 
-    await page.locator(".ProseMirror p").click();
+    await page.locator(".ProseMirror p").first().click();
     await page.getByRole("button", { name: "Quote" }).click();
+    await page.locator(".ProseMirror p").filter({ hasText: "Second paragraph" }).click();
+    await page.keyboard.press("Home");
+    for (let n = 0; n < "Second".length; n++) await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.insertText("Next");
 
     // A field the form cannot show is left to the YAML editor.
     const edited = await yaml.inputValue();
@@ -683,14 +693,152 @@ test("the settings form and the title and lead rewrite only their front matter f
     await yaml.fill(edited);
     assert.equal(await page.getByLabel("URL slug").isDisabled(), false);
 
+    // The review shows the changed settings and the page with its changes marked.
     await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    const settings = review.getByRole("table", { name: "Changed settings" });
+    await settings.waitFor();
+    assert.deepEqual(await settings.getByRole("columnheader").allTextContents(), ["Setting", "Before", "After"]);
+    assert.equal(await settings.getByRole("cell", { name: "Guide", exact: true }).evaluate((cell) =>
+      cell.closest("table").tHead.rows[0].cells[cell.cellIndex].textContent), "Before");
+    assert.deepEqual(await settings.getByRole("row", { name: "title" }).getByRole("cell").allTextContents(), ["Guide", "ガイドの読み方"]);
+    assert.deepEqual(await settings.getByRole("row", { name: "updatedAt" }).getByRole("cell").allTextContents(), ["(not set)", updated]);
+    const rendered = page.frameLocator(".change iframe");
+    await rendered.locator("blockquote.cfgb-added").filter({ hasText: "Body text" }).waitFor();
+    await rendered.locator("p.cfgb-removed").filter({ hasText: "Body text" }).waitFor();
+    assert.equal(await rendered.locator("p.cfgb-changed del").textContent(), "Second");
+    assert.equal(await rendered.locator("p.cfgb-changed ins").textContent(), "Next");
+    await review.getByRole("tab", { name: "Source" }).click();
+    await review.locator(".cm-deletedLine").filter({ hasText: "Second paragraph" }).waitFor();
+    await review.locator(".cm-changedLine").filter({ hasText: "Next paragraph" }).waitFor();
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(path.join(repo, article), "utf-8"), [
       "---", "title: ガイドの読み方 # shown in lists", "slug: reading-guide", "# When it first appeared",
       'publishedAt: "2026-09-20T08:00:00+09:00"', `updatedAt: "${updated}"`, "lead: 短いリード。",
-      "ogImage: ./assets/card.png", "aliases: [/ja/posts/old-guide/]", "---", "", "> Body text", "",
+      "ogImage: ./assets/card.png", "aliases: [/ja/posts/old-guide/]", "---", "", "> Body text", "", "Next paragraph", "",
     ].join("\n"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the rendered review marks words, whole blocks and folds unchanged runs", async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    // Serve the module and its one dependency, without the editor around it.
+    await page.route("http://cfgb.test/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") {
+        return route.fulfill({ contentType: "text/html", body: '<!doctype html><script type="importmap">{"imports":{"diff":"/node_modules/diff/libesm/index.js"}}</script>' });
+      }
+      return route.fulfill({ contentType: "text/javascript", body: await readFile(path.join(root, pathname)) });
+    });
+    await page.goto("http://cfgb.test/");
+    const diff = (before, after) => page.evaluate(async ([before, after]) =>
+      (await import("/src/bodydiff.mjs")).bodyDiff(before, after), [before, after]);
+
+    // Words change in place, inside inline markup and at the end of a block.
+    assert.equal(await diff("<p>Hello <strong>bold</strong> world</p>", "<p>Hello <strong>very bold</strong> world</p>"),
+      '<p class="cfgb-changed">Hello <strong><ins class="cfgb-ins">very </ins>bold</strong> world</p>');
+    assert.equal(await diff("<p>one two three</p>", "<p>one two</p>"),
+      '<p class="cfgb-changed">one two<del class="cfgb-del"> three</del></p>');
+    // The page's own <del>, such as ~~strikethrough~~, is not marked as removed.
+    assert.equal(await diff("<p><del>old</del> a</p>", "<p><del>old</del> b</p>"),
+      '<p class="cfgb-changed"><del>old</del> <del class="cfgb-del">a</del><ins class="cfgb-ins">b</ins></p>');
+    assert.deepEqual(await page.evaluate(async () => {
+      const style = document.createElement("style");
+      style.textContent = (await import("/src/bodydiff.mjs")).DIFF_CSS;
+      const paragraph = document.createElement("p");
+      paragraph.innerHTML = '<del>own</del><del class="cfgb-del">removed</del><ins>own</ins><ins class="cfgb-ins">added</ins>';
+      document.body.append(style, paragraph);
+      const colors = [...paragraph.children].map((element) => getComputedStyle(element).color);
+      paragraph.remove();
+      style.remove();
+      return colors;
+    }), ["rgb(0, 0, 0)", "rgb(138, 42, 18)", "rgb(0, 0, 0)", "rgb(20, 83, 45)"]);
+    // Images, tables and code show their old and new versions.
+    assert.equal(await diff("<pre><code>a</code></pre>", "<pre><code>b</code></pre>"),
+      '<pre class="cfgb-removed"><code>a</code></pre><pre class="cfgb-added"><code>b</code></pre>');
+    // A removed style sheet shows its source rather than styling the page.
+    assert.equal(await diff("<style>p { color: red }</style><p>x</p>", "<p>x</p>"),
+      '<pre class="cfgb-source cfgb-removed">&lt;style&gt;p { color: red }&lt;/style&gt;</pre><p>x</p>');
+    // Scripts and templates, which the page does not show, show their source.
+    assert.equal(await diff("<p>x</p>", "<p>x</p><script>go()</script>"),
+      '<p>x</p><pre class="cfgb-source cfgb-added">&lt;script&gt;go()&lt;/script&gt;</pre>');
+    assert.equal(await diff("<div><template><p>t</p></template></div><p>x</p>", "<p>x</p>"),
+      '<div class="cfgb-removed"><pre class="cfgb-source">&lt;template&gt;&lt;p&gt;t&lt;/p&gt;&lt;/template&gt;</pre></div><p>x</p>');
+    // Unchanged blocks next to a change are shown, longer runs folded; folded
+    // style sheets still style the page.
+    const paragraphs = (last) => ["a", "b", "c", "d", last].map((text) => `<p>${text}</p>`).join("");
+    assert.equal(await diff(paragraphs("e"), paragraphs("f")),
+      '<p class="cfgb-skip">3 unchanged blocks</p><p>d</p><p class="cfgb-changed"><del class="cfgb-del">e</del><ins class="cfgb-ins">f</ins></p>');
+    const styled = (last) => "<style>p { color: red }</style>" + paragraphs(last);
+    assert.equal(await diff(styled("e"), styled("f")),
+      '<p class="cfgb-skip">4 unchanged blocks</p><style>p { color: red }</style><p>d</p><p class="cfgb-changed"><del class="cfgb-del">e</del><ins class="cfgb-ins">f</ins></p>');
+    // Differences the caller says are not changes are ignored.
+    assert.equal(await page.evaluate(async () => (await import("/src/bodydiff.mjs"))
+      .bodyDiff('<svg id="old-1"></svg>', '<svg id="new-1"></svg>', (html) => html.replace("old-", "new-"))),
+    '<p class="cfgb-note">The text did not change.</p>');
+    // The space after a block is kept, and a change of it alone is noted.
+    assert.equal(await diff("<span>one</span> <span>two</span>", "<span>one</span> <span>three</span>"),
+      '<span>one</span> <span class="cfgb-changed"><del class="cfgb-del">two</del><ins class="cfgb-ins">three</ins></span>');
+    assert.equal(await diff("<div></div><span>one</span> <span>two</span>", "<div></div><span>one</span><span>two</span>"),
+      '<p class="cfgb-note">Only the space between blocks changed; see the source diff.</p>');
+    // Text outside elements stays text.
+    assert.equal(await diff("<div>box</div>\nUse &lt;br&gt;<p>a</p>", "<div>box</div>\nUse &lt;br&gt;<p>b</p>"),
+      '<p class="cfgb-skip">1 unchanged block</p>\nUse &lt;br&gt;<p class="cfgb-changed"><del class="cfgb-del">a</del><ins class="cfgb-ins">b</ins></p>');
+    // A new page is all added; no change says so.
+    assert.equal(await diff("", "<p>new</p>"), '<p class="cfgb-added">new</p>');
+    assert.equal(await diff("<p>x</p>", "<p>x</p>"), '<p class="cfgb-note">The text did not change.</p>');
+    assert.equal(await diff("", ""), '<p class="cfgb-note">The text did not change.</p>');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the review notes what the rendered view cannot show", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-review-notes-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const article = "src/content/posts/2026/guide/en.md";
+  const indexPath = path.join(repo, "markdown-index.json");
+  await mkdir(path.join(repo, path.dirname(article)), { recursive: true });
+  await writeFile(path.join(repo, article), "---\ntitle: Guide\n---\n\nBody\n\n![Missing](./assets/missing.png)\n\n```mermaid\nflowchart LR\n  accTitle: Steps\n  A --> B\n```\n");
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" }, ja: { label: "日本語" } },
+    entries: { [article]: { url: "/en/posts/guide/", media: "/media/2026/guide/" } }, linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^guide/ }).click();
+    await page.locator("#metadata summary").click();
+    await page.getByLabel("Front matter YAML").fill("title: Guide # shown in lists");
+    // A new translation with only the body written has no front matter note.
+    await page.getByRole("button", { name: "日本語 +" }).click();
+    await page.locator(".ProseMirror").click();
+    await page.keyboard.insertText("本文");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const changes = page.getByRole("dialog").locator(".change");
+    await changes.filter({ hasText: "en.md" }).getByText("The front matter changed in its formatting or comments; see the source diff.").waitFor();
+    // Both renderings draw the unchanged diagram alike.
+    await changes.filter({ hasText: "en.md" }).locator("iframe").contentFrame().getByText("The text did not change.").waitFor();
+    // An image the review could not load is reported rather than left to
+    // look removed or added.
+    const missing = await changes.filter({ hasText: "en.md" }).locator(".note").filter({ hasText: "missing.png" }).textContent();
+    assert.equal(missing, "Could not load src/content/posts/2026/guide/assets/missing.png from the content source.");
+    assert.equal(await changes.filter({ hasText: "ja.md" }).locator(".note").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

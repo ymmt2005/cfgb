@@ -113,9 +113,35 @@ iframe { width: 100%; min-height: 70vh; border: 1px solid var(--line); border-ra
 
 footer { padding: .5rem 1rem; border-top: 1px solid var(--line); background: var(--surface); font-size: .9rem; position: sticky; bottom: 0; z-index: 3; }
 dialog { width: min(54rem, 94vw); max-height: 86vh; border: 1px solid var(--line); border-radius: .6rem; }
+dialog.review { width: min(76rem, 96vw); height: 92vh; max-height: none; padding: 0; }
+.review form { height: 100%; display: flex; flex-direction: column; }
+.review-head, .review-foot { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
+.review-head h2 { margin: 0; }
+.review-head .panel-tabs { margin: 0 0 0 auto; }
+.review-foot { border-bottom: 0; border-top: 1px solid var(--line); }
+.review-foot label { flex: 1 1 20rem; display: flex; align-items: center; gap: .5rem; font-weight: 600; }
+.review-foot input { flex: 1; }
+.review-foot .actions { margin: 0 0 0 auto; }
+#diff { flex: 1; overflow: auto; padding: 1rem 1.25rem; background: #f4f4f2; display: grid; gap: 1rem; align-content: start; }
+.change { background: var(--surface); border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; }
+.change h3 { margin: 0; padding: .6rem 1rem; font-size: .95rem; border-bottom: 1px solid var(--line); display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+.change h3 code { font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+#diff[data-view="rendered"] .source:not(.always), #diff[data-view="source"] .rendered { display: none; }
+.fields-diff { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.fields-diff th, .fields-diff td { text-align: start; vertical-align: top; padding: .45rem 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.fields-diff th { width: 9rem; font-weight: 600; color: var(--muted); }
+.fields-diff thead th { width: auto; font-size: .8rem; font-weight: 500; padding-block: .3rem; }
+.fields-diff thead th:first-child { width: 9rem; }
+.fields-diff .before { color: #8a2a12; text-decoration: line-through; background: #fdf1ee; }
+.fields-diff .after { color: #14532d; background: #f0faf3; }
+.fields-diff .unset { color: var(--muted); }
+.change iframe { display: block; border: 0; border-radius: 0; height: min(62vh, 40rem); min-height: 0; }
+.change .image { padding: 1rem; }
+.change .note { margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
+.change .image img { max-width: 100%; max-height: 24rem; }
+.change .cm-editor { min-height: 0; font-size: .85rem; }
 dialog::backdrop { background: #20251f65; }
 dialog h2 { font-size: 1.15rem; margin: 0 0 .65rem; }
-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f4f1; padding: .65rem; }
 dialog .actions { margin-top: .8rem; justify-content: end; }
 
 @media (max-width: 1100px) {
