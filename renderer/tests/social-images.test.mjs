@@ -7,7 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "parse5";
 import sharp from "sharp";
-import { renderSocialImage } from "../src/lib/social-images.mjs";
+import { siteHost } from "../src/lib/load-site.mjs";
+import { renderSiteImage, renderSocialImage } from "../src/lib/social-images.mjs";
 
 const rendererRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -116,6 +117,8 @@ test("built articles publish explicit and fallback PNGs with canonical social me
       const bytes = readFileSync(path.join(dist, "og", `site-${locale}.png`));
       const info = await sharp(bytes).metadata();
       assert.deepEqual([info.format, info.width, info.height], ["png", 1200, 630]);
+      const mark = await sharp(bytes).extract({ left: 144, top: 526, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+      assert.deepEqual([...mark], [36, 83, 122], "site image appears on the site card");
       cards.set(locale, bytes);
     }
     assert.notDeepEqual(cards.get("ja"), cards.get("en"), "each language's card has its own title");
@@ -163,6 +166,17 @@ test("fallbacks fit long multilingual titles and branding with escaped literal m
   assert.notDeepEqual(image.bytes, translated.bytes, "fallbacks use each article's title");
   const named = await renderSocialImage(post, { ...site, locales: { en: { label: "English", title: "English title" } } }, rendererRoot);
   assert.notDeepEqual(image.bytes, named.bytes, "fallback branding uses the language's title");
+});
+
+test("site cards show the host name readers see", async () => {
+  assert.equal(siteHost({ baseUrl: "https://例え.jp:8443/blog/" }), "例え.jp");
+  assert.equal(siteHost({ baseUrl: "https://xn--r8jz45g.jp/" }), "例え.jp");
+  const site = { title: "Example", baseUrl: "https://example.invalid/", locales: { en: { label: "English" } } };
+  const card = async (baseUrl) => (await renderSiteImage({ ...site, baseUrl }, "en", rendererRoot)).bytes;
+  const plain = await card("https://example.invalid/");
+  assert.deepEqual(await card("https://example.invalid:8443/blog/"), plain, "neither the port nor the path is shown");
+  assert.notDeepEqual(await card("https://other.invalid/"), plain, "the host name is shown");
+  assert.deepEqual(await card("https://xn--r8jz45g.jp/"), await card("https://例え.jp/"));
 });
 
 test("explicit JPEG images retain their oriented dimensions", async () => {

@@ -1,7 +1,7 @@
 ---
 import { alternateMembers } from "../lib/locale-link.mjs";
 import { siteImageFor } from "../lib/social-images.mjs";
-import { absolute, basePath, sitePath, copyFor, loadSite, openGraphLocale, siteTitle } from "../lib/load-site.mjs";
+import { absolute, basePath, sitePath, copyFor, loadSite, openGraphLocale, siteHost, siteTitle } from "../lib/load-site.mjs";
 
 interface Props {
   locale: string;
@@ -195,7 +195,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
     {showAside && <aside class="rail"><slot name="aside" /></aside>}
   </div>
 </main>
-<footer class="site"><div class="wrap"><span>{name} · {new URL(site.baseUrl).host}</span><span><a href={sitePath(site, `/${locale}/feed.xml`)}>{copy.feed}</a></span></div></footer>
+<footer class="site"><div class="wrap"><span>{name} · {siteHost(site)}</span><span><a href={sitePath(site, `/${locale}/feed.xml`)}>{copy.feed}</a></span></div></footer>
 <template id="cfgb-diagram-viewer" data-expand-label={copy.diagramExpand}>
   <dialog class="diagram-viewer" aria-label={copy.diagram} data-pagefind-ignore>
     <div class="diagram-viewer-shell">

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { localAsset } from "./content-urls.mjs";
-import { absolute, loadSite, siteTitle } from "./load-site.mjs";
+import { absolute, loadSite, siteHost, siteTitle } from "./load-site.mjs";
 
 const rendered = new WeakMap();
 
@@ -40,7 +40,7 @@ export function siteImageFor(locale) {
 export async function renderSiteImage(site, locale, rendererRoot = process.cwd()) {
   const name = siteTitle(site, locale);
   try {
-    const image = await fallbackImage(name, new URL(site.baseUrl).host, site, rendererRoot);
+    const image = await fallbackImage(name, siteHost(site), site, rendererRoot);
     return {
       bytes: image.data,
       url: absolute(site, siteImageRoute(locale)),

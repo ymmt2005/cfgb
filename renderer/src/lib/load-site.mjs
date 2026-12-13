@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { domainToUnicode } from "node:url";
 import catalog from "./locales.json" with { type: "json" };
 import { cardKey, createSiteIndex } from "../markdown/site-index.mjs";
 import { localeEntry } from "./dates.mjs";
@@ -116,6 +117,11 @@ export function archiveTitle(year, month, locale) {
 }
 
 // A language's own title, or the site title when it has none.
+// The host name readers see, in Unicode and without a port.
+export function siteHost(site) {
+  return domainToUnicode(new URL(site.baseUrl).hostname);
+}
+
 export function siteTitle(site, locale) {
   return (Object.hasOwn(site.locales, locale) && site.locales[locale].title) || site.title;
 }
