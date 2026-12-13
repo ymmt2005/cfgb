@@ -1,4 +1,4 @@
-import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { Document, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 
 // The text's first line break, or a newline.
 export const eolOf = (text) => text.match(/\r?\n/)?.[0] ?? "\n";
@@ -119,11 +119,22 @@ export function setField(yaml, key, value) {
       if (!ended) end += yaml.slice(end).match(/^[^\S\r\n]*(?:#[^\r\n]*)?(?:\r?\n|$)/)[0].length;
       result = yaml.slice(0, start) + yaml.slice(end);
     } else {
-      // A one-line entry keeps the line break after it in the rest.
-      result = yaml.slice(0, start) + entryText(key, value, eol, written) + (ended ? eol : "") + yaml.slice(end);
+      // A one-line entry keeps the line break after it in the rest. A comment
+      // after it stays on the entry's first line when the entry gets longer.
+      let entry = entryText(key, value, eol, written);
+      const comment = !ended && entry.includes(eol) && yaml.slice(end).match(/^[^\S\r\n]*(#[^\r\n]*)/);
+      if (comment) {
+        entry = entry.replace(eol, ` ${comment[1]}${eol}`);
+        end += comment[0].length;
+      }
+      result = yaml.slice(0, start) + entry + (ended ? eol : "") + yaml.slice(end);
     }
   } else if (remove) {
     result = yaml;
+  } else if (isMap(doc.contents) && doc.contents.flow && !doc.contents.items.length) {
+    // An empty mapping written as {} becomes the entry.
+    const [start, end] = doc.contents.range;
+    result = yaml.slice(0, start) + entryText(key, value, eol, written) + yaml.slice(end);
   } else {
     // Insert before the first field that the form writes after this one.
     const later = FIELDS.slice(FIELDS.indexOf(key) + 1).map((other) => pairOf(doc, other)).find(Boolean);
@@ -169,12 +180,20 @@ const display = (value) => value === undefined ? undefined : typeof value === "s
 // The front matter entries that differ, by key in their new order, then the
 // removed ones. Null when either side is not YAML the editor can read.
 // Scalars are compared as text, as cfgb build reads the settings, so
-// `slug: 2024` and `slug: "2024"` are the same while `1e3` and `1000` differ.
+// `slug: 2024` and `slug: "2024"` are the same while `1e3` and `1000` differ;
+// a plain null, such as `lead: ~`, is empty text, unlike `lead: "null"`.
 // Values that would look the same in a table, or empty, are shown as JSON.
 export function fieldChanges(beforeYAML, afterYAML) {
   const beforeDoc = frontMatter(beforeYAML ?? "", { schema: "failsafe" });
   const afterDoc = frontMatter(afterYAML ?? "", { schema: "failsafe" });
   if (!beforeDoc || !afterDoc) return null;
+  for (const doc of [beforeDoc, afterDoc]) {
+    visit(doc, {
+      Scalar(place, node) {
+        if (place !== "key" && node.type === "PLAIN" && /^(?:~|null|Null|NULL)$/.test(node.source)) node.value = "";
+      },
+    });
+  }
   const before = beforeDoc.toJS() ?? {};
   const after = afterDoc.toJS() ?? {};
   const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])];

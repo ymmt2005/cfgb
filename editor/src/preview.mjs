@@ -1,14 +1,28 @@
 import articleCSS from "../../renderer/public/assets/site.css?raw";
 import { transformSrcset } from "../../renderer/src/markdown/srcset.mjs";
 
+// A short hash of a diagram's source.
+const hash = (text) => {
+  let value = 0x811c9dc5;
+  for (const unit of new TextEncoder().encode(text)) value = Math.imul(value ^ unit, 0x01000193);
+  return (value >>> 0).toString(36);
+};
+
+// Draw the diagrams in root. Without a prefix each gets an ID unused in this
+// document. With one, a diagram's ID comes from its source, so the same
+// diagram gets the same ID in every rendering with that prefix.
 let diagramID = 0;
-export async function drawDiagrams(root) {
+export async function drawDiagrams(root, prefix) {
   const blocks = root.querySelectorAll("pre.mermaid");
   if (!blocks.length) return;
   const { render } = await import("pele");
+  const seen = new Map();
   for (const block of blocks) {
+    const key = prefix && hash(block.textContent);
+    if (prefix) seen.set(key, (seen.get(key) ?? 0) + 1);
+    const id = prefix ? `${prefix}-${key}-${seen.get(key)}` : `editor-diagram-${++diagramID}`;
     try {
-      const { svg } = render(block.textContent, { idPrefix: `editor-diagram-${++diagramID}` });
+      const { svg } = render(block.textContent, { idPrefix: id });
       if (block.parentNode) block.innerHTML = svg;
     } catch {
       // Keep the authored source readable when a diagram does not parse.
@@ -51,8 +65,9 @@ function contentImage(url, head) {
 // Render a page body to HTML with the build's Markdown processor. Images
 // from the content source load from the editor's API, and draft images from
 // the URLs the editor made for them. With embedImages, both become data URLs
-// instead, for a frame with an opaque origin, which can load neither.
-export async function renderBody(body, { index, source, head, draftAssets, embedImages = false }) {
+// instead, for a frame with an opaque origin, which can load neither. Diagram
+// IDs start with diagramPrefix.
+export async function renderBody(body, { index, source, head, draftAssets, embedImages = false, diagramPrefix = "preview-diagram" }) {
   const { renderMarkdown } = await import("../../renderer/src/markdown/index.mjs");
   const diagnostics = [];
   const localImages = new Map();
@@ -87,7 +102,7 @@ export async function renderBody(body, { index, source, head, draftAssets, embed
       if (next !== value) element.setAttribute(name, next);
     }
   }
-  await drawDiagrams(fragment.content);
+  await drawDiagrams(fragment.content, diagramPrefix);
   return { html: fragment.innerHTML, diagnostics };
 }
 

@@ -779,10 +779,23 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
     // A removed style sheet shows its source rather than styling the page.
     assert.equal(await diff("<style>p { color: red }</style><p>x</p>", "<p>x</p>"),
       '<pre class="cfgb-source cfgb-removed">&lt;style&gt;p { color: red }&lt;/style&gt;</pre><p>x</p>');
-    // Unchanged blocks next to a change are shown, longer runs folded.
+    // Scripts and templates, which the page does not show, show their source.
+    assert.equal(await diff("<p>x</p>", "<p>x</p><script>go()</script>"),
+      '<p>x</p><pre class="cfgb-source cfgb-added">&lt;script&gt;go()&lt;/script&gt;</pre>');
+    assert.equal(await diff("<div><template><p>t</p></template></div><p>x</p>", "<p>x</p>"),
+      '<div class="cfgb-removed"><pre class="cfgb-source">&lt;template&gt;&lt;p&gt;t&lt;/p&gt;&lt;/template&gt;</pre></div><p>x</p>');
+    // Unchanged blocks next to a change are shown, longer runs folded; folded
+    // style sheets still style the page.
     const paragraphs = (last) => ["a", "b", "c", "d", last].map((text) => `<p>${text}</p>`).join("");
     assert.equal(await diff(paragraphs("e"), paragraphs("f")),
       '<p class="cfgb-skip">3 unchanged blocks</p><p>d</p><p class="cfgb-changed"><del>e</del><ins>f</ins></p>');
+    const styled = (last) => "<style>p { color: red }</style>" + paragraphs(last);
+    assert.equal(await diff(styled("e"), styled("f")),
+      '<p class="cfgb-skip">4 unchanged blocks</p><style>p { color: red }</style><p>d</p><p class="cfgb-changed"><del>e</del><ins>f</ins></p>');
+    // Differences the caller says are not changes are ignored.
+    assert.equal(await page.evaluate(async () => (await import("/src/bodydiff.mjs"))
+      .bodyDiff('<svg id="old-1"></svg>', '<svg id="new-1"></svg>', (html) => html.replace("old-", "new-"))),
+    '<p class="cfgb-note">The text did not change.</p>');
     // Text outside elements stays text.
     assert.equal(await diff("<div>box</div>\nUse &lt;br&gt;<p>a</p>", "<div>box</div>\nUse &lt;br&gt;<p>b</p>"),
       '<p class="cfgb-skip">1 unchanged block</p>\nUse &lt;br&gt;<p class="cfgb-changed"><del>a</del><ins>b</ins></p>');
@@ -802,7 +815,7 @@ test("the review notes what the rendered view cannot show", async (t) => {
   const article = "src/content/posts/2026/guide/en.md";
   const indexPath = path.join(repo, "markdown-index.json");
   await mkdir(path.join(repo, path.dirname(article)), { recursive: true });
-  await writeFile(path.join(repo, article), "---\ntitle: Guide\n---\n\nBody\n\n![Missing](./assets/missing.png)\n");
+  await writeFile(path.join(repo, article), "---\ntitle: Guide\n---\n\nBody\n\n![Missing](./assets/missing.png)\n\n```mermaid\nflowchart LR\n  accTitle: Steps\n  A --> B\n```\n");
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
     locales: { en: { label: "English" }, ja: { label: "日本語" } },
@@ -826,6 +839,8 @@ test("the review notes what the rendered view cannot show", async (t) => {
     await page.getByRole("button", { name: "Review changes" }).click();
     const changes = page.getByRole("dialog").locator(".change");
     await changes.filter({ hasText: "en.md" }).getByText("The front matter changed in its formatting or comments; see the source diff.").waitFor();
+    // Both renderings draw the unchanged diagram alike.
+    await changes.filter({ hasText: "en.md" }).locator("iframe").contentFrame().getByText("The text did not change.").waitFor();
     // An image the review could not load is reported rather than left to
     // look removed or added.
     const missing = await changes.filter({ hasText: "en.md" }).locator(".note").filter({ hasText: "missing.png" }).textContent();
