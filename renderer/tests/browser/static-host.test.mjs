@@ -119,7 +119,7 @@ describe("static hosting below a repository path", { timeout: 180_000 }, () => {
     );
   });
 
-  test("all article translations and missing-language home destinations work without JavaScript", async () => {
+  test("all article translations and the header's language top pages work without JavaScript", async () => {
     await withPage(site, { javaScriptEnabled: false }, async (page) => {
       for (const language of ["zh-Hans", "ko"]) {
         await page.goto(`${site.origin}/cfgb-example/en/posts/browser/`);
@@ -150,12 +150,28 @@ describe("static hosting below a repository path", { timeout: 180_000 }, () => {
           .then((text) => text.includes("ありません")),
         false,
       );
+      // Speech input users name the menu by its visible text.
+      const cdp = await page.context().newCDPSession(page);
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".language-switch summary" });
+      const { nodes } = await cdp.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
+      assert.equal(nodes[0].name.value, "トップ 日本語");
       await page.locator(".language-switch summary").click();
-      const missing = page.locator('.language-list a[hreflang="en"]');
-      assert.equal(await missing.getAttribute("href"), "/cfgb-example/en/");
-      assert.equal(await missing.locator("small").textContent(), "ホーム");
-      await missing.click();
+      const english = page.locator('.language-list a[hreflang="en"]');
+      assert.equal(await english.getAttribute("href"), "/cfgb-example/en/");
+      assert.equal(await page.locator(".language-switch .language-top").textContent(), "トップ");
+      await english.click();
       await page.waitForURL("**/cfgb-example/en/");
+      for (const pathname of ["/cfgb-example/en/posts/browser/", "/cfgb-example/ja/posts/partial-ja/", "/cfgb-example/ja/archive/"]) {
+        await page.goto(`${site.origin}${pathname}`);
+        for (const language of ["ja", "en", "zh-Hans", "ko"])
+          assert.equal(
+            await page.locator(`.language-list a[hreflang="${language}"]`).getAttribute("href"),
+            `/cfgb-example/${language}/`,
+            pathname,
+          );
+        assert.equal(await page.locator(".language-list small").count(), 0, pathname);
+      }
     });
   });
 

@@ -12,6 +12,7 @@
       "ui": {
         "skip": "本文へ",
         "home": "ホーム",
+        "top": "トップ",
         "posts": "記事",
         "archive": "アーカイブ",
         "topics": "トピック",
@@ -58,6 +59,7 @@
       "ui": {
         "skip": "Skip to content",
         "home": "Home",
+        "top": "Top",
         "posts": "Posts",
         "archive": "Archive",
         "topics": "Topics",
@@ -104,6 +106,7 @@
       "ui": {
         "skip": "跳转到正文",
         "home": "首页",
+        "top": "首页",
         "posts": "文章",
         "archive": "归档",
         "topics": "主题",
@@ -150,6 +153,7 @@
       "ui": {
         "skip": "본문으로 건너뛰기",
         "home": "홈",
+        "top": "홈",
         "posts": "글",
         "archive": "보관함",
         "topics": "주제",
