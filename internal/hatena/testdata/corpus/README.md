@@ -20,14 +20,14 @@ is never planned.
 
 Migration makes no model calls and needs no AI credentials. Repeated pairing
 candidate reports use deterministic heuristics on the same snapshot; only
-explicit approved decisions form pairs. Slugs and summaries are authoring
+explicit approved decisions form pairs. Slugs and leads are authoring
 decisions in `decisions/entries.yaml`.
 
 `decisions/` contains the reviewed decision files `plan` reads: pairs, category
-mappings, entry slugs and summaries, and image ownership. `expected/site/`
+mappings, entry slugs and leads, and image ownership. `expected/site/`
 contains three expected Markdown variants, per-variant provenance, one shared
 asset named by its content hash and the manifest entries of those variants; apply
-also records the HTML and Hatena-syntax entries. The summaries are supplied
+also records the HTML and Hatena-syntax entries. The leads are supplied
 fixture values, not actual AI responses.
 
 `TestHatenaCorpusApply` runs the initial import and an identical rerun, manual

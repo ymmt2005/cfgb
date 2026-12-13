@@ -39,7 +39,7 @@ The lead introduces the article to readers deciding whether to open it: it
 appears under the title in post lists, feeds and search results, above the
 article body, and as the page description. It invites reading in the author's
 voice rather than condensing the article's conclusions. Aim for about 160–320
-characters in Japanese or 50–100 words in English.
+Unicode code points in Japanese or 50–100 words in English.
 Optionally `updatedAt`, `ogImage`, `aliases`. No other keys.
 `slug` is lowercase ASCII letters/digits separated by single hyphens, unique
 within locale. `publishedAt`/`updatedAt` are RFC3339 strings with explicit zone;
