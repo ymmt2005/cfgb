@@ -1,8 +1,9 @@
 # Editor
 
 A browser editor for CFGB blogs. Open a page, choose its language, and edit it
-in a rich-text editor (Milkdown) or as Markdown source (CodeMirror), with the
-front matter as YAML.
+in a rich-text editor (Milkdown) or as Markdown source (CodeMirror). An
+article's title and lead are edited above its text, and its other front matter
+in a form beside it.
 
 The editor runs in two ways:
 
@@ -15,33 +16,55 @@ has the **Draft** menu and **Open draft PR**.
 
 ## Editing
 
-![The editor with an English article open, its topics, and its preview](images/editor.png)
+![The editor with an English article open and its settings](images/editor.png)
 
-1. **Pages.** Every article, the About page, the home page and the side column
-   (`home` and `aside`), by directory. Type in **Filter pages** to narrow the
-   list.
+1. **Pages.** Articles by year, then the home page, About and the side column,
+   each with the languages it is written in. Type in **Filter pages** to narrow
+   the list.
 2. **Languages.** A tab per configured language. A tab marked `+` has no file
    yet; open it to start that translation.
-3. **Toolbar.** Headings, bold, italic and lists for the rich-text editor.
-   **Markdown source** switches to editing the Markdown itself. **Add image**
-   picks an image file; images pasted or dropped into the page are added too.
-   Every image goes into the page's `assets/` directory.
-4. **Compare.** Choose another language to show it, read-only, in the right
-   pane in place of the preview.
-5. **Topics.** The article's topics by name in the current language. Remove
-   one with `×`, add a listed one, or create a **New topic**.
-6. **Front matter.** Expand it to edit the YAML: the title, dates, lead and
-   other [fields](writing.md#articles).
-7. **The page.** The rich-text editor (Milkdown), with images shown in place.
-8. **Preview.** The page rendered by CFGB's Markdown processor. It updates when
-   you open a page or change **Compare**; select **Refresh** after editing.
-9. **Review changes.** The diff of every edited language and image, before
-   saving them together:
+3. **Markdown source.** Switches between the rich-text editor and the Markdown
+   itself, front matter included.
+4. **Toolbar.** Headings, bold, italic, inline code, lists, quotes and code
+   blocks for the rich-text editor. **Add image** picks an image file; images
+   pasted or dropped into the page are added too. Every image goes into the
+   page's `assets/` directory.
+5. **Title.** The article's `title`, edited where readers see it. The line
+   above it is the article's address.
+6. **Lead.** The article's `lead`, with its length in words, or in characters
+   for Japanese and Chinese, and the length the
+   [writing guide](writing.md#the-lead) suggests.
+7. **The page.** The rich-text editor, with images, link cards and diagrams
+   shown in place.
+8. **Settings.** The rest of the article's
+   [front matter](writing.md#articles): its URL slug, publication and update
+   times, topics, social image and old URLs. **Now** sets a time to the current
+   time in your time zone. **Front matter YAML** at the bottom shows the YAML
+   itself, for anything the form does not cover.
+9. **Preview.** The page rendered by CFGB's Markdown processor. It updates when
+   you open it, open a page or change **Compare**; select **Refresh** after
+   editing. **Compare** shows another language, read-only, in its place.
+10. **Review changes.** The diff of every edited language and image, before
+    saving them together:
 
-   ![The review dialog with the diff of an edited sentence](images/editor-review.png)
+    ![The review dialog with the diff of an edited sentence](images/editor-review.png)
 
-   Locally, **Save to checkout** writes the files. On Cloudflare, saving
-   commits them to the [draft's branch](#drafts-on-cloudflare).
+    Locally, **Save to checkout** writes the files. On Cloudflare, saving
+    commits them to the [draft's branch](#drafts-on-cloudflare).
+
+### Settings
+
+Each setting rewrites only its own entry of the front matter YAML, keeping the
+rest of the text and the comments outside that entry. Lists, such as old URLs,
+are written on one line, without comments inside them. Times are written in
+double quotes, and other values in double quotes when YAML could read them
+otherwise. A long lead on one line is written as a folded block, broken at
+spaces; a lead with line breaks is written in double quotes on one line.
+Clearing a setting removes its entry when you leave the field. A time picker
+writes the time once it is complete; without an offset, it takes your
+browser's offset on that date. When an entry is written in a form the
+settings cannot show, such as a list where text belongs, the setting is
+disabled; edit it in the front matter YAML.
 
 ### Topics
 

@@ -85,7 +85,7 @@ test("article workflow previews and commits edits across languages", async () =>
           if (url.pathname === "/session") result = {
             index, base: "main", head: currentHead, branch: url.searchParams.get("draft"),
             drafts: saved.length ? [draftBranch] : [],
-            files: [...files.keys()].map((path) => ({ path, kind: "article" })),
+            files: [...files.keys()].filter((path) => path.endsWith(".md")).map((path) => ({ path, kind: "article" })),
           };
           else if (url.pathname === "/file") result = { text: files.get(url.searchParams.get("path")) };
           else if (url.pathname === "/save") {
@@ -128,13 +128,14 @@ test("article workflow previews and commits edits across languages", async () =>
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.resolvedUrls.local[0]);
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     assert.equal(await page.locator("#branch").textContent(), "New draft from main");
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).isDisabled(), true);
     const prose = page.locator("#milkdown .ProseMirror");
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("の追記");
+    await page.getByRole("tab", { name: "Preview" }).click();
     await page.getByRole("button", { name: "Refresh" }).click();
     const preview = page.frameLocator("#preview");
     await preview.locator(".alert-note").waitFor();
@@ -155,18 +156,21 @@ test("article workflow previews and commits edits across languages", async () =>
       buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>'),
     });
     await page.getByText("Added 図.svg to this draft.").waitFor();
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.locator("#metadata summary").click();
-    const yaml = page.getByLabel("YAML frontmatter");
+    const yaml = page.getByLabel("Front matter YAML");
     await yaml.fill("title: Guide");
     await prose.click();
     await page.keyboard.press("Home");
     await page.keyboard.insertText("Translated text");
+    await page.getByRole("tab", { name: "Preview" }).click();
     await page.getByRole("button", { name: "Refresh" }).click();
     await preview.getByText("Translated text").waitFor();
     await preview.locator("img").evaluate(async (image) => {
       try { await image.decode(); }
       catch (error) { throw new Error(`${image.getAttribute("src")?.slice(0, 130)}: ${error.message}`); }
     });
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("dialog").getByText(/Translated text/).waitFor();
     assert.deepEqual(saved, []);
@@ -221,7 +225,7 @@ test("article workflow previews and commits edits across languages", async () =>
     assert.equal(await page.locator("#branch").textContent(), draftBranch);
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).isDisabled(), false);
     // A conflict on a resumed draft reloads that draft, then commits to it.
-    await page.getByRole("button", { name: "posts/2026/guide", exact: true }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("を再開");
@@ -245,7 +249,7 @@ test("article workflow previews and commits edits across languages", async () =>
     await Promise.all([page.waitForURL(/\?draft=/), page.locator("#drafts").selectOption(draftBranch)]);
     await page.getByText("Select a page to edit.").waitFor();
     // Staying on the page to keep unsaved edits keeps the current draft selected.
-    await page.getByRole("button", { name: "posts/2026/guide", exact: true }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("を保留");
@@ -333,8 +337,9 @@ test("the built local editor saves to a checkout without provider credentials", 
       await route.fulfill({ response: await route.fetch() });
       if (isPreview && asset.endsWith("/a.svg")) shortResponse.resolve();
     });
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByText("Local checkout", { exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Preview" }).click();
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
     const prose = page.locator(".ProseMirror");
     const preview = page.frameLocator("#preview");
@@ -396,11 +401,11 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     await page.goto(server.origin);
     // The topics file is not a page.
     assert.equal(await page.locator("#pages button").count(), 1);
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     const topics = page.getByRole("group", { name: "Topics" });
     const chips = topics.getByRole("listitem");
     await chips.filter({ hasText: "Go言語" }).waitFor();
-    const yaml = page.getByLabel("YAML frontmatter");
+    const yaml = page.getByLabel("Front matter YAML");
     const menu = topics.getByLabel("Add topic");
     assert.deepEqual(await menu.locator("option").allTextContents(),
       ["Choose…", "2024 (y2024)", "true (flag)", "プロトコルバッファ (protobuf)"]);
@@ -478,7 +483,7 @@ test("the topic picker edits article topics and adds new topics to the topics fi
 
     // The saved topics are listed after the editor reloads.
     await page.reload();
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await chips.filter({ hasText: "ノート" }).waitFor();
     assert.equal(await page.locator(".unlisted").count(), 0);
 
@@ -486,7 +491,7 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     // the topics file.
     await writeFile(path.join(repo, article), articleText("topics: [protobuf, later]\n"));
     await page.reload();
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await chips.filter({ hasText: "later (not in the topics file)" }).waitFor();
     await newTopic("later", { English: "Later" });
     await page.getByText("Added topic later to this draft.").waitFor();
@@ -510,10 +515,182 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     await writeFile(path.join(repo, "src/data/shared.yaml"), topicsText);
     await symlink("shared.yaml", path.join(repo, topicsFile));
     await page.reload();
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await topics.getByText("The editor cannot change the topics file", { exact: false }).waitFor();
     assert.deepEqual(await chips.allTextContents(), ["protobuf×", "later×"]);
     assert.equal(await topics.getByRole("button", { name: "New topic" }).isDisabled(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the settings form and the title and lead rewrite only their front matter fields", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-fields-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const article = "src/content/posts/2026/guide/ja.md";
+  const indexPath = path.join(repo, "markdown-index.json");
+  await mkdir(path.join(repo, "src/content/posts/2026/guide"), { recursive: true });
+  await writeFile(path.join(repo, article), [
+    "---", "title: Guide # shown in lists", "slug: guide", "# When it first appeared", 'publishedAt: "2026-09-19T13:12:40+09:00"',
+    "lead: >-", "  A lead that", "  spans lines.", "---", "", "Body text", "",
+  ].join("\n"));
+  await mkdir(path.join(repo, "src/content/posts/2025/old"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/posts/2025/old/en.md"), "---\ntitle: Old\n---\n\nOld text\n");
+  await mkdir(path.join(repo, "src/content/home"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/home/ja.md"), "Home text\n");
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" }, en: { label: "English" } },
+    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
+    linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    // A zone with daylight saving time, so that a date's offset can differ
+    // from today's.
+    const page = await browser.newPage({ timezoneId: "America/New_York" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    // Articles by year, newest first, then the site's pages, with their languages.
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await pages.getByRole("button", { name: /^Home/ }).waitFor();
+    assert.deepEqual(await pages.locator("h2").allTextContents(), ["2026", "2025", "Site pages"]);
+    assert.deepEqual(await pages.getByRole("button").evaluateAll((buttons) => buttons.map((button) =>
+      [button.firstChild.textContent, button.querySelector(".languages").textContent])), [["guide", "ja"], ["old", "en"], ["Home", "ja"]]);
+    await page.getByPlaceholder("Filter pages").fill("home");
+    assert.deepEqual(await pages.locator("h2").allTextContents(), ["Site pages"]);
+    await page.getByPlaceholder("Filter pages").fill("");
+
+    // A page without front matter has no settings; every toolbar button
+    // formats its text.
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await page.getByText("This page has no settings.").waitFor();
+    assert.equal(await page.locator("#heading").isHidden(), true);
+    const prose = page.locator(".ProseMirror");
+    for (const button of await page.locator(".toolbar [data-format]").all()) {
+      // A new paragraph after the first, which stays a plain paragraph.
+      await prose.getByText("Home text").click();
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText("Formatted");
+      await page.keyboard.press("Shift+Home");
+      const before = await prose.innerHTML();
+      await button.click();
+      await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML !== html, before, { timeout: 5000 })
+        .catch(async (error) => { throw new Error(`${await button.textContent()} changed nothing: ${await prose.innerHTML()}`, { cause: error }); });
+    }
+
+    await page.getByRole("button", { name: /^guide/ }).click();
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    await page.getByText("The settings are in the front matter at the top of the Markdown source.").waitFor();
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    const title = page.getByRole("textbox", { name: "Title" });
+    const lead = page.getByRole("textbox", { name: "Lead" });
+    const yaml = page.getByLabel("Front matter YAML");
+    assert.equal(await title.inputValue(), "Guide");
+    assert.equal(await lead.inputValue(), "A lead that spans lines.");
+    assert.equal(await page.locator("#address").textContent(), "/ja/posts/guide/");
+    assert.equal(await page.getByLabel("Published date and time").inputValue(), "2026-09-19T13:12:40");
+    assert.equal(await page.getByLabel("Published time zone offset").inputValue(), "+09:00");
+
+    // Emptying a field while retyping keeps its entry in place, with its comment.
+    await title.fill("");
+    assert.match(await yaml.inputValue(), /^title: Guide # shown in lists\n/);
+    await title.fill("ガイドの読み方");
+    // A picker in the middle of an edit leaves the time as it was.
+    const published = page.getByLabel("Published date and time");
+    await published.click({ position: { x: 12, y: 12 } });
+    await page.keyboard.type("0");
+    assert.equal(await published.evaluate((input) => input.validity.badInput), true);
+    assert.match(await yaml.inputValue(), /\npublishedAt: "2026-09-19T13:12:40\+09:00"\n/);
+    await page.keyboard.type("9");
+    assert.match(await yaml.inputValue(), /\npublishedAt: "2026-09-19T13:12:40\+09:00"\n/);
+    // An offset the pickers cannot show is not written.
+    await page.getByLabel("Published time zone offset").fill("+0900");
+    await page.getByLabel("Published time zone offset").dispatchEvent("change");
+    await page.getByText("Write the time zone offset as +09:00 or Z.").waitFor();
+    assert.match(await yaml.inputValue(), /\npublishedAt: "2026-09-19T13:12:40\+09:00"\n/);
+    await page.getByLabel("URL slug").fill("reading-guide");
+    assert.equal(await page.locator("#address").textContent(), "/ja/posts/reading-guide/");
+    await lead.fill("短いリード。");
+    assert.match(await page.locator("#lead-count").textContent(), /^6 characters/);
+    // Without an offset, a time takes the browser's on that date.
+    const zone = page.getByLabel("Published time zone offset");
+    for (const [date, expected] of [["2026-01-15", "-05:00"], ["2026-09-20", "-04:00"]]) {
+      await zone.fill("+09:00");
+      await zone.dispatchEvent("change");
+      await page.getByLabel("Published date and time").fill(`${date}T08:00`);
+      assert.match(await yaml.inputValue(), new RegExp(`\npublishedAt: "${date}T08:00:00\\+09:00"\n`));
+      await zone.fill("");
+      await zone.dispatchEvent("change");
+      assert.match(await yaml.inputValue(), new RegExp(`\npublishedAt: "${date}T08:00:00${expected}"\n`));
+    }
+    await zone.fill("+09:00");
+    await zone.dispatchEvent("change");
+    await page.getByRole("group", { name: "Updated" }).getByRole("button", { name: "Now" }).click();
+    const updated = (await yaml.inputValue()).match(/\nupdatedAt: "([^"]+)"\n/)[1];
+    assert.match(updated, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/);
+    // Passing through a field leaves its entry alone.
+    const social = page.getByLabel("Social image");
+    await page.locator("#metadata").evaluate((details) => { details.open = true; });
+    const beforeEmpty = await yaml.inputValue();
+    await yaml.fill(beforeEmpty + 'ogImage: ""\n');
+    await social.focus();
+    await social.press("Tab");
+    assert.match(await yaml.inputValue(), /\nogImage: ""\n/);
+    await yaml.fill(beforeEmpty);
+    // A field typed in and left empty removes its entry.
+    await social.fill("./assets/old.png");
+    assert.match(await yaml.inputValue(), /\nogImage: \.\/assets\/old\.png\n/);
+    await social.fill("");
+    await social.press("Tab");
+    assert.doesNotMatch(await yaml.inputValue(), /ogImage/);
+    await social.fill("./assets/card.png");
+    // Enter confirms text composed with an input method, and is kept out of
+    // the title otherwise.
+    const enter = (isComposing) => title.evaluate((field, isComposing) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", isComposing, cancelable: true, bubbles: true });
+      field.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, isComposing);
+    assert.equal(await enter(true), false);
+    assert.equal(await enter(false), true);
+    // A time the pickers cannot show disables them.
+    const written = await yaml.inputValue();
+    await page.locator("#metadata").evaluate((details) => { details.open = true; });
+    await yaml.fill(written.replace(/\nupdatedAt: [^\n]+\n/, "\nupdatedAt: 2026-09-19\n"));
+    await page.getByText("Edit updatedAt in the front matter YAML.").waitFor();
+    assert.equal(await page.getByLabel("Updated date and time").isDisabled(), true);
+    await yaml.fill(written);
+    assert.equal(await page.getByLabel("Updated date and time").isDisabled(), false);
+    const aliases = page.getByRole("group", { name: "Old URLs" });
+    await aliases.getByLabel("Old URL to redirect here").fill("/ja/posts/old-guide/");
+    await aliases.getByRole("button", { name: "Add" }).click();
+    await aliases.getByRole("listitem").filter({ hasText: "/ja/posts/old-guide/" }).waitFor();
+
+    await page.locator(".ProseMirror p").click();
+    await page.getByRole("button", { name: "Quote" }).click();
+
+    // A field the form cannot show is left to the YAML editor.
+    const edited = await yaml.inputValue();
+    await yaml.fill(edited.replace("slug: reading-guide", "slug: [a]"));
+    await page.getByText("Edit slug in the front matter YAML.").waitFor();
+    assert.equal(await page.getByLabel("URL slug").isDisabled(), true);
+    await yaml.fill(edited);
+    assert.equal(await page.getByLabel("URL slug").isDisabled(), false);
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    assert.equal(await readFile(path.join(repo, article), "utf-8"), [
+      "---", "title: ガイドの読み方 # shown in lists", "slug: reading-guide", "# When it first appeared",
+      'publishedAt: "2026-09-20T08:00:00+09:00"', `updatedAt: "${updated}"`, "lead: 短いリード。",
+      "ogImage: ./assets/card.png", "aliases: [/ja/posts/old-guide/]", "---", "", "> Body text", "",
+    ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

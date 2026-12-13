@@ -12,9 +12,9 @@
     <span id="branch"></span>
     <div class="actions">
       <button id="reload" hidden>Reload changed files</button>
-      <button id="review" disabled>Review changes</button>
       <button id="pull" disabled>Open draft PR</button>
       <a id="pr-link" hidden target="_blank" rel="noopener">View pull request</a>
+      <button id="review" class="primary" disabled>Review changes</button>
     </div>
   </header>
   <main class="workspace">
@@ -24,41 +24,107 @@
       <div id="pages"></div>
     </nav>
     <section class="writing" aria-label="Editor">
-      <h1 id="page-title">Select a page</h1>
+      <p id="page-title">Select a page</p>
       <div id="writing-tools" hidden>
-        <div id="languages" class="tabs" aria-label="Languages"></div>
-        <div class="toolbar" aria-label="Formatting">
-          <button data-format="heading">H2</button>
-          <button data-format="bold"><b>Bold</b></button>
-          <button data-format="italic"><i>Italic</i></button>
-          <button data-format="list">List</button>
-          <button id="source-toggle" aria-pressed="false">Markdown source</button>
-          <button id="add-image" type="button">Add image</button>
-          <input id="image" type="file" accept="image/*" hidden>
-          <label>Compare <select id="compare"><option value="">Off</option></select></label>
+        <div class="bar">
+          <div class="bar-row">
+            <div id="languages" class="tabs" role="group" aria-label="Languages"></div>
+            <button id="source-toggle" class="mode" aria-pressed="false">Markdown source</button>
+          </div>
+          <div class="toolbar" role="toolbar" aria-label="Formatting">
+            <button data-format="heading2" title="Heading">H2</button>
+            <button data-format="heading3" title="Subheading">H3</button>
+            <button data-format="bold" aria-label="Bold"><b>B</b></button>
+            <button data-format="italic" aria-label="Italic"><i>I</i></button>
+            <button data-format="code" aria-label="Inline code"><code>&lt;/&gt;</code></button>
+            <button data-format="list">List</button>
+            <button data-format="ordered">Numbered list</button>
+            <button data-format="quote">Quote</button>
+            <button data-format="codeBlock">Code block</button>
+            <button id="add-image" type="button">Add image</button>
+            <input id="image" type="file" accept="image/*" hidden>
+          </div>
         </div>
-        <div id="topics" class="topics" role="group" aria-labelledby="topics-label" hidden>
-          <span id="topics-label">Topics</span>
-          <ul id="topic-list"></ul>
-          <label>Add topic <select id="topic-add"></select></label>
-          <button id="topic-pick" type="button">Add</button>
-          <button id="topic-new" type="button">New topic</button>
-          <span id="topic-note"></span>
-        </div>
-        <details id="metadata" hidden>
-          <summary>Frontmatter</summary>
-          <textarea id="yaml" aria-label="YAML frontmatter" spellcheck="false"></textarea>
-        </details>
-        <div id="milkdown"></div>
-        <div id="source" hidden></div>
+        <article class="paper">
+          <div id="heading" hidden>
+            <p id="address"></p>
+            <textarea id="title-field" rows="1" aria-label="Title" placeholder="Title" spellcheck="true"></textarea>
+            <div class="lead">
+              <label for="lead-field">Lead</label>
+              <span id="lead-count"></span>
+              <textarea id="lead-field" rows="2" placeholder="One paragraph that makes readers want to open the article"></textarea>
+            </div>
+            <p id="heading-note" class="note"></p>
+          </div>
+          <div id="milkdown"></div>
+          <div id="source" hidden></div>
+        </article>
       </div>
     </section>
-    <section class="preview" aria-label="Preview">
-      <header><h2 id="preview-title">Preview</h2><button id="refresh" disabled>Refresh</button></header>
-      <p id="approximation"></p>
-      <p id="diagnostics" role="status"></p>
-      <iframe id="preview" title="Markdown preview" sandbox></iframe>
-    </section>
+    <aside id="inspector" class="inspector" aria-label="Page panel">
+      <div class="panel-tabs" role="tablist" aria-label="Page panel">
+        <button id="settings-tab" role="tab" aria-selected="true" aria-controls="settings">Settings</button>
+        <button id="preview-tab" role="tab" aria-selected="false" aria-controls="preview-panel">Preview</button>
+      </div>
+      <section id="settings" role="tabpanel" aria-labelledby="settings-tab">
+        <p id="settings-note" class="note">Select a page to see its settings.</p>
+        <form id="fields" hidden>
+          <label for="slug">URL slug</label>
+          <div class="prefixed"><span id="slug-prefix"></span><input id="slug" autocomplete="off" spellcheck="false"></div>
+          <fieldset>
+            <legend>Published</legend>
+            <input id="published" type="datetime-local" step="1" aria-label="Published date and time">
+            <input id="published-offset" class="offset" aria-label="Published time zone offset" placeholder="+09:00" autocomplete="off" spellcheck="false">
+            <button id="published-now" type="button">Now</button>
+          </fieldset>
+          <fieldset>
+            <legend>Updated</legend>
+            <input id="updated" type="datetime-local" step="1" aria-label="Updated date and time">
+            <input id="updated-offset" class="offset" aria-label="Updated time zone offset" placeholder="+09:00" autocomplete="off" spellcheck="false">
+            <button id="updated-now" type="button">Now</button>
+            <button id="updated-clear" type="button">Clear</button>
+          </fieldset>
+          <div id="topics" class="topics" role="group" aria-labelledby="topics-label" hidden>
+            <span id="topics-label" class="field-label">Topics</span>
+            <ul id="topic-list"></ul>
+            <div class="row">
+              <label class="visually-hidden" for="topic-add">Add topic</label>
+              <select id="topic-add"></select>
+              <button id="topic-pick" type="button">Add</button>
+              <button id="topic-new" type="button">New topic</button>
+            </div>
+            <span id="topic-note" class="note"></span>
+          </div>
+          <label for="og-image">Social image</label>
+          <input id="og-image" placeholder="./assets/card.png" autocomplete="off" spellcheck="false">
+          <p class="hint">An image under ./assets/. Without one, CFGB makes a card from the title.</p>
+          <div class="aliases" role="group" aria-labelledby="aliases-label">
+            <span id="aliases-label" class="field-label">Old URLs</span>
+            <ul id="alias-list"></ul>
+            <div class="row">
+              <label class="visually-hidden" for="alias-new">Old URL to redirect here</label>
+              <input id="alias-new" placeholder="/en/posts/old-slug/" autocomplete="off" spellcheck="false">
+              <button id="alias-add" type="button">Add</button>
+            </div>
+          </div>
+          <p id="fields-note" class="note" role="status"></p>
+        </form>
+        <details id="metadata" hidden>
+          <summary>Front matter YAML</summary>
+          <textarea id="yaml" aria-label="Front matter YAML" spellcheck="false"></textarea>
+        </details>
+      </section>
+      <section id="preview-panel" class="preview" role="tabpanel" aria-labelledby="preview-tab" hidden>
+        <header>
+          <h2 id="preview-title">Preview</h2>
+          <label>Compare <select id="compare"><option value="">Off</option></select></label>
+          <button id="refresh" disabled>Refresh</button>
+        </header>
+        <p id="approximation"></p>
+        <p id="diagnostics" role="status"></p>
+        <iframe id="preview" title="Markdown preview" sandbox></iframe>
+      </section>
+    </aside>
   </main>
   <footer id="status" role="status">Loading…</footer>
   <dialog id="diff-dialog" aria-labelledby="diff-title">
@@ -68,7 +134,7 @@
       <label id="commit-message">Commit message <input id="message" value="Update blog content" required></label>
       <div class="actions">
         <button id="cancel" type="button">Cancel</button>
-        <button id="save" type="submit">Commit to draft branch</button>
+        <button id="save" type="submit" class="primary">Commit to draft branch</button>
       </div>
     </form>
   </dialog>
@@ -84,7 +150,7 @@
       <p id="topic-error" role="alert"></p>
       <div class="actions">
         <button id="topic-cancel" type="button">Cancel</button>
-        <button type="submit">Add topic</button>
+        <button type="submit" class="primary">Add topic</button>
       </div>
     </form>
   </dialog>
