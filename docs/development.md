@@ -99,3 +99,11 @@ the version change. It tests the code, tags the commit, builds the assets with
 GoReleaser using the notes as the release body, checks the binary's reported
 version, and publishes an immutable release with attestations. To retry a
 failed release, rerun the same workflow run.
+
+After publishing, the release workflow calls the container image workflow
+(`.github/workflows/image.yml`). It verifies the release's Linux binaries,
+builds `ghcr.io/ymmt2005/cfgb:<tag>` from them with `docker/Dockerfile` and
+fills its npm cache from the tagged renderer lockfile. It then builds the
+example corpus in each platform's image with networking disabled, pushes the
+multi-platform image and attests its provenance. To build the image for an
+existing release, run that workflow by hand with the tag.
