@@ -94,7 +94,8 @@ The preview window shows the page open in the editor and follows it as you
 type, switch languages or open another page, keeping your place on the page.
 
 1. **Language.** **As edited** follows the language you are editing; another
-   language shows that translation of the page while you edit.
+   language shows that translation of the page while you edit. When you open
+   a page without that translation, the window goes back to **As edited**.
 2. **Width.** Phone, tablet or the full width of the window.
 3. **Theme.** The site's light or dark theme, or your system's.
 

@@ -2,7 +2,7 @@
 // editor tab keeps its own name for the life of the tab, so a reloaded editor
 // finds its window again. The messages:
 //
-// - editor → window `{ type: "editor", id }`: an editor has loaded; a window
+// - editor → window `{ type: "editor" }`: an editor has loaded; a window
 //   that is open replies with hello. Another editor already on the channel,
 //   such as the tab this one was duplicated from, replies with taken.
 // - editor → editor `{ type: "taken" }`: the loaded editor takes a new name.

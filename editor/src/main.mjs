@@ -108,6 +108,8 @@ async function run(action) {
   }
   finally {
     busy = false;
+    // The preview waited for the action; send what it left.
+    schedulePreview(0);
     for (const element of tools) element.inert = false;
     if (tools.some((element) => element.contains(focused)) && document.activeElement === document.body) focused.focus();
   }
@@ -389,7 +391,6 @@ function assetURL(url) {
 // The preview window of this tab. The editor renders the open page, in the
 // language edited or the one the window asks for, and sends it whenever the
 // text changes; a window that opens later, or outlives a reload, asks for it.
-const editorId = crypto.randomUUID();
 let previewName = editorPreviewName();
 let previews;
 let previewLanguage = "";
@@ -397,6 +398,21 @@ let previewOpen = false;
 let previewTimer;
 let previewSequence = 0;
 let previewSent;
+
+// Files of other languages the preview reads, kept for the loaded commit; a
+// local checkout's files can change, so they are read each time. Unlike
+// load(), these leave the editor's own files alone while an action replaces
+// them.
+const previewReads = new Map();
+function previewRead(path) {
+  if (!session.head) return readFile(path).then(({ text }) => text);
+  const key = `${session.head}:${path}`;
+  if (!previewReads.has(key)) {
+    previewReads.set(key, readFile(path, session.head).then(({ text }) => text));
+    previewReads.get(key).catch(() => previewReads.delete(key));
+  }
+  return previewReads.get(key);
+}
 
 function schedulePreview(delay = 400) {
   if (!previewOpen) return;
@@ -409,9 +425,9 @@ function refreshPreview() {
 }
 
 async function sendPreview() {
-  // An action such as opening a page is changing the editor; it sends the
+  // An action such as opening a page is changing the editor; run() sends the
   // preview when it is done.
-  if (busy) return schedulePreview();
+  if (busy) return;
   const sequence = ++previewSequence;
   if (!group) {
     previewSent = undefined;
@@ -423,8 +439,7 @@ async function sendPreview() {
   const languages = [...groups.get(group).locales];
   const lang = languages.includes(previewLanguage) ? previewLanguage : locale;
   const path = file(lang);
-  const text = lang === locale ? editedText()
-    : changes.get(path)?.content ?? originals.get(path) ?? (await readFile(path, session.head)).text;
+  const text = lang === locale ? editedText() : changes.get(path)?.content ?? originals.get(path) ?? await previewRead(path);
   if (text === undefined) return;
   const key = { path, text, locale, head: session.head };
   if (previewSent && Object.entries(key).every(([name, value]) => previewSent[name] === value)) return;
@@ -449,13 +464,9 @@ function connectPreviews() {
   previews = previewChannel(previewName);
   previews.onmessage = ({ data }) => {
     if (data.type === "bye") previewOpen = false;
-    if (data.type === "editor" && data.id !== editorId) {
-      // A duplicate of this tab loaded with its name; it takes another, and
-      // this tab's window, which said hello to it, is sent this page again.
-      previews.postMessage({ type: "taken" });
-      previewSent = undefined;
-      schedulePreview();
-    }
+    // A duplicate of this tab loaded with its name; it takes another. This
+    // tab's window says hello again and is sent this page.
+    if (data.type === "editor") previews.postMessage({ type: "taken" });
     if (data.type === "taken") {
       previewOpen = false;
       previewName = editorPreviewName({ renew: true });
@@ -468,7 +479,7 @@ function connectPreviews() {
     previewSent = undefined;
     refreshPreview();
   };
-  previews.postMessage({ type: "editor", id: editorId });
+  previews.postMessage({ type: "editor" });
 }
 connectPreviews();
 addEventListener("pagehide", () => previews.postMessage({ type: "closed" }));

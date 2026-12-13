@@ -869,18 +869,62 @@ test("the preview window follows the editor across a reload", async (t) => {
     await duplicate.addInitScript((name) => sessionStorage.setItem("cfgb-preview", name), name);
     duplicate.on("pageerror", (error) => errors.push(error));
     await duplicate.goto(server.origin);
+    const [duplicatePreview] = await Promise.all([duplicate.waitForEvent("popup"), duplicate.getByRole("button", { name: "Preview", exact: true }).click()]);
+    duplicatePreview.on("pageerror", (error) => errors.push(error));
     await duplicate.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /^About/ }).click();
+    await duplicatePreview.frameLocator("#preview").getByText("About text").waitFor();
     await page.bringToFront();
     await pages.getByRole("button", { name: /^About/ }).click();
+    await preview.getByText("About text").waitFor();
     await pages.getByRole("button", { name: /^Home/ }).click();
     await preview.getByText("Home text").waitFor();
+    // The duplicate's window still shows the duplicate's page.
+    await duplicate.bringToFront();
+    await duplicate.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /^About/ }).waitFor();
+    assert.equal(await duplicatePreview.title(), "Preview · About");
     assert.notEqual(await duplicate.evaluate(() => sessionStorage.getItem("cfgb-preview")), name);
     await duplicate.close();
+
+    // Reloading changed files while the window asks for a page keeps what
+    // the reload read: the preview records no edits of its own.
+    await page.locator(".ProseMirror").getByText("Home text").waitFor();
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await page.locator(".ProseMirror").getByText("About text").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" mine");
+    await writeFile(path.join(repo, "src/content/home/en.md"), "Home external\n");
+    await writeFile(path.join(repo, "src/content/pages/about/en.md"), "About external\n");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("changed on disk", { exact: false }).waitFor();
+    await page.keyboard.press("Escape");
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await preview.getByText("Home text").waitFor();
+    const held = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    await page.route("**/api/file?*home%2Fen.md*", async (route) => {
+      held.resolve();
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Reload changed files" }).click();
+    await held.promise;
+    const asked = page.evaluate((name) => new Promise((resolve) => {
+      const channel = new BroadcastChannel("cfgb-preview-" + name);
+      channel.onmessage = ({ data }) => { if (data.type === "hello") { channel.close(); resolve(); } };
+    }), name);
+    await previewPage.evaluate(() => { document.getElementById("language").dispatchEvent(new Event("change")); });
+    await asked;
+    // Let the editor's answer run before the read returns.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    release.resolve();
+    await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
+    assert.equal((await page.locator(".ProseMirror").textContent()).trim(), "Home external");
 
     await page.reload();
     await previewPage.getByText("Select a page in the editor.").waitFor();
     await pages.getByRole("button", { name: /^About/ }).click();
-    await preview.getByText("About text").waitFor();
+    await preview.getByText("About external").waitFor();
     assert.equal(await previewPage.title(), "Preview · About");
     assert.deepEqual(errors, []);
   } finally {
