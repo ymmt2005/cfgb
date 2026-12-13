@@ -658,22 +658,29 @@ describe(
       });
     }
 
-    test("an article without a table of contents gets the collapsed-TOC width on desktop", async () => {
-      await withPage(site, { viewport: { width: 1440, height: 900 } }, async (page) => {
-        await page.goto(`${site.origin}/en/posts/browser/`);
-        const main = page.locator(".frame-main");
-        const narrow = (await main.boundingBox()).width;
-        await page.locator(".toc-desktop summary").click();
-        assert.equal(await page.locator(".toc-desktop").getAttribute("open"), null);
-        const wide = (await main.boundingBox()).width;
-        assert.ok(wide > narrow, `collapsed TOC widens the article: ${narrow} -> ${wide}`);
+    for (const [locale, withTOC, rail] of [
+      ["en", "/en/posts/browser/", true],
+      ["ja", "/ja/posts/partial-ja/", false],
+    ]) {
+      test(`an article without a table of contents gets the collapsed-TOC column on desktop (${locale})`, async () => {
+        await withPage(site, { viewport: { width: 1440, height: 900 } }, async (page) => {
+          const main = page.locator(".frame-main");
+          const column = async () => {
+            const box = await main.boundingBox();
+            return [Math.round(box.x), Math.round(box.width)];
+          };
+          await page.goto(`${site.origin}${withTOC}`);
+          await page.locator(".toc-desktop summary").click();
+          assert.equal(await page.locator(".toc-desktop").getAttribute("open"), null);
+          const collapsed = await column();
 
-        await page.goto(`${site.origin}/en/posts/no-headings/`);
-        assert.equal(await page.locator(".toc-desktop, .toc-mobile").count(), 0);
-        assert.equal(Math.round((await main.boundingBox()).width), Math.round(wide));
-        assert.equal(await page.locator(".rail").isVisible(), true);
+          await page.goto(`${site.origin}/${locale}/posts/no-headings/`);
+          assert.equal(await page.locator(".toc-desktop, .toc-mobile").count(), 0);
+          assert.deepEqual(await column(), collapsed);
+          assert.equal(await page.locator(".rail").count(), rail ? 1 : 0);
+        });
       });
-    });
+    }
 
     test("theme menu dismisses on outside pointer and keyboard focus departure", async () => {
       await withPage(site, {}, async (page) => {

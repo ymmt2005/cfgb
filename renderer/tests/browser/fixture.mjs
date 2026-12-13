@@ -215,15 +215,17 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
           lead: "A deliberately malformed diagram.",
         },
       });
-    if (enabledLanguages.includes("en"))
+    // Articles without headings have no table of contents. Only en has an
+    // aside, so ja covers the layout without a side column.
+    for (const locale of ["en", "ja"].filter((item) => enabledLanguages.includes(item)))
       posts.push({
-        id: "posts/2026/no-headings/en",
-        file: path.join(content, "posts/2026/no-headings/en.md"),
+        id: `posts/2026/no-headings/${locale}`,
+        file: path.join(content, `posts/2026/no-headings/${locale}.md`),
         body: "An article without headings, so it has no table of contents.",
         group: "2026/no-headings",
         year: "2026",
         articleKey: "no-headings",
-        locale: "en",
+        locale,
         archive: { year: "2026", month: "01" },
         data: {
           title: "No headings",

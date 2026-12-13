@@ -10,11 +10,11 @@ interface Props {
   counterparts?: Record<string, string>;
   untranslated?: boolean;
   headings?: { depth: number; slug: string; text: string }[];
-  // An article page. Without headings to list, it gets the wide column that a
+  showAside?: boolean;
+  // An article page: indexed for search, typed as an article for social
+  // sharing and, without headings to list, given the wide column that a
   // collapsed table of contents would leave.
   article?: boolean;
-  showAside?: boolean;
-  pagefind?: boolean;
   jsonLd?: Record<string, unknown> | null;
   socialImage?: { url: string; width: number; height: number; alt: string; type: string };
   publishedAt?: string;
@@ -28,9 +28,8 @@ const {
   counterparts,
   untranslated = false,
   headings = [],
-  article = false,
   showAside = false,
-  pagefind = false,
+  article = false,
   jsonLd = null,
   socialImage,
   publishedAt,
@@ -82,7 +81,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <meta property="og:title" content={title}>
 {description && <meta property="og:description" content={description} />}
 <meta property="og:url" content={canonical}>
-<meta property="og:type" content={pagefind ? "article" : "website"}>
+<meta property="og:type" content={article ? "article" : "website"}>
 <meta property="og:locale" content={openGraphLocale(locale)}>
 <meta property="og:site_name" content={name}>
 {socialImage && <>
@@ -109,7 +108,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <script is:inline src={sitePath(site, "/assets/theme-boot.js")}></script>
 {json && <script type="application/ld+json" is:inline set:html={json} />}
 </head>
-<body data-pagefind-ignore={pagefind ? undefined : "all"}>
+<body data-pagefind-ignore={article ? undefined : "all"}>
 <a class="skip" href="#cfgb-content">{copy.skip}</a>
 <header class="mast">
   <div class="wrap">
