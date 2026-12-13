@@ -879,6 +879,9 @@ $("save-form").onsubmit = (event) => {
       }
     }
     $("diff-dialog").close();
+    // A local checkout's text stays the same, but saved images and
+    // translations change the page; run() sends the preview again.
+    previewSent = undefined;
     status(local ? "Saved to the local checkout." : `Committed to ${session.branch}.`);
     if (locale) await open(locale, { remember: false });
   });

@@ -400,6 +400,16 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(source, "utf-8"), articleText("Local text edited"));
+    // After saving, the window shows the saved image instead of the draft's.
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Add image", exact: true }).click()]);
+    await chooser.setFiles({ name: "added.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3"/>') });
+    const added = preview.locator('img[src^="blob:"]');
+    await added.waitFor();
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    await preview.locator('img[src^="/api/asset?"][src*="added.svg"]').waitFor();
+    assert.equal(await added.count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
