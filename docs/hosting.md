@@ -46,6 +46,9 @@ scripts.
 
 The image has a build provenance attestation. Check it with
 `gh attestation verify oci://ghcr.io/ymmt2005/cfgb:<tag> --repo ymmt2005/cfgb`.
+Unlike the release, an image tag can be rebuilt, for example to pick up fixes
+in the Node.js base image. To use exactly the image you checked, refer to it by
+digest: `ghcr.io/ymmt2005/cfgb:v0.8.0@sha256:<digest>`.
 
 In GitHub Actions, run the job in the image. A [deploy](#deploying) must run in
 the same container as its build:
