@@ -19,7 +19,7 @@ Nothing is required to review the mockup or to run local tests. The first live c
 | `CFGB_CF_WORKER_NAME` | Not a token. Existing Worker name. | Same consumers, as a variable | With the deploy token |
 | `CFGB_CF_ACCESS_API_TOKEN` | Account → Access: Apps and Policies → Read. Add Access: Groups → Read if Service Auth uses a group that must be inspected. Add Access: Service Tokens → Read when an explicit token-ID policy must be matched to the readiness client ID. | Workers Builds build-time secret, or the Cursor environment for a preview check | Before the first private preview upload |
 | `CFGB_CF_ACCESS_CLIENT_ID`, `CFGB_CF_ACCESS_CLIENT_SECRET` | Access service-token credentials accepted by a reviewed Service Auth policy. Not API-token permissions. | Preview build-time secrets, including dry runs | Private-preview readiness checks |
-| `CFGB_CF_AIG_TOKEN` | Account → AI Gateway → Run. No Gateway management permission. The Run grant is account-wide. | Authoring or evaluation job only. Not the deploy build. | When summary generation is enabled |
+| `CFGB_CF_AIG_TOKEN` | Account → AI Gateway → Run. No Gateway management permission. The Run grant is account-wide. | Authoring or evaluation job only. Not the deploy build. | When lead generation is enabled |
 | `CFGB_CF_ACCOUNT_ID`, `CFGB_CF_GATEWAY_ID` | Not tokens. | Same authoring job | With the Gateway token |
 
 `cfgb.yaml` does not load these values. The CLI reads the environment.

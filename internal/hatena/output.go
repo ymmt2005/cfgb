@@ -25,7 +25,7 @@ type frontMatter struct {
 	PublishedAt string   `yaml:"publishedAt"`
 	UpdatedAt   string   `yaml:"updatedAt,omitempty"`
 	Topics      []string `yaml:"topics"`
-	Summary     string   `yaml:"summary,omitempty"`
+	Lead        string   `yaml:"lead,omitempty"`
 }
 
 // sidecar is an article group's .cfgb.json with import provenance.
@@ -34,14 +34,14 @@ type sidecar struct {
 	Variants      map[string]sidecarVariant `json:"variants"`
 }
 
-// sidecarVariant holds one locale's provenance. Summary is written by
-// summary generation; apply keeps it when it updates Import.
+// sidecarVariant holds one locale's provenance. Lead is written by
+// lead generation; apply keeps it when it updates Import.
 type sidecarVariant struct {
-	Summary *summaryRecord `json:"summary,omitempty"`
-	Import  *importRecord  `json:"import,omitempty"`
+	Lead   *leadRecord   `json:"lead,omitempty"`
+	Import *importRecord `json:"import,omitempty"`
 }
 
-type summaryRecord struct {
+type leadRecord struct {
 	SourceHash    string `json:"sourceHash"`
 	OutputHash    string `json:"outputHash"`
 	Provider      string `json:"provider"`
@@ -71,7 +71,7 @@ func (v *variant) articleFile() ([]byte, error) {
 		PublishedAt: formatTime(v.entry.postedAt()),
 		UpdatedAt:   formatTime(v.entry.editedAt()),
 		Topics:      v.topics,
-		Summary:     v.summary,
+		Lead:        v.lead,
 	}
 	if fm.Topics == nil {
 		fm.Topics = []string{}
@@ -248,14 +248,14 @@ func (p *planner) reviewReport(result *MigrationPlan) []byte {
 func (p *planner) proposedEntries() []byte {
 	var b bytes.Buffer
 	// bytes.Buffer writes never return errors.
-	b.WriteString("# Proposed entries.yaml: the slug, topics and summary of each planned entry.\n# Copy it to the decisions directory and edit it.\nschemaVersion: 1\nentries:\n")
+	b.WriteString("# Proposed entries.yaml: the slug, topics and lead of each planned entry.\n# Copy it to the decisions directory and edit it.\nschemaVersion: 1\nentries:\n")
 	for _, v := range p.variantsInOrder() {
 		fmt.Fprintf(&b, "# %s %s\n# %s\n- sourceId: %s\n  slug: %s\n", v.entry.Locale, commentText(v.entry.Title), commentText(v.entry.AlternateURL), quote(v.entry.ID), quote(v.slug))
 		topics := make([]string, len(v.topics))
 		for i, t := range v.topics {
 			topics[i] = quote(t)
 		}
-		fmt.Fprintf(&b, "  topics: [%s]\n  summary: %s\n", strings.Join(topics, ", "), quote(v.summary))
+		fmt.Fprintf(&b, "  topics: [%s]\n  lead: %s\n", strings.Join(topics, ", "), quote(v.lead))
 	}
 	return b.Bytes()
 }

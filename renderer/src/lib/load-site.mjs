@@ -51,7 +51,7 @@ function normalizePost(post) {
     publishedAt: data.publishedAt,
     updatedAt: data.updatedAt || "",
     topics: data.topics || [],
-    summary: data.summary || "",
+    lead: data.lead || "",
     ogImage: data.ogImage || "",
     aliases: data.aliases || [],
     url: `/${post.locale}/posts/${data.slug}/`,

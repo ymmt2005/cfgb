@@ -66,7 +66,7 @@ func proveCorpusChecks(t *testing.T, want corpusExpectations, out string) {
 		{"wrong RSS order", feed, "membership/order", editRSS(func(doc *corpusRSS) {
 			doc.Channel.Items[0], doc.Channel.Items[1] = doc.Channel.Items[1], doc.Channel.Items[0]
 		}), checkRSS},
-		{"wrong RSS summary", feed, "title/summary", editRSS(func(doc *corpusRSS) { doc.Channel.Items[0].Description = "wrong & summary" }), checkRSS},
+		{"wrong RSS lead", feed, "title/lead", editRSS(func(doc *corpusRSS) { doc.Channel.Items[0].Description = "wrong & lead" }), checkRSS},
 		{"wrong RSS publication date", feed, "publication date", editRSS(func(doc *corpusRSS) { doc.Channel.Items[0].Published = "Sat, 01 Jan 2000 00:00:00 GMT" }), checkRSS},
 		{"wrong RSS locale", feed, "membership/order", editRSS(func(doc *corpusRSS) {
 			doc.Channel.Items[0].Link = want.absolute("/" + want.Locales[1] + "/posts/wrong/")

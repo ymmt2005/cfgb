@@ -173,7 +173,7 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
         slug: "browser",
         publishedAt: "2026-09-30T16:30:00Z",
         topics: ["notes"],
-        summary: "Interaction test article.",
+        lead: "Interaction test article.",
         aliases: [`/${locale}/posts/old-browser/`],
       },
     }));
@@ -193,7 +193,7 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
           slug: `partial-${locale}`,
           publishedAt: "2026-09-30T16:30:00Z",
           topics: ["notes"],
-          summary: "Partial translation group.",
+          lead: "Partial translation group.",
         },
       });
     }
@@ -212,7 +212,7 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
           slug: "diagram-error",
           publishedAt: "2026-01-02T00:00:00Z",
           topics: ["notes"],
-          summary: "A deliberately malformed diagram.",
+          lead: "A deliberately malformed diagram.",
         },
       });
     if (enabledLanguages.includes("en"))
@@ -230,7 +230,7 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
           slug: "large-diagram",
           publishedAt: "2026-01-01T00:00:00Z",
           topics: ["notes"],
-          summary: "A wide diagram for expanded reading.",
+          lead: "A wide diagram for expanded reading.",
         },
       });
     if (presentation)
@@ -266,7 +266,7 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
           slug: "presentation",
           publishedAt: "2026-01-01T00:00:00Z",
           topics: ["notes"],
-          summary: "Markdown appearance and scrolling.",
+          lead: "Markdown appearance and scrolling.",
         },
       });
     for (const post of posts) {

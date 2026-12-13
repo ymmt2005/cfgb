@@ -339,8 +339,8 @@ func checkCorpusRSS(want corpusExpectations) error {
 			if item.Link != canonical || item.GUID != canonical {
 				return fmt.Errorf("%s RSS membership/order at %d: link %q, guid %q, want %q", locale, i, item.Link, item.GUID, canonical)
 			}
-			if item.Title != article.Data.Title || item.Description != article.Data.Summary {
-				return fmt.Errorf("RSS title/summary differs from source: %s", canonical)
+			if item.Title != article.Data.Title || item.Description != article.Data.Lead {
+				return fmt.Errorf("RSS title/lead differs from source: %s", canonical)
 			}
 			date, err := time.Parse(time.RFC1123, item.Published)
 			if err != nil {

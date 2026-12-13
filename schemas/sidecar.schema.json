@@ -16,7 +16,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "summary": {
+            "lead": {
               "type": "object",
               "additionalProperties": false,
               "properties": {

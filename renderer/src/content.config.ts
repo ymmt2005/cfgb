@@ -12,7 +12,7 @@ const article = z.object({
   publishedAt: z.string(),
   updatedAt: z.string().optional(),
   topics: z.array(z.string()).default([]),
-  summary: z.string().optional(),
+  lead: z.string().optional(),
   ogImage: z.string().optional(),
   aliases: z.array(z.string()).optional(),
 });

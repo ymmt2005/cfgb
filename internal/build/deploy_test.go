@@ -51,7 +51,7 @@ func deployFixture(t *testing.T) (DeployOptions, deployManifest, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := deployManifest{SchemaVersion: 1, ToolchainSessionID: filepath.Base(workspace), Checks: []string{"render", "pagefind"}, Publications: []publicationRecord{{ArticleKey: "article", Locale: "en", Summary: "Summary", PublishedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}}}
+	m := deployManifest{SchemaVersion: 1, ToolchainSessionID: filepath.Base(workspace), Checks: []string{"render", "pagefind"}, Publications: []publicationRecord{{ArticleKey: "article", Locale: "en", Lead: "Lead", PublishedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}}}
 	m.Toolchain.NodeRange = pins.NodeRange
 	m.Toolchain.NodeVersion = testedNodeVersion
 	m.Toolchain.CfVersion = pins.CfVersion
@@ -168,7 +168,7 @@ func TestDeployPreflightDoesNotUploadOrConsumeSession(t *testing.T) {
 			future := time.Now().Add(time.Hour)
 			m.Publications[0].UpdatedAt = &future
 		}},
-		{"missing summary", "E_SUMMARY_REQUIRED", 1, func(t *testing.T, o DeployOptions, m *deployManifest) { m.Publications[0].Summary = " \n" }},
+		{"missing lead", "E_LEAD_REQUIRED", 1, func(t *testing.T, o DeployOptions, m *deployManifest) { m.Publications[0].Lead = " \n" }},
 		{"incomplete checks", "E_ARTIFACT", 1, func(t *testing.T, o DeployOptions, m *deployManifest) { m.Checks = []string{"render"} }},
 		{"missing snapshot", "E_ARTIFACT", 1, func(t *testing.T, o DeployOptions, m *deployManifest) { m.Publications = nil }},
 		{"wrong artifact version", "E_ARTIFACT", 1, func(t *testing.T, o DeployOptions, m *deployManifest) { m.SchemaVersion++ }},

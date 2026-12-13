@@ -76,9 +76,9 @@ func TestTopicsUsesDecoderDocumentBehavior(t *testing.T) {
 
 func TestArticlesAndTopicsDecodeTags(t *testing.T) {
 	t.Parallel()
-	front := strings.Replace(required, "title: T", "title: &title !custom T", 1) + "summary: *title\n"
+	front := strings.Replace(required, "title: T", "title: &title !custom T", 1) + "lead: *title\n"
 	data, body, err := ReadArticle(strings.NewReader("\ufeff---\n" + front + "---\n!custom Example\n"))
-	if err != nil || data.Title != "T" || data.Summary != "T" || string(body) != "!custom Example\n" {
+	if err != nil || data.Title != "T" || data.Lead != "T" || string(body) != "!custom Example\n" {
 		t.Fatalf("decoded tag/body = %v, %q, %v", data, body, err)
 	}
 	if topics, err := Topics([]byte("protobuf: {ja: !custom PB}\n")); err != nil || topics["protobuf"]["ja"] != "PB" {
@@ -112,7 +112,7 @@ func TestCollectDuplicateSlugDiagnostic(t *testing.T) {
 func TestArticleAndTopicsEncoding(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{
-		"---\n" + required + "summary: Bad\xff\n---\nBody\n",
+		"---\n" + required + "lead: Bad\xff\n---\nBody\n",
 		"---\n" + required + "---\nBody\xff\n",
 	} {
 		_, _, err := ReadArticle(strings.NewReader(raw))

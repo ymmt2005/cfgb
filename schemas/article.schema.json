@@ -31,9 +31,9 @@
       "minItems": 1,
       "uniqueItems": true
     },
-    "summary": {
+    "lead": {
       "type": "string",
-      "description": "Structurally optional/empty during authoring. Semantic validation requires a non-whitespace summary in default and publish modes.",
+      "description": "Structurally optional/empty during authoring. Semantic validation requires a non-whitespace lead in default and publish modes.",
       "not": {
         "pattern": "[\\r\\n]"
       }

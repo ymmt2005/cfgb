@@ -93,14 +93,14 @@ Cloudflare account.
 - Expressive Code + Shiki for code, Pagefind Extended for locale-specific search.
 - Light/dark/system themes, system fonts, no UI framework, local JS bundles.
 - The color palette is specified only in `cfgb.yaml`. Visitors do not switch palettes.
-- Summaries are reviewed Git content; models remain unselected until evaluation.
+- Leads are reviewed Git content; models remain unselected until evaluation.
 
 ## Required implementation invariants
 
-1. `validate --authoring` permits an absent, empty or whitespace-only summary
-   before generation; regular `validate` requires a nonempty summary.
+1. `validate --authoring` permits an absent, empty or whitespace-only lead
+   before generation; regular `validate` requires a nonempty lead.
    `--publish` additionally rejects future dates. A
-   pipeline must not reject a new article before its summary job can run.
+   pipeline must not reject a new article before its lead job can run.
 2. A public repository exposes PR source even if preview URLs require sign-in.
    Private previews protect rendered access, not public Git content.
 3. A small Worker handles `/` and explicit locale preference changes at
@@ -109,9 +109,9 @@ Cloudflare account.
    `ASSETS.fetch`; it does not select a fallback itself.
 4. Root locale redirects are temporary and non-cacheable. Article canonical URLs
    always use configured origin, never an incoming Host header.
-5. AI ownership is checked before staleness. A human-edited summary must survive
+5. AI ownership is checked before staleness. A human-edited lead must survive
    body edits, model upgrades, retries and importer reruns.
-6. Only title/body are summary input in v1; input hashing is precisely defined.
+6. Only title/body are lead input in v1; input hashing is precisely defined.
 7. Hatena exports can be Markdown, HTML or Hatena syntax. Non-Markdown input
    requires a conversion report and review, not silent reclassification.
 8. Production builds need network for dependency installation/deployment, but never

@@ -49,7 +49,7 @@ gates.
 | Retained toolchain and runtime validation | Delivery cases; Node/npm/`cf`, a fresh workspace per build, and basename session IDs that are not derived from the build identifier | CFGB build/deploy/preview |
 | Diagnostic CI metadata | Detached HEAD records an available CI branch; a missing or differing commit, branch, or build ID stays successful | CFGB build |
 | Separate build/upload stages | Supplied-artifact upload, publication timestamps, and the current-branch gate | CFGB build/deploy/preview |
-| Summary validation modes | Mode checks on decoded strings; decoder failures; optional standalone raw-type Schema scenarios | CLI / optional Schema tooling |
+| Lead validation modes | Mode checks on decoded strings; decoder failures; optional standalone raw-type Schema scenarios | CLI / optional Schema tooling |
 | Future-date validation modes | Default/authoring `W_FUTURE_DATE`, exit 0; publish `E_FUTURE_DATE`, exit 1 | CLI |
 | Cross-locale alias rejection | Schema-valid alias in another locale; `E_URL_COLLISION`, exit 1 | CLI |
 | Semantic alias uniqueness | Duplicate arrays in every mode and duplicates across variants; `E_ALIAS_DUPLICATE` on decoded aliases | CLI |
@@ -76,7 +76,7 @@ isolation are separate security concerns.
 ## Test execution levels
 
 1. Corpus preparation: inspect routes, links, asset references, target hashes
-   and summary lifecycle expectations with temporary tooling. Optional standalone
+   and lead lifecycle expectations with temporary tooling. Optional standalone
    Schema checks report their own results; they are not CLI loading prerequisites
    or implementation acceptance.
 2. During CLI implementation: copy each mutation onto a fresh positive tree, run
@@ -94,7 +94,7 @@ isolation are separate security concerns.
    through Pagefind and materialize result data. Assert expected canonical URLs
    appear within topK, unexpected locale URLs do not appear, and filters work.
    An empty expected list requires no results. Compare complete article-only
-   index membership and materialized title, summary, publication time, locale,
+   index membership and materialized title, lead, publication time, locale,
    topic IDs and archive year with the source corpus. Exercise native input and
    filter controls and follow real result links in both normal and prefixed
    static output; fail on resource errors, CSP violations or remote search
@@ -124,5 +124,5 @@ For acceptance, all original v1 outcomes remain required: Markdown-only authorin
 image paste, rich rendering/code/TOC, private PR previews, publication from the
 configured production branch,
 Japanese and locale-specific search, reciprocal translations, automatic lists/
-archives/topics/feed/SEO, reviewed AI summaries, deterministic production content,
+archives/topics/feed/SEO, reviewed AI leads, deterministic production content,
 Hatena migration and manual-edit protection, and reusable independent tooling.

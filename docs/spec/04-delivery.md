@@ -28,7 +28,7 @@ implementation starts and when upgrading the pinned toolchain.
 
 The build command never uploads or invokes a deployment command. Deploy and
 preview consume the supplied build artifact without rebuilding. Neither
-command generates summaries, fetches link cards, or imports Hatena content.
+command generates leads, fetches link cards, or imports Hatena content.
 After dependency installation, rendering and indexing must work with network
 access denied. Assets, content and link metadata all come from Git.
 
@@ -65,7 +65,7 @@ same required-file, runtime, publication, and target checks. Verification of the
 CFGB executable remains the release and setup-Action contract.
 
 Build uses default validation, which permits future publication timestamps; it
-must still reject missing summaries. Production deploy checks
+must still reject missing leads. Production deploy checks
 publication timestamps from the artifact snapshot against the current time. The
 current invocation's branch must equal `deploy.productionBranch`
 (default `main`). A future-dated change can have a private preview while its final
@@ -101,7 +101,7 @@ input to the same exact CLI release used by Workers Builds.
 The Action selects the runner asset and verifies the immutable release and its
 GitHub release attestation before execution. Workers
 Builds retains its independent `CFGB_SHA256` pin for the Linux/amd64 asset.
-Execute preparation, summary generation, validation and build directly in workflow `run` steps.
+Execute preparation, lead generation, validation and build directly in workflow `run` steps.
 See the [Action documentation](https://github.com/ymmt2005/cfgb-action#readme) and [usage examples](https://github.com/ymmt2005/cfgb-action/blob/main/docs/usage.md).
 Caller workflows own checkout, job permissions, trusted configuration, runtime
 prerequisites, concurrency, bot commits and latest-head merge checks. CLI step
@@ -131,13 +131,13 @@ use a gated deployment pipeline, such as GitHub Actions with a protected
 Environment; do not assume the automatic Workers Builds setup enforces that gate.
 
 1. Run read-only `validate --authoring` checks on the PR head with `contents: read`,
-   no secrets and no persisted checkout credentials. Summary checks use the
-   decoded Go string; decoder failures are errors, and missing/empty summaries
+   no secrets and no persisted checkout credentials. Lead checks use the
+   decoded Go string; decoder failures are errors, and missing/empty leads
    are warnings in this mode. Do not impose a separate raw-YAML type gate.
 2. For trusted authoring automation, use a reviewed pinned CFGB release and
-   trusted configuration. Generate only eligible summaries; protect human edits.
+   trusted configuration. Generate only eligible leads; protect human edits.
    Use trusted base-branch configuration/prompts, never PR scripts. Restrict writes
-   to selected variants' summaries, sidecars and link-card caches. Re-read the head
+   to selected variants' leads, sidecars and link-card caches. Re-read the head
    before writing, cancel on concurrent changes, and push normally without force.
    Commit the generated diff using a scoped GitHub App token. Do not assume
    `GITHUB_TOKEN`-generated activity automatically reruns checks.

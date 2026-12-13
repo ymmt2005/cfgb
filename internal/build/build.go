@@ -1064,7 +1064,7 @@ type publicationRecord struct {
 	Locale      string     `json:"locale"`
 	Slug        string     `json:"slug"`
 	PublishedAt time.Time  `json:"publishedAt"`
-	Summary     string     `json:"summary,omitempty"`
+	Lead        string     `json:"lead,omitempty"`
 	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
 }
 
@@ -1076,7 +1076,7 @@ func publicationSnapshot(index frontmatter.Index) []publicationRecord {
 			Locale:      post.Locale,
 			Slug:        post.Data.Slug,
 			PublishedAt: post.Data.PublishedAt,
-			Summary:     post.Data.Summary,
+			Lead:        post.Data.Lead,
 			UpdatedAt:   post.Data.UpdatedAt,
 		})
 	}
