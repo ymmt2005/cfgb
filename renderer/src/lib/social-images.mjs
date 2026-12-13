@@ -22,6 +22,38 @@ export function socialImageFor(id) {
   return rendered.get(post);
 }
 
+// Each language's site card, for pages that are not articles. Article image
+// names are hexadecimal, so "site-" names cannot collide with them.
+export function siteImageRoute(locale) {
+  return `/og/site-${locale}.png`;
+}
+
+const siteRendered = new Map();
+
+export function siteImageFor(locale) {
+  const { site } = loadSite();
+  if (!siteRendered.has(locale)) siteRendered.set(locale, renderSiteImage(site, locale));
+  return siteRendered.get(locale);
+}
+
+// The card shows the language's site title, with the site's mark and host name.
+export async function renderSiteImage(site, locale, rendererRoot = process.cwd()) {
+  const name = siteTitle(site, locale);
+  try {
+    const image = await fallbackImage(name, new URL(site.baseUrl).host, site, rendererRoot);
+    return {
+      bytes: image.data,
+      url: absolute(site, siteImageRoute(locale)),
+      width: image.info.width,
+      height: image.info.height,
+      alt: name,
+      type: "image/png",
+    };
+  } catch (cause) {
+    throw new Error(`Render site image for ${locale}: ${cause.message}`, { cause });
+  }
+}
+
 export async function renderSocialImage(post, site, rendererRoot = process.cwd()) {
   try {
     let image;

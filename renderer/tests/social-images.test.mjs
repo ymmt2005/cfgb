@@ -102,9 +102,24 @@ test("built articles publish explicit and fallback PNGs with canonical social me
       const escaped = siteName[locale].replaceAll("&", "&amp;");
       assert.ok(feed.includes(`<title>${escaped}</title>`) && feed.includes(`<description>${escaped}</description>`), feed);
     }
+    // Pages that are not articles share their language's site card.
+    const cards = new Map();
+    for (const [locale, page] of [["ja", "index.html"], ["en", "index.html"], ["ja", "archive/index.html"], ["en", "search/index.html"], ["en", "about/index.html"]]) {
+      const document = parse(readFileSync(path.join(dist, locale, page), "utf8"));
+      const meta = (name) => attribute(document, "meta", name.startsWith("twitter:") ? "name" : "property", name, "content");
+      const url = `https://example.invalid/blog/og/site-${locale}.png`;
+      assert.equal(meta("og:image"), url, page);
+      assert.equal(meta("twitter:image"), url, page);
+      assert.equal(meta("twitter:card"), "summary_large_image", page);
+      assert.equal(meta("og:image:alt"), siteName[locale], page);
+      assert.deepEqual([meta("og:image:width"), meta("og:image:height")], ["1200", "630"], page);
+      const bytes = readFileSync(path.join(dist, "og", `site-${locale}.png`));
+      const info = await sharp(bytes).metadata();
+      assert.deepEqual([info.format, info.width, info.height], ["png", 1200, 630]);
+      cards.set(locale, bytes);
+    }
+    assert.notDeepEqual(cards.get("ja"), cards.get("en"), "each language's card has its own title");
     const home = parse(readFileSync(path.join(dist, "ja/index.html"), "utf8"));
-    assert.equal(attribute(home, "meta", "name", "twitter:card", "content"), "summary");
-    assert.equal(find(home, (node) => node.tagName === "meta" && attr(node, "property") === "og:image"), undefined);
     for (const [name, rel, size] of [["favicon", "icon", 32], ["apple-touch-icon", "apple-touch-icon", 180]]) {
       assert.equal(attribute(home, "link", "rel", rel, "href"), `/blog/${name}.png`);
       const icon = readFileSync(path.join(dist, `${name}.png`));
