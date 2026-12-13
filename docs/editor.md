@@ -44,11 +44,18 @@ has the **Draft** menu and **Open draft PR**.
 9. **Preview.** The page rendered by CFGB's Markdown processor. It updates when
    you open it, open a page or change **Compare**; select **Refresh** after
    editing. **Compare** shows another language, read-only, in its place.
-10. **Review changes.** The diff of every edited language and image, before
-    saving them together:
+10. **Review changes.** Every edited language, image and the topics file,
+    before saving them together:
 
-    ![The review dialog with the diff of an edited sentence](images/editor-review.png)
+    ![The review with a changed slug and update time, and the page with an edited sentence](images/editor-review.png)
 
+    **Rendered** shows each language's changed settings, old and new, and the
+    page as the preview renders it, with added words underlined in green,
+    removed words struck through in red, and changed, added and removed blocks
+    marked at the side. Images, tables, code and diagrams that changed show
+    their old and new versions one after the other. Long runs of unchanged
+    blocks are folded. **Source** shows the Markdown and YAML with their
+    syntax highlighted, the old lines above the new ones where they differ.
     Locally, **Save to checkout** writes the files. On Cloudflare, saving
     commits them to the [draft's branch](#drafts-on-cloudflare).
 

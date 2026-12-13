@@ -16,7 +16,10 @@ export async function drawDiagrams(root) {
   }
 }
 
-export async function renderPreview(frame, body, { index, source, head, draftAssets }) {
+// Render a page body to HTML with the build's Markdown processor. Images
+// from the content source and the draft become data URLs, since the HTML is
+// shown in a sandboxed frame without the editor's origin.
+export async function renderBody(body, { index, source, head, draftAssets }) {
   const { renderMarkdown } = await import("../../renderer/src/markdown/index.mjs");
   const diagnostics = [];
   const localImages = new Map();
@@ -32,8 +35,6 @@ export async function renderPreview(frame, body, { index, source, head, draftAss
   });
   const fragment = document.createElement("template");
   fragment.innerHTML = result.code;
-  // Resolve private images from the authenticated editor before inserting the
-  // HTML into an iframe with an opaque origin.
   const replacements = new Map(await Promise.all([...localImages].map(async ([url, path]) => {
     try {
       const added = draftAssets.get(path);
@@ -61,8 +62,17 @@ export async function renderPreview(frame, body, { index, source, head, draftAss
     }
   }
   await drawDiagrams(fragment.content);
-  // The sandbox isolates authored HTML, including scripts and navigations,
-  // from the editor and its authenticated API.
-  frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${articleCSS}</style><main class="prose">${fragment.innerHTML}</main>`;
+  return { html: fragment.innerHTML, diagnostics };
+}
+
+// A document for a sandboxed frame, which isolates authored HTML, including
+// scripts and navigations, from the editor and its authenticated API.
+export function frameDocument(html, css = "") {
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${articleCSS}${css}</style><main class="prose" style="padding: 1rem 1.25rem">${html}</main>`;
+}
+
+export async function renderPreview(frame, body, options) {
+  const { html, diagnostics } = await renderBody(body, options);
+  frame.srcdoc = frameDocument(html);
   return diagnostics;
 }

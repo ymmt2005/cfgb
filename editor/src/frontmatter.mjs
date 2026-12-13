@@ -1,4 +1,4 @@
-import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { Document, isMap, isScalar, isSeq, parse, parseDocument } from "yaml";
 
 // The text's first line break, or a newline.
 export const eolOf = (text) => text.match(/\r?\n/)?.[0] ?? "\n";
@@ -159,4 +159,25 @@ export function offset(date) {
 // The current time in the browser's time zone, in RFC 3339.
 export function now(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${offset(date)}`;
+}
+
+export const NOT_SET = "(not set)";
+const display = (value) => value === undefined ? NOT_SET : Array.isArray(value) && value.every((item) => typeof item !== "object")
+  ? value.join(", ") : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
+
+// The front matter entries that differ, by key in their new order, then the
+// removed ones. Null when either side is not YAML the editor can read.
+export function fieldChanges(beforeYAML, afterYAML) {
+  let before;
+  let after;
+  try {
+    before = parse(beforeYAML ?? "") ?? {};
+    after = parse(afterYAML ?? "") ?? {};
+  } catch {
+    return null;
+  }
+  if (typeof before !== "object" || typeof after !== "object" || Array.isArray(before) || Array.isArray(after)) return null;
+  const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])];
+  return keys.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .map((key) => ({ key, before: display(before[key]), after: display(after[key]) }));
 }

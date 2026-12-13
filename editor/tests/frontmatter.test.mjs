@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { now, readFields, setField, splitTime } from "../src/frontmatter.mjs";
+import { fieldChanges, now, readFields, setField, splitTime } from "../src/frontmatter.mjs";
 
 const lead = "lead: >-\n  A long lead\n  on two lines.\n";
 
@@ -91,4 +91,16 @@ test("quoted text is JSON, and self-referring front matter is left alone", () =>
     assert.equal(readFields(setField("", "title", "x" + value + ":")).title, "x" + value + ":");
   }
   assert.throws(() => setField("x: &a [*a]\ntitle: T\n", "title", "U"), /^Error: Edit title in the front matter YAML\.$/);
+});
+
+test("the review lists the settings that changed", () => {
+  assert.deepEqual(fieldChanges("title: A\ntopics: [go]\nlead: L\n", "title: B\ntopics: [go, oss]\nlead: L\nslug: s\n"), [
+    { key: "title", before: "A", after: "B" },
+    { key: "topics", before: "go", after: "go, oss" },
+    { key: "slug", before: "(not set)", after: "s" },
+  ]);
+  assert.deepEqual(fieldChanges("title: A\nogImage: x\n", "title: A\n"), [{ key: "ogImage", before: "x", after: "(not set)" }]);
+  assert.deepEqual(fieldChanges("", "title: T\n"), [{ key: "title", before: "(not set)", after: "T" }]);
+  assert.equal(fieldChanges("title: [\n", "title: T\n"), null);
+  assert.equal(fieldChanges("- a\n", "title: T\n"), null);
 });

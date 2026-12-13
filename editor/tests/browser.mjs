@@ -172,6 +172,7 @@ test("article workflow previews and commits edits across languages", async () =>
     });
     await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("tab", { name: "Source" }).click();
     await page.getByRole("dialog").getByText(/Translated text/).waitFor();
     assert.deepEqual(saved, []);
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
@@ -272,6 +273,7 @@ test("article workflow previews and commits edits across languages", async () =>
     assert.equal(await page.locator("#branch").textContent(), "New draft from main");
     assert.equal(await page.getByRole("link", { name: "View pull request" }).isVisible(), false);
     await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("tab", { name: "Source" }).click();
     await page.getByRole("dialog").getByText(/を保留/).waitFor();
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
     await page.getByText(`Committed to ${draftBranch}.`).waitFor();
@@ -362,6 +364,7 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.getByRole("button", { name: "Reload changed files" }).click();
     await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("tab", { name: "Source" }).click();
     await page.getByRole("dialog").getByText(/External edit/).waitFor();
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
@@ -473,8 +476,9 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     await page.getByText("Reloaded files from disk.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
     const review = page.getByRole("dialog", { name: "Review changes" });
-    await review.getByText(/\+notes:/).waitFor();
-    await review.getByText(/\+topics: \[protobuf, notes, nosuch\]/).waitFor();
+    await review.locator(".cm-changedLine").filter({ hasText: /^notes:$/ }).waitFor();
+    await review.getByRole("table", { name: "Changed settings" }).getByRole("row", { name: "topics" })
+      .getByRole("cell", { name: "protobuf, notes, nosuch" }).waitFor();
     await review.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(path.join(repo, article), "utf-8"), articleText("topics: [protobuf, notes, nosuch]\n"));
@@ -502,8 +506,8 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     assert.equal(await Promise.race([asked, reloaded]), "beforeunload");
     await chips.filter({ hasText: "Later" }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
-    await review.getByText(/\+later:/).waitFor();
-    assert.equal(await review.locator("pre").count(), 1);
+    await review.locator(".cm-changedLine").filter({ hasText: /^later:$/ }).waitFor();
+    assert.equal(await review.locator(".change").count(), 1);
     await review.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(path.join(repo, topicsFile), "utf-8"),
@@ -533,7 +537,7 @@ test("the settings form and the title and lead rewrite only their front matter f
   await mkdir(path.join(repo, "src/content/posts/2026/guide"), { recursive: true });
   await writeFile(path.join(repo, article), [
     "---", "title: Guide # shown in lists", "slug: guide", "# When it first appeared", 'publishedAt: "2026-09-19T13:12:40+09:00"',
-    "lead: >-", "  A lead that", "  spans lines.", "---", "", "Body text", "",
+    "lead: >-", "  A lead that", "  spans lines.", "---", "", "Body text", "", "Second paragraph", "",
   ].join("\n"));
   await mkdir(path.join(repo, "src/content/posts/2025/old"), { recursive: true });
   await writeFile(path.join(repo, "src/content/posts/2025/old/en.md"), "---\ntitle: Old\n---\n\nOld text\n");
@@ -672,8 +676,12 @@ test("the settings form and the title and lead rewrite only their front matter f
     await aliases.getByRole("button", { name: "Add" }).click();
     await aliases.getByRole("listitem").filter({ hasText: "/ja/posts/old-guide/" }).waitFor();
 
-    await page.locator(".ProseMirror p").click();
+    await page.locator(".ProseMirror p").first().click();
     await page.getByRole("button", { name: "Quote" }).click();
+    await page.locator(".ProseMirror p").filter({ hasText: "Second paragraph" }).click();
+    await page.keyboard.press("Home");
+    for (let n = 0; n < "Second".length; n++) await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.insertText("Next");
 
     // A field the form cannot show is left to the YAML editor.
     const edited = await yaml.inputValue();
@@ -683,13 +691,27 @@ test("the settings form and the title and lead rewrite only their front matter f
     await yaml.fill(edited);
     assert.equal(await page.getByLabel("URL slug").isDisabled(), false);
 
+    // The review shows the changed settings and the page with its changes marked.
     await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    const settings = review.getByRole("table", { name: "Changed settings" });
+    await settings.waitFor();
+    assert.deepEqual(await settings.getByRole("row", { name: "title" }).getByRole("cell").allTextContents(), ["Guide", "ガイドの読み方"]);
+    assert.deepEqual(await settings.getByRole("row", { name: "updatedAt" }).getByRole("cell").allTextContents(), ["(not set)", updated]);
+    const rendered = page.frameLocator(".change iframe");
+    await rendered.locator("blockquote.cfgb-added").filter({ hasText: "Body text" }).waitFor();
+    await rendered.locator("p.cfgb-removed").filter({ hasText: "Body text" }).waitFor();
+    assert.equal(await rendered.locator("p.cfgb-changed del").textContent(), "Second");
+    assert.equal(await rendered.locator("p.cfgb-changed ins").textContent(), "Next");
+    await review.getByRole("tab", { name: "Source" }).click();
+    await review.locator(".cm-deletedLine").filter({ hasText: "Second paragraph" }).waitFor();
+    await review.locator(".cm-changedLine").filter({ hasText: "Next paragraph" }).waitFor();
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(path.join(repo, article), "utf-8"), [
       "---", "title: ガイドの読み方 # shown in lists", "slug: reading-guide", "# When it first appeared",
       'publishedAt: "2026-09-20T08:00:00+09:00"', `updatedAt: "${updated}"`, "lead: 短いリード。",
-      "ogImage: ./assets/card.png", "aliases: [/ja/posts/old-guide/]", "---", "", "> Body text", "",
+      "ogImage: ./assets/card.png", "aliases: [/ja/posts/old-guide/]", "---", "", "> Body text", "", "Next paragraph", "",
     ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {

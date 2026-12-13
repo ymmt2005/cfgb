@@ -8,10 +8,10 @@ import {
   createCodeBlockCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, wrapInBlockquoteCommand,
   wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
-import { createPatch } from "diff";
-import { now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
+import { fieldChanges, NOT_SET, now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
-import { renderPreview } from "./preview.mjs";
+import { renderBody, frameDocument, renderPreview } from "./preview.mjs";
+import { bodyDiff, DIFF_CSS, sourceDiff } from "./review.mjs";
 import { joinArticle, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
@@ -640,13 +640,112 @@ $("review").onclick = () => run(async () => {
       .map(({ path, encoding, content }) => ({ path, encoding, content })),
   ];
   if (!reviewed.length) return status("There are no changes on this page.");
-  $("diff").replaceChildren(...reviewed.map(({ path, encoding, content }) => {
-    const pre = document.createElement("pre");
-    pre.textContent = encoding === "base64" ? `Image: ${path}` : createPatch(path, originals.get(path) ?? "", content);
-    return pre;
-  }));
+  await drawReview();
   $("diff-dialog").showModal();
 });
+
+let reviewViews = [];
+function closeReviewViews() {
+  for (const view of reviewViews) view.destroy();
+  reviewViews = [];
+}
+
+// Each changed file: the rendered page with its changes marked and its
+// front matter changes, or the highlighted source diff.
+async function drawReview() {
+  closeReviewViews();
+  const sections = [];
+  for (const { path, encoding, content } of reviewed) {
+    const section = document.createElement("section");
+    section.className = "change";
+    const heading = document.createElement("h3");
+    const name = document.createElement("code");
+    name.textContent = path;
+    const markdownFile = path.endsWith(".md") && path !== topicsPath();
+    heading.append(markdownFile ? language(localeOf(path)) : encoding === "base64" ? "New image" : "Topics", name);
+    section.append(heading);
+    if (encoding === "base64") {
+      const figure = document.createElement("div");
+      figure.className = "image";
+      const image = document.createElement("img");
+      image.src = assets.get(path).url;
+      image.alt = path.split("/").at(-1);
+      figure.append(image);
+      section.append(figure);
+      sections.push(section);
+      continue;
+    }
+    const before = originals.get(path) ?? "";
+    const source = document.createElement("div");
+    source.className = markdownFile ? "source" : "source always";
+    if (markdownFile) section.append(await renderedChange(path, before, content));
+    section.append(source);
+    reviewViews.push(sourceDiff(source, path, before, content));
+    sections.push(section);
+  }
+  $("diff").replaceChildren(...sections);
+  const languages = reviewed.filter(({ path }) => path.endsWith(".md") && path !== topicsPath()).length;
+  const images = reviewed.filter(({ encoding }) => encoding === "base64").length;
+  $("review-summary").textContent = [
+    languages && `${languages} ${languages === 1 ? "language" : "languages"}`,
+    images && `${images} ${images === 1 ? "image" : "images"}`,
+    reviewed.length - languages - images && "the topics file",
+  ].filter(Boolean).join(", ");
+}
+
+async function renderedChange(path, before, after) {
+  const article = groups.get(groupPath(path))?.kind === "article";
+  const old = splitArticle(before, article);
+  const now = splitArticle(after, article);
+  const rendered = document.createElement("div");
+  rendered.className = "rendered";
+  const fields = article && (old.opening || now.opening) ? fieldChanges(old.yaml, now.yaml) : [];
+  if (fields === null) {
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "The front matter is not YAML the editor can read; see the source diff.";
+    rendered.append(note);
+  } else if (fields.length) {
+    const table = document.createElement("table");
+    table.className = "fields-diff";
+    table.setAttribute("aria-label", "Changed settings");
+    for (const { key, before: was, after: is } of fields) {
+      const row = table.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = key;
+      row.append(name);
+      for (const [className, value] of [["before", was], ["after", is]]) {
+        const cell = row.insertCell();
+        cell.className = value === NOT_SET ? "unset" : className;
+        cell.textContent = value;
+      }
+    }
+    rendered.append(table);
+  }
+  const options = { index: session.index, source: path, head: session.head, draftAssets: assets };
+  const [oldHTML, newHTML] = await Promise.all([
+    before ? renderBody(old.body, options) : { html: "" },
+    renderBody(now.body, options),
+  ]);
+  const { html } = bodyDiff(oldHTML.html, newHTML.html);
+  const frame = document.createElement("iframe");
+  frame.title = `Rendered changes in ${path}`;
+  frame.sandbox = "";
+  frame.srcdoc = frameDocument(html, DIFF_CSS);
+  rendered.append(frame);
+  return rendered;
+}
+
+function selectReview(view) {
+  $("diff").dataset.view = view;
+  $("rendered-tab").setAttribute("aria-selected", String(view === "rendered"));
+  $("source-tab").setAttribute("aria-selected", String(view === "source"));
+  for (const editor of reviewViews) editor.requestMeasure();
+}
+$("rendered-tab").onclick = () => selectReview("rendered");
+$("source-tab").onclick = () => selectReview("source");
+$("diff-dialog").addEventListener("close", closeReviewViews);
 // Switching drafts loads another branch. The browser asks before leaving
 // unsaved edits.
 $("drafts").onchange = () => {

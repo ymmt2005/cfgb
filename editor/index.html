@@ -127,15 +127,24 @@
     </aside>
   </main>
   <footer id="status" role="status">Loading…</footer>
-  <dialog id="diff-dialog" aria-labelledby="diff-title">
+  <dialog id="diff-dialog" class="review" aria-labelledby="diff-title">
     <form id="save-form">
-      <h2 id="diff-title">Review changes</h2>
-      <div id="diff"></div>
-      <label id="commit-message">Commit message <input id="message" value="Update blog content" required></label>
-      <div class="actions">
-        <button id="cancel" type="button">Cancel</button>
-        <button id="save" type="submit" class="primary">Commit to draft branch</button>
-      </div>
+      <header class="review-head">
+        <h2 id="diff-title">Review changes</h2>
+        <span id="review-summary" class="note"></span>
+        <div class="panel-tabs" role="tablist" aria-label="Diff view">
+          <button id="rendered-tab" type="button" role="tab" aria-selected="true">Rendered</button>
+          <button id="source-tab" type="button" role="tab" aria-selected="false">Source</button>
+        </div>
+      </header>
+      <div id="diff" data-view="rendered"></div>
+      <footer class="review-foot">
+        <label id="commit-message">Commit message <input id="message" value="Update blog content" required></label>
+        <div class="actions">
+          <button id="cancel" type="button">Keep editing</button>
+          <button id="save" type="submit" class="primary">Commit to draft branch</button>
+        </div>
+      </footer>
     </form>
   </dialog>
   <dialog id="topic-dialog" aria-labelledby="topic-title">
