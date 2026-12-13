@@ -10,21 +10,50 @@ The editor runs in two ways:
 - **On Cloudflare Workers** behind Cloudflare Access, committing each draft to
   its own branch and pull request through a GitHub App.
 
+The screenshots below show the local editor. On Cloudflare, the header also
+has the **Draft** menu and **Open draft PR**.
+
 ## Editing
 
-A read-only pane shows another language of the same page for comparison.
-Images added by file picker, paste or drop go into the page's `assets/`
-directory. Review the diff, then save every edited language and image together.
+![The editor with an English article open, its topics, and its preview](images/editor.png)
 
-Above the front matter, an article's topics show by name in the current
-language. Add a listed topic, remove one, or create a new topic with an ID and
-a name per language; leave a name empty to omit it. The picker rewrites only
-the `topics` entry of the front matter, as a one-line list; comments inside
-that entry are not kept. A new topic is appended to the topics file
+1. **Pages.** Every article, the About page, the home page and the side column
+   (`home` and `aside`), by directory. Type in **Filter pages** to narrow the
+   list.
+2. **Languages.** A tab per configured language. A tab marked `+` has no file
+   yet; open it to start that translation.
+3. **Toolbar.** Headings, bold, italic and lists for the rich-text editor.
+   **Markdown source** switches to editing the Markdown itself. **Add image**
+   picks an image file; images pasted or dropped into the page are added too.
+   Every image goes into the page's `assets/` directory.
+4. **Compare.** Choose another language to show it, read-only, in the right
+   pane in place of the preview.
+5. **Topics.** The article's topics by name in the current language. Remove
+   one with `×`, add a listed one, or create a **New topic**.
+6. **Front matter.** Expand it to edit the YAML: the title, dates, lead and
+   other [fields](writing.md#articles).
+7. **The page.** The rich-text editor (Milkdown), with images shown in place.
+8. **Preview.** The page rendered by CFGB's Markdown processor. It updates when
+   you open a page or change **Compare**; select **Refresh** after editing.
+9. **Review changes.** The diff of every edited language and image, before
+   saving them together:
+
+   ![The review dialog with the diff of an edited sentence](images/editor-review.png)
+
+   Locally, **Save to checkout** writes the files. On Cloudflare, saving
+   commits them to the [draft's branch](#drafts-on-cloudflare).
+
+### Topics
+
+A new topic needs an ID and a name per language; leave a name empty to omit
+it. The picker rewrites only the `topics` entry of the front matter, as a
+one-line list; comments inside that entry are not kept. A new topic is appended to the topics file
 (`content.topics`) when a page that uses it is saved, in the same review and
 commit. When the topics entry is written in a form the picker cannot read, edit
 it in the front matter YAML. When the editor cannot read or change the topics
 file, such as a symlink, edit that file in the repository.
+
+### Preview
 
 The editor previews Markdown with the same processor as `cfgb build`, including
 link cards and Mermaid diagrams. Page layout, image processing and code
