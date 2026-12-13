@@ -49,9 +49,10 @@ function contentImage(url, head) {
 }
 
 // Render a page body to HTML with the build's Markdown processor. Images
-// from the content source and the draft become data URLs: the review's frame
-// has an opaque origin, so it cannot read them from the editor's API.
-export async function renderBody(body, { index, source, head, draftAssets }) {
+// from the content source load from the editor's API, and draft images from
+// the URLs the editor made for them. With embedImages, both become data URLs
+// instead, for a frame with an opaque origin, which can load neither.
+export async function renderBody(body, { index, source, head, draftAssets, embedImages = false }) {
   const { renderMarkdown } = await import("../../renderer/src/markdown/index.mjs");
   const diagnostics = [];
   const localImages = new Map();
@@ -68,8 +69,9 @@ export async function renderBody(body, { index, source, head, draftAssets }) {
   const fragment = document.createElement("template");
   fragment.innerHTML = result.code;
   const replacements = new Map(await Promise.all([...localImages].map(async ([url, path]) => {
+    const added = draftAssets.get(path);
+    if (!embedImages) return [url, added?.url ?? url];
     try {
-      const added = draftAssets.get(path);
       return [url, added ? `data:${added.mime};base64,${added.content}` : await contentImage(url, head)];
     } catch {
       diagnostics.push(`Could not load ${path} from the content source.`);

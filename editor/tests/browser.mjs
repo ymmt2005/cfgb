@@ -310,18 +310,21 @@ test("the built local editor saves to a checkout without provider credentials", 
   const article = "src/content/posts/2026/guide/ja.md";
   const source = path.join(repo, article);
   const indexPath = path.join(repo, "markdown-index.json");
+  // The images come next to the edited text, so the review shows them.
+  const images = [
+    '![Short](./assets/a.svg)',
+    "",
+    '<img alt="Long" src="./assets/a.svg.png" srcset="./assets/a.svg 1x, ./assets/a.svg.png 2x">',
+    "",
+  ].join("\n");
   const tail = [
     "",
     "[https://example.org/](https://elsewhere.invalid/)",
     "",
     "<https://example.org/>",
     "",
-    '![Short](./assets/a.svg)',
-    "",
-    '<img alt="Long" src="./assets/a.svg.png" srcset="./assets/a.svg 1x, ./assets/a.svg.png 2x">',
-    "",
   ].join("\n");
-  const articleText = (body) => "---\ntitle: Guide\n---\n\n" + body + "\n" + tail;
+  const articleText = (body) => "---\ntitle: Guide\n---\n\n" + images + body + "\n" + tail;
   const assets = path.join(path.dirname(source), "assets");
   await mkdir(assets, { recursive: true });
   await writeFile(source, articleText("Local text"));
@@ -347,15 +350,16 @@ test("the built local editor saves to a checkout without provider credentials", 
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
-    // Hold the longer URL's preview response until the shorter one is delivered.
-    // Milkdown's own <img> requests do not participate in this race.
+    // Hold the longer URL's response for the review's embedded images until
+    // the shorter one is delivered. Image elements' own requests do not
+    // participate in this race.
     const shortResponse = Promise.withResolvers();
     await page.route("**/api/asset?*", async (route) => {
       const asset = new URL(route.request().url()).searchParams.get("path");
-      const isPreview = route.request().resourceType() === "fetch";
-      if (isPreview && asset.endsWith("/a.svg.png")) await shortResponse.promise;
+      const embedded = route.request().resourceType() === "fetch";
+      if (embedded && asset.endsWith("/a.svg.png")) await shortResponse.promise;
       await route.fulfill({ response: await route.fetch() });
-      if (isPreview && asset.endsWith("/a.svg")) shortResponse.resolve();
+      if (embedded && asset.endsWith("/a.svg")) shortResponse.resolve();
     });
     await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByText("Local checkout", { exact: true }).waitFor();
@@ -364,9 +368,11 @@ test("the built local editor saves to a checkout without provider credentials", 
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
     const prose = page.locator(".ProseMirror");
     const preview = previewPage.frameLocator("#preview");
+    // The preview window loads images from the editor's API.
+    const asset = (name) => "/api/asset?" + new URLSearchParams({ path: `src/content/posts/2026/guide/assets/${name}` });
     const long = preview.getByRole("img", { name: "Long" });
-    assert.match(await long.getAttribute("src"), /^data:image\/png;base64,[\w+/=]+$/);
-    assert.match(await long.getAttribute("srcset"), /^data:image\/svg\+xml;base64,[\w+/=]+ 1x, data:image\/png;base64,[\w+/=]+ 2x$/);
+    assert.equal(await long.getAttribute("src"), asset("a.svg.png"));
+    assert.equal(await long.getAttribute("srcset"), `${asset("a.svg")} 1x, ${asset("a.svg.png")} 2x`);
     await long.evaluate((image) => image.decode());
     await prose.getByText("Example card", { exact: true }).first().waitFor();
     assert.equal(await prose.getByText("Example card", { exact: true }).count(), 1);
@@ -374,6 +380,13 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.keyboard.press("End");
     await page.keyboard.insertText(" edited");
     await preview.getByText("Local text edited").waitFor();
+    // The review's frame, with an opaque origin, embeds them.
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const reviewed = page.getByRole("dialog").locator(".change iframe").contentFrame().getByRole("img", { name: "Long" });
+    assert.match(await reviewed.getAttribute("src"), /^data:image\/png;base64,[\w+/=]+$/);
+    assert.match(await reviewed.getAttribute("srcset"), /^data:image\/svg\+xml;base64,[\w+/=]+ 1x, data:image\/png;base64,[\w+/=]+ 2x$/);
+    await reviewed.evaluate((image) => image.decode());
+    await page.keyboard.press("Escape");
     await writeFile(source, articleText("External edit"));
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Save to checkout" }).click();

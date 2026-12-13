@@ -100,7 +100,8 @@ type, switch languages or open another page, keeping your place on the page.
 3. **Theme.** The site's light or dark theme, or your system's.
 
 The preview stays connected when you reload the editor, in the same browser
-tab. The editor previews Markdown with the same processor as `cfgb build`,
+tab. It keeps the images it has loaded; after replacing an image file in a
+local checkout, reload the preview window to see it. The editor previews Markdown with the same processor as `cfgb build`,
 including link cards and Mermaid diagrams. Page layout, image processing and code
 highlighting differ from the published site; the draft's
 [private preview](cloudflare.md#private-previews) shows the exact result.

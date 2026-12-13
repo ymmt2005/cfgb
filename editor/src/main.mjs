@@ -812,7 +812,7 @@ async function renderedChange(path, before, after) {
     }
     rendered.append(table);
   }
-  const options = { index: session.index, source: path, head: session.head, draftAssets: assets };
+  const options = { index: session.index, source: path, head: session.head, draftAssets: assets, embedImages: true };
   const [{ html: oldHTML, diagnostics: oldDiagnostics }, { html: newHTML, diagnostics: newDiagnostics }] = await Promise.all([
     before ? renderBody(old.body, options) : { html: "", diagnostics: [] },
     renderBody(edited.body, options),
