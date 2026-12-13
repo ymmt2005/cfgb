@@ -128,13 +128,14 @@ test("article workflow previews and commits edits across languages", async () =>
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.resolvedUrls.local[0]);
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     assert.equal(await page.locator("#branch").textContent(), "New draft from main");
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).isDisabled(), true);
     const prose = page.locator("#milkdown .ProseMirror");
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("の追記");
+    await page.getByRole("tab", { name: "Preview" }).click();
     await page.getByRole("button", { name: "Refresh" }).click();
     const preview = page.frameLocator("#preview");
     await preview.locator(".alert-note").waitFor();
@@ -155,18 +156,21 @@ test("article workflow previews and commits edits across languages", async () =>
       buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>'),
     });
     await page.getByText("Added 図.svg to this draft.").waitFor();
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.locator("#metadata summary").click();
-    const yaml = page.getByLabel("YAML frontmatter");
+    const yaml = page.getByLabel("Front matter YAML");
     await yaml.fill("title: Guide");
     await prose.click();
     await page.keyboard.press("Home");
     await page.keyboard.insertText("Translated text");
+    await page.getByRole("tab", { name: "Preview" }).click();
     await page.getByRole("button", { name: "Refresh" }).click();
     await preview.getByText("Translated text").waitFor();
     await preview.locator("img").evaluate(async (image) => {
       try { await image.decode(); }
       catch (error) { throw new Error(`${image.getAttribute("src")?.slice(0, 130)}: ${error.message}`); }
     });
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("dialog").getByText(/Translated text/).waitFor();
     assert.deepEqual(saved, []);
@@ -221,7 +225,7 @@ test("article workflow previews and commits edits across languages", async () =>
     assert.equal(await page.locator("#branch").textContent(), draftBranch);
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).isDisabled(), false);
     // A conflict on a resumed draft reloads that draft, then commits to it.
-    await page.getByRole("button", { name: "posts/2026/guide", exact: true }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("を再開");
@@ -245,7 +249,7 @@ test("article workflow previews and commits edits across languages", async () =>
     await Promise.all([page.waitForURL(/\?draft=/), page.locator("#drafts").selectOption(draftBranch)]);
     await page.getByText("Select a page to edit.").waitFor();
     // Staying on the page to keep unsaved edits keeps the current draft selected.
-    await page.getByRole("button", { name: "posts/2026/guide", exact: true }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("を保留");
@@ -333,8 +337,9 @@ test("the built local editor saves to a checkout without provider credentials", 
       await route.fulfill({ response: await route.fetch() });
       if (isPreview && asset.endsWith("/a.svg")) shortResponse.resolve();
     });
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByText("Local checkout", { exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Preview" }).click();
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
     const prose = page.locator(".ProseMirror");
     const preview = page.frameLocator("#preview");
@@ -396,11 +401,11 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     await page.goto(server.origin);
     // The topics file is not a page.
     assert.equal(await page.locator("#pages button").count(), 1);
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     const topics = page.getByRole("group", { name: "Topics" });
     const chips = topics.getByRole("listitem");
     await chips.filter({ hasText: "Go言語" }).waitFor();
-    const yaml = page.getByLabel("YAML frontmatter");
+    const yaml = page.getByLabel("Front matter YAML");
     const menu = topics.getByLabel("Add topic");
     assert.deepEqual(await menu.locator("option").allTextContents(),
       ["Choose…", "2024 (y2024)", "true (flag)", "プロトコルバッファ (protobuf)"]);
@@ -478,7 +483,7 @@ test("the topic picker edits article topics and adds new topics to the topics fi
 
     // The saved topics are listed after the editor reloads.
     await page.reload();
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await chips.filter({ hasText: "ノート" }).waitFor();
     assert.equal(await page.locator(".unlisted").count(), 0);
 
@@ -486,7 +491,7 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     // the topics file.
     await writeFile(path.join(repo, article), articleText("topics: [protobuf, later]\n"));
     await page.reload();
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await chips.filter({ hasText: "later (not in the topics file)" }).waitFor();
     await newTopic("later", { English: "Later" });
     await page.getByText("Added topic later to this draft.").waitFor();
@@ -510,10 +515,85 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     await writeFile(path.join(repo, "src/data/shared.yaml"), topicsText);
     await symlink("shared.yaml", path.join(repo, topicsFile));
     await page.reload();
-    await page.getByRole("button", { name: "posts/2026/guide" }).click();
+    await page.getByRole("button", { name: /^guide/ }).click();
     await topics.getByText("The editor cannot change the topics file", { exact: false }).waitFor();
     assert.deepEqual(await chips.allTextContents(), ["protobuf×", "later×"]);
     assert.equal(await topics.getByRole("button", { name: "New topic" }).isDisabled(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the settings form and the title and lead rewrite only their front matter fields", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-fields-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const article = "src/content/posts/2026/guide/ja.md";
+  const indexPath = path.join(repo, "markdown-index.json");
+  await mkdir(path.join(repo, "src/content/posts/2026/guide"), { recursive: true });
+  await writeFile(path.join(repo, article), [
+    "---", "title: Guide", "slug: guide", "# When it first appeared", 'publishedAt: "2026-09-19T13:12:40+09:00"',
+    "lead: >-", "  A lead that", "  spans lines.", "---", "", "Body text", "",
+  ].join("\n"));
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" } },
+    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
+    linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^guide/ }).click();
+    const title = page.getByRole("textbox", { name: "Title" });
+    const lead = page.getByRole("textbox", { name: "Lead" });
+    const yaml = page.getByLabel("Front matter YAML");
+    assert.equal(await title.inputValue(), "Guide");
+    assert.equal(await lead.inputValue(), "A lead that spans lines.");
+    assert.equal(await page.locator("#address").textContent(), "/ja/posts/guide/");
+    assert.equal(await page.getByLabel("Published date and time").inputValue(), "2026-09-19T13:12:40");
+    assert.equal(await page.getByLabel("Published time zone offset").inputValue(), "+09:00");
+
+    await title.fill("ガイドの読み方");
+    await page.getByLabel("URL slug").fill("reading-guide");
+    assert.equal(await page.locator("#address").textContent(), "/ja/posts/reading-guide/");
+    await lead.fill("短いリード。");
+    assert.match(await page.locator("#lead-count").textContent(), /^6 characters/);
+    await page.getByLabel("Published date and time").fill("2026-09-20T08:00");
+    await page.getByRole("group", { name: "Updated" }).getByRole("button", { name: "Now" }).click();
+    const updated = (await yaml.inputValue()).match(/\nupdatedAt: "([^"]+)"\n/)[1];
+    assert.match(updated, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/);
+    await page.getByLabel("Social image").fill("./assets/card.png");
+    const aliases = page.getByRole("group", { name: "Old URLs" });
+    await aliases.getByLabel("Old URL to redirect here").fill("/ja/posts/old-guide/");
+    await aliases.getByRole("button", { name: "Add" }).click();
+    await aliases.getByRole("listitem").filter({ hasText: "/ja/posts/old-guide/" }).waitFor();
+
+    await page.locator(".ProseMirror p").click();
+    await page.getByRole("button", { name: "Quote" }).click();
+
+    // A field the form cannot show is left to the YAML editor.
+    await page.locator("#metadata summary").click();
+    const edited = await yaml.inputValue();
+    await yaml.fill(edited.replace("slug: reading-guide", "slug: [a]"));
+    await page.getByText("Edit slug in the front matter YAML.").waitFor();
+    assert.equal(await page.getByLabel("URL slug").isDisabled(), true);
+    await yaml.fill(edited);
+    assert.equal(await page.getByLabel("URL slug").isDisabled(), false);
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    assert.equal(await readFile(path.join(repo, article), "utf-8"), [
+      "---", "title: ガイドの読み方", "slug: reading-guide", "# When it first appeared",
+      'publishedAt: "2026-09-20T08:00:00+09:00"', `updatedAt: "${updated}"`, "lead: 短いリード。",
+      'ogImage: "./assets/card.png"', 'aliases: ["/ja/posts/old-guide/"]', "---", "", "> Body text", "",
+    ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

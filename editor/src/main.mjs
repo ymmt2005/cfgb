@@ -5,9 +5,11 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { callCommand } from "@milkdown/kit/utils";
 import {
-  toggleEmphasisCommand, toggleStrongCommand, wrapInBulletListCommand, wrapInHeadingCommand,
+  createCodeBlockCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, wrapInBlockquoteCommand,
+  wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
 import { createPatch } from "diff";
+import { now, readFields, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderPreview } from "./preview.mjs";
 import { joinArticle, splitArticle } from "./source.mjs";
@@ -28,11 +30,17 @@ const revisions = new Map();
 const isLocal = () => session?.mode === "local";
 const changes = new Map();
 const assets = new Map();
+// Milkdown sets each command's key when an editor starts, so look it up on use.
 const formats = {
-  heading: [wrapInHeadingCommand.key, 2],
-  bold: [toggleStrongCommand.key],
-  italic: [toggleEmphasisCommand.key],
-  list: [wrapInBulletListCommand.key],
+  heading2: [wrapInHeadingCommand, 2],
+  heading3: [wrapInHeadingCommand, 3],
+  bold: [toggleStrongCommand],
+  italic: [toggleEmphasisCommand],
+  code: [toggleInlineCodeCommand],
+  list: [wrapInBulletListCommand],
+  ordered: [wrapInOrderedListCommand],
+  quote: [wrapInBlockquoteCommand],
+  codeBlock: [createCodeBlockCommand],
 };
 
 async function api(path, body) {
@@ -83,9 +91,10 @@ function showDraft() {
 async function run(action) {
   if (busy) return;
   busy = true;
-  const tools = $("writing-tools");
+  // The page's text and settings stay unchanged while an action runs.
+  const tools = [$("writing-tools"), $("inspector")];
   const focused = document.activeElement;
-  tools.inert = true;
+  for (const element of tools) element.inert = true;
   try { await action(); }
   catch (error) {
     if (error.status === 409) {
@@ -96,8 +105,8 @@ async function run(action) {
   }
   finally {
     busy = false;
-    tools.inert = false;
-    if (tools.contains(focused) && document.activeElement === document.body) focused.focus();
+    for (const element of tools) element.inert = false;
+    if (tools.some((element) => element.contains(focused)) && document.activeElement === document.body) focused.focus();
   }
 }
 
@@ -171,6 +180,7 @@ async function open(lang, { remember = true } = {}) {
   initial = splitArticle(opened, isArticle());
   if (initial.incomplete) sourceMode = true;
   $("writing-tools").hidden = false;
+  $("page-title").hidden = true;
   $("metadata").hidden = sourceMode || !initial.opening;
   $("yaml").value = initial.yaml ?? "";
   $("source-toggle").setAttribute("aria-pressed", String(sourceMode));
@@ -194,7 +204,6 @@ async function open(lang, { remember = true } = {}) {
       return;
     }
   }
-  $("page-title").textContent = group.split("/").at(-1);
   $("languages").replaceChildren(...Object.keys(session.index.locales).map((lang) => {
     const button = document.createElement("button");
     button.textContent = language(lang) + (kind.locales.has(lang) ? "" : " +");
@@ -209,8 +218,94 @@ async function open(lang, { remember = true } = {}) {
   if (comparison !== locale && kind.locales.has(comparison)) $("compare").value = comparison;
   $("refresh").disabled = false;
   drawPages();
+  drawFields();
   await drawTopics();
-  await showPreview();
+  if (!$("preview-panel").hidden) await showPreview();
+}
+
+// The settings form and the title and lead above the body show the front
+// matter YAML, and each edit rewrites only its field there.
+const hasSettings = () => !sourceMode && Boolean(initial?.opening) && isArticle();
+const TIME_FIELDS = { publishedAt: "published", updatedAt: "updated" };
+
+function drawFields({ keep } = {}) {
+  const shown = hasSettings();
+  $("heading").hidden = $("fields").hidden = !shown;
+  $("settings-note").textContent = !group ? "Select a page to see its settings."
+    : !isArticle() ? "This page has no settings."
+      : sourceMode ? "The settings are in the front matter at the top of the Markdown source."
+        : !initial?.opening ? "This article has no front matter." : "";
+  if (!shown) return;
+  const fields = readFields($("yaml").value);
+  const set = (id, value) => { if ($(id) !== keep) $(id).value = value ?? ""; };
+  const unreadable = [];
+  for (const [key, id] of [["title", "title-field"], ["lead", "lead-field"], ["slug", "slug"], ["ogImage", "og-image"]]) {
+    const value = fields?.[key];
+    $(id).disabled = value === null || value === undefined;
+    if (fields && value === null) unreadable.push(key);
+    set(id, value);
+  }
+  for (const [key, id] of Object.entries(TIME_FIELDS)) {
+    const value = fields?.[key];
+    const parts = value ? splitTime(value) : { local: "", offset: "" };
+    for (const part of [id, id + "-offset", id + "-now"]) $(part).disabled = !parts;
+    if (key === "updatedAt") $("updated-clear").disabled = !parts;
+    if (fields && !parts) unreadable.push(key);
+    set(id, parts?.local);
+    set(id + "-offset", parts?.offset);
+  }
+  const aliases = fields?.aliases;
+  $("alias-new").disabled = $("alias-add").disabled = !aliases;
+  if (fields && !aliases) unreadable.push("aliases");
+  $("alias-list").replaceChildren(...(aliases ?? []).map((alias) => {
+    const item = document.createElement("li");
+    item.append(alias);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove ${alias}`);
+    remove.onclick = () => changeField("aliases", aliases.filter((other) => other !== alias));
+    item.append(remove);
+    return item;
+  }));
+  $("fields-note").textContent = !fields ? "The editor cannot read the front matter; edit it as YAML."
+    : unreadable.length ? `Edit ${unreadable.join(", ")} in the front matter YAML.` : "";
+  $("heading-note").textContent = fields && (fields.title === null || fields.lead === null)
+    ? "Edit the title or lead in the front matter YAML." : "";
+  $("slug-prefix").textContent = `/${locale}/posts/`;
+  const slug = fields?.slug;
+  $("address").textContent = slug ? `/${locale}/posts/${slug}/` : session.index.entries[file()]?.url ?? "";
+  countLead();
+}
+
+// Characters for Japanese and Chinese, words otherwise, with the length the
+// writing guide suggests for Japanese and English.
+function countLead() {
+  const text = $("lead-field").value.trim();
+  const characters = /^(?:ja|zh)\b/.test(locale);
+  const count = characters ? [...text.replace(/\s+/g, "")].length : text ? text.split(/\s+/).length : 0;
+  const advice = { ja: "about 160–320 reads well", en: "about 50–100 reads well" }[locale];
+  $("lead-count").textContent = `${count} ${characters ? "characters" : "words"}${advice ? ` · ${advice}` : ""}`;
+}
+
+function changeField(key, value, { keep } = {}) {
+  try {
+    $("yaml").value = setField($("yaml").value, key, value);
+  } catch (error) {
+    $("fields-note").textContent = error.message;
+    return;
+  }
+  capture();
+  drawFields({ keep });
+}
+
+function changeTime(key) {
+  const id = TIME_FIELDS[key];
+  const local = $(id).value;
+  // A picker without seconds still writes them, as the writing guide does.
+  const time = local.length === 16 ? local + ":00" : local;
+  const offset = $(id + "-offset").value.trim() || now().slice(19);
+  changeField(key, time ? time + offset : "");
 }
 
 // The topics file text at the loaded head, or null if the editor cannot
@@ -294,20 +389,49 @@ async function showPreview() {
   $("diagnostics").textContent = diagnostics.join(" · ");
 }
 
+// Pages by section: articles by year, then the home page, About and the side
+// column, each with the languages it is written in.
+function pageLabel(path) {
+  const root = session.index.contentRoot;
+  const relative = root && root !== "." ? path.slice(root.length + 1) : path;
+  const parts = relative.split("/");
+  if (parts[0] === "posts" && parts.length === 3) return { section: parts[1], name: parts[2], relative };
+  const name = { home: "Home", aside: "Side column", "pages/about": "About" }[relative];
+  return { section: "Site pages", name: name ?? relative, relative };
+}
+
 function drawPages() {
   const filter = $("filter").value.toLowerCase();
-  $("pages").replaceChildren(...[...groups.keys()].sort().filter((path) => path.toLowerCase().includes(filter)).map((path) => {
-    const button = document.createElement("button");
-    const root = session.index.contentRoot;
-    button.textContent = root && root !== "." ? path.slice(root.length + 1) : path;
-    if (path === group) button.setAttribute("aria-current", "true");
-    button.onclick = () => run(async () => {
-      capture();
-      initial = undefined;
-      group = path;
-      await open(groups.get(path).locales.has(locale) ? locale : groups.get(path).locales.values().next().value);
-    });
-    return button;
+  const sections = new Map();
+  const pages = [...groups.keys()].map((path) => ({ path, ...pageLabel(path) }))
+    .filter(({ name, relative }) => `${relative}\n${name}`.toLowerCase().includes(filter))
+    // Newest year first, then by name; site pages last.
+    .sort((a, b) => (a.section === "Site pages") - (b.section === "Site pages") ||
+      b.section.localeCompare(a.section) || a.name.localeCompare(b.name));
+  for (const page of pages) {
+    if (!sections.has(page.section)) sections.set(page.section, []);
+    sections.get(page.section).push(page);
+  }
+  $("pages").replaceChildren(...[...sections].flatMap(([section, items]) => {
+    const heading = document.createElement("h2");
+    heading.textContent = section;
+    return [heading, ...items.map(({ path, name, relative }) => {
+      const button = document.createElement("button");
+      button.title = relative;
+      const languages = document.createElement("span");
+      languages.className = "languages";
+      languages.textContent = Object.keys(session.index.locales).filter((lang) => groups.get(path).locales.has(lang)).join(" · ");
+      button.append(name, languages);
+      if (path === group) button.setAttribute("aria-current", "true");
+      button.onclick = () => run(async () => {
+        capture();
+        status("");
+        initial = undefined;
+        group = path;
+        await open(groups.get(path).locales.has(locale) ? locale : groups.get(path).locales.values().next().value);
+      });
+      return button;
+    })];
   }));
 }
 
@@ -326,7 +450,47 @@ async function addImage(image) {
 }
 
 $("filter").oninput = drawPages;
-$("yaml").addEventListener("input", () => { drawTopics().catch((error) => status(error.message)); });
+$("yaml").addEventListener("input", () => {
+  drawFields();
+  drawTopics().catch((error) => status(error.message));
+});
+$("fields").onsubmit = (event) => event.preventDefault();
+for (const [key, id] of [["title", "title-field"], ["lead", "lead-field"], ["slug", "slug"], ["ogImage", "og-image"]]) {
+  $(id).addEventListener("input", () => changeField(key, $(id).value, { keep: $(id) }));
+}
+// The title and the lead are one paragraph each.
+for (const id of ["title-field", "lead-field"]) {
+  $(id).addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
+}
+for (const [key, id] of Object.entries(TIME_FIELDS)) {
+  $(id).onchange = $(id + "-offset").onchange = () => changeTime(key);
+  $(id + "-now").onclick = () => changeField(key, now());
+}
+$("updated-clear").onclick = () => changeField("updatedAt", "");
+function addAlias() {
+  const alias = $("alias-new").value.trim();
+  const aliases = readFields($("yaml").value)?.aliases;
+  if (!alias || !aliases) return;
+  if (!aliases.includes(alias)) changeField("aliases", [...aliases, alias]);
+  $("alias-new").value = "";
+}
+$("alias-add").onclick = addAlias;
+$("alias-new").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addAlias();
+});
+function selectPanel(preview) {
+  $("settings-tab").setAttribute("aria-selected", String(!preview));
+  $("preview-tab").setAttribute("aria-selected", String(preview));
+  $("settings").hidden = preview;
+  $("preview-panel").hidden = !preview;
+}
+$("settings-tab").onclick = () => selectPanel(false);
+$("preview-tab").onclick = () => {
+  selectPanel(true);
+  if (group) void run(showPreview);
+};
 // Add on an explicit action: arrow keys on a closed select fire change.
 $("topic-pick").onclick = () => run(async () => {
   const id = $("topic-add").value;
@@ -405,7 +569,10 @@ $("milkdown").addEventListener("drop", (event) => {
 }, true);
 for (const button of document.querySelectorAll("[data-format]")) {
   button.onmousedown = (event) => event.preventDefault();
-  button.onclick = () => editing?.editor.action(callCommand(...formats[button.dataset.format]));
+  button.onclick = () => {
+    const [command, payload] = formats[button.dataset.format];
+    editing?.editor.action(callCommand(command.key, payload));
+  };
 }
 
 // The topics file change for the page under review: the new topics any of
@@ -558,9 +725,10 @@ $("reload").onclick = () => run(async () => {
     group = locale = initial = undefined;
     $("writing-tools").hidden = true;
     $("refresh").disabled = true;
-    $("page-title").textContent = "Select a page";
+    $("page-title").hidden = false;
     $("preview").removeAttribute("srcdoc");
     drawPages();
+    drawFields();
   }
   status(isLocal()
     ? "Reloaded files from disk. Review the diff before saving your edits."

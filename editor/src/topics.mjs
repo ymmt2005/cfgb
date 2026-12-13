@@ -1,8 +1,7 @@
-import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { eolOf, frontMatter, quoted } from "./frontmatter.mjs";
 
 export const EDIT_TOPICS_YAML = "Edit the topics in the front matter YAML.";
-
-const eolOf = (text) => text.match(/\r?\n/)?.[0] ?? "\n";
 
 // Plain words, which every YAML reader takes as the same string. cfgb build's
 // decoder differs from this editor's on numbers such as 0b101 or 1_000 and on
@@ -12,9 +11,7 @@ const plainWord = (value) => /^\p{L}[\p{L}\p{N}_-]*$/u.test(value) &&
 
 // A string as a YAML scalar that is safe in flow and block context.
 function scalar(value) {
-  if (plainWord(value)) return value;
-  const doc = new Document(value);
-  return doc.toString({ lineWidth: 0, defaultStringType: "QUOTE_DOUBLE", defaultKeyType: "QUOTE_DOUBLE" }).trimEnd();
+  return plainWord(value) ? value : quoted(value);
 }
 
 // Topic IDs and their names, as listed in the topics file. The value is null
@@ -62,12 +59,6 @@ export function addTopic(text, id, names) {
       [...before].some(([key, value]) => JSON.stringify(after.get(key)) !== JSON.stringify(value)))
     throw new Error("The editor cannot add to this topics file.");
   return result;
-}
-
-function frontMatter(yaml) {
-  const doc = parseDocument(yaml);
-  if (doc.errors.length || !(isMap(doc.contents) || doc.contents === null)) return null;
-  return doc;
 }
 
 function topicsOf(doc) {
