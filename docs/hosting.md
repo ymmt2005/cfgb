@@ -1,7 +1,8 @@
 # Publishing
 
 `cfgb build` renders the site. The output can go to any static host, or
-`cfgb deploy` can upload it to Cloudflare Workers.
+`cfgb deploy` can upload it to Cloudflare Workers, from
+[GitHub Actions](#github-actions) or [Workers Builds](#workers-builds).
 
 ## Building
 
@@ -49,28 +50,14 @@ The image has a build provenance attestation. Check it with
 Unlike the release, an image tag can be rebuilt, for example to pick up fixes
 in the Node.js base image. To use exactly the image you checked, refer to it by
 digest: `ghcr.io/ymmt2005/cfgb:<tag>@sha256:<digest>`.
+`docker buildx imagetools inspect ghcr.io/ymmt2005/cfgb:<tag>` prints the
+digest.
 
-In GitHub Actions, run the job in the image. A [deploy](#deploying) must run in
-the same container as its build:
-
-```yaml
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    container: ghcr.io/ymmt2005/cfgb:<tag>
-    steps:
-      - uses: actions/checkout@v7
-      - run: cfgb build --force --out dist
-      - run: cfgb deploy --from dist
-        env:
-          CFGB_CF_WORKER_NAME: my-blog
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-```
-
-With `docker run`, chain them in one container:
+A [deploy](#deploying) or [preview](#previewing) must run in the same container
+as its build, so chain them:
 `docker run ... --entrypoint sh <image> -c 'cfgb build --force --out dist && cfgb deploy --from dist'`.
-Workers Builds uses its own build image; see [Workers Builds](#workers-builds).
+[GitHub Actions](#github-actions) shows a complete workflow. Workers Builds
+uses its own build image; see [Workers Builds](#workers-builds).
 
 ## Static hosts
 
@@ -143,6 +130,135 @@ after the build. Before uploading, it checks that:
 Run `deploy` in the same environment as `build`, soon after it: the build
 leaves its upload tools in a temporary directory, and the upload removes them.
 Copying `dist/` to another machine and deploying there is not supported yet.
+
+## GitHub Actions
+
+A workflow in the blog repository can deploy the production branch and upload
+each pull request as a [private preview](#private-previews). Set up the
+[Worker](#setting-up) and, for previews, [Access](#setting-up-access) first.
+
+### Repository settings
+
+In **Settings → Secrets and variables → Actions**, add these repository
+variables:
+
+| Variable | Value |
+| --- | --- |
+| `CFGB_CF_WORKER_NAME` | The Worker name |
+| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account ID |
+
+In **Settings → Environments**, create an environment named `production`,
+limited to the production branch under **Deployment branches and tags**, and
+one named `preview`. Add the [API tokens](#api-tokens) and the Access service
+token as environment secrets:
+
+| Secret | `production` | `preview` | Value |
+| --- | :---: | :---: | --- |
+| `CLOUDFLARE_API_TOKEN` | ✓ | ✓ | The deploy token in `production`; the preview upload token in `preview` |
+| `CFGB_CF_ACCESS_API_TOKEN` | | ✓ | The Access check token |
+| `CFGB_CF_ACCESS_CLIENT_ID` | | ✓ | The service token's client ID |
+| `CFGB_CF_ACCESS_CLIENT_SECRET` | | ✓ | The service token's client secret |
+
+Environment secrets reach only the jobs that name the environment. Since
+`production` accepts only the production branch, a pull request cannot use the
+deploy token, even if it changes the workflow.
+
+### Workflow
+
+Save this as `.github/workflows/publish.yml`, replacing the image's tag and
+digest, and `main` if your production branch differs:
+
+```yaml
+name: Publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CFGB_IMAGE: ghcr.io/ymmt2005/cfgb:<tag>@sha256:<digest>
+
+# Queue runs rather than cancel them, so that an upload is never stopped
+# halfway.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and deploy
+        env:
+          CFGB_CF_WORKER_NAME: ${{ vars.CFGB_CF_WORKER_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/blog" \
+            --env CFGB_CF_WORKER_NAME --env CLOUDFLARE_ACCOUNT_ID --env CLOUDFLARE_API_TOKEN \
+            --entrypoint sh "$CFGB_IMAGE" -c 'cfgb build --force --out dist && cfgb deploy --from dist'
+
+  # Pull requests from forks get no secrets, so they are skipped.
+  preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: preview
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      # cfgb preview names the preview after the current branch.
+      - name: Name the branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: git checkout -B "$HEAD_REF"
+      - name: Build and upload the preview
+        env:
+          CFGB_CF_WORKER_NAME: ${{ vars.CFGB_CF_WORKER_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CFGB_CF_ACCESS_API_TOKEN: ${{ secrets.CFGB_CF_ACCESS_API_TOKEN }}
+          CFGB_CF_ACCESS_CLIENT_ID: ${{ secrets.CFGB_CF_ACCESS_CLIENT_ID }}
+          CFGB_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CFGB_CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/blog" \
+            --env CFGB_CF_WORKER_NAME --env CLOUDFLARE_ACCOUNT_ID --env CLOUDFLARE_API_TOKEN \
+            --env CFGB_CF_ACCESS_API_TOKEN --env CFGB_CF_ACCESS_CLIENT_ID --env CFGB_CF_ACCESS_CLIENT_SECRET \
+            --entrypoint sh "$CFGB_IMAGE" -c 'cfgb build --force --out dist && cfgb preview --from dist'
+```
+
+- **Branches:** `cfgb deploy` and `cfgb preview` read the current Git branch.
+  A pull request's run checks out a merge commit with no branch by default, so
+  the preview job checks out the pull request's own commit and names its
+  branch. The preview then gets the branch's [URL](#previewing).
+- **One container per upload:** each job builds and uploads in the same
+  `docker run`, because the upload reuses tools that the build leaves in the
+  container. `--user` lets CFGB write `dist/` and read the checkout as the
+  runner's user.
+- **Queues:** runs of the same branch wait for each other. The production
+  branch and each pull request have separate queues, so a production deploy
+  can turn off preview URLs while a preview is checking them; re-run a preview
+  that fails while production is deploying.
+- **First runs:** the first production deploy creates the Worker, so it needs
+  the deploy token's Admin permission, and previews fail with
+  `E_PREVIEW_ACCESS` until it has run.
+- **Upgrading:** change `CFGB_IMAGE` to the new tag and its digest.
+
+To check links before publishing, build in a separate job first, as the example
+blog's
+[Pages workflow](https://github.com/ymmt2005/cfgb-example/blob/main/.github/workflows/pages.yml)
+does, and make the deploy and preview jobs depend on it with `needs`.
+
+Use either GitHub Actions or Workers Builds, not both. If the repository is
+connected to the Worker in its **Settings → Builds**, disconnect it so that
+pushes are not deployed twice.
 
 ## Workers Builds
 
@@ -224,8 +340,7 @@ so only trusted people should be able to push branches to it.
 `cfgb preview` uploads a branch as a Worker preview and refuses to do so unless
 Cloudflare Access protects it. The Worker must already exist, so deploy the
 production site first, and it needs a `workers.dev` subdomain or a custom
-preview domain for the preview URLs. With Workers Builds, a branch pushed
-before the first production deploy fails its preview with
+preview domain for the preview URLs. A preview before the first production deploy fails with
 `E_PREVIEW_ACCESS`. Each branch keeps its own preview URL. Previews
 allow articles dated in the future, and still require leads.
 
@@ -235,11 +350,15 @@ CFGB checks Access but does not configure it. In Cloudflare Zero Trust:
 
 1. Create an Access service token for CFGB's checks.
 2. Create a self-hosted Access application whose destination is the Worker's
-   previews (the `preview_worker` destination type, for this Worker).
+   previews (the `preview_worker` destination type, for this Worker). In the
+   dashboard, add a Workers destination, select the Worker, and choose its
+   preview URLs.
 3. Give it an Allow policy for the people who review drafts, and a Service
    Auth policy that accepts the service token. Do not add Bypass policies.
+4. Save the application. Until it is saved, previews fail with
+   `E_PREVIEW_ACCESS`.
 
-Previews then need three more build secrets:
+Previews then need three more secrets:
 
 | Variable | Value |
 | --- | --- |
@@ -291,6 +410,7 @@ R2.
 | Token | Permissions |
 | --- | --- |
 | Deploy (`CLOUDFLARE_API_TOKEN`) | Account → Workers → Edit, and Zone → Workers Routes → Edit for the site's zone. The first deploy creates the Worker and its custom domain, so it needs Workers → Admin instead of Edit; lower it to Edit afterwards. |
+| Preview upload (`CLOUDFLARE_API_TOKEN` in the `preview` environment of [GitHub Actions](#github-actions)) | Account → Workers → Edit. A separate token keeps the zone permission away from branches that are not reviewed yet. |
 | Access check (`CFGB_CF_ACCESS_API_TOKEN`) | Account → Access: Apps and Policies → Read. Add Access: Groups → Read when a Service Auth policy uses a group, and Access: Service Tokens → Read when a policy names the service token by ID. |
 
 Workers → Edit replaces the legacy Workers Scripts → Edit. Grant it on the
@@ -299,9 +419,7 @@ once it exists, and Cloudflare's per-Worker roles do not cover custom domains.
 Limit zone permissions to the site's zone.
 
 Keep tokens in the secret store of whatever runs the command; never commit them
-or put them in `cfgb.yaml`. The Access check token's permissions follow
-Cloudflare's documentation and have not yet been confirmed against a live
-Worker.
+or put them in `cfgb.yaml`.
 
 ## Exit codes
 
