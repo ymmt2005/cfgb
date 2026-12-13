@@ -89,9 +89,11 @@ function markWords(before, after) {
 }
 
 function marked(node, className) {
-  // A removed style sheet would still style the page; show its source.
-  if (className === "cfgb-removed" && node.nodeType === Node.ELEMENT_NODE) {
-    for (const style of node.matches("style") ? [node] : node.querySelectorAll("style")) {
+  // Scripts and templates are not shown, and a removed style sheet would still
+  // style the page; show their source instead.
+  const hidden = className === "cfgb-removed" ? "style, script, template" : "script, template";
+  if (className !== "cfgb-changed" && node.nodeType === Node.ELEMENT_NODE) {
+    for (const style of node.matches(hidden) ? [node] : node.querySelectorAll(hidden)) {
       const source = document.createElement("pre");
       source.className = "cfgb-source";
       source.textContent = style.outerHTML;
@@ -110,11 +112,13 @@ function marked(node, className) {
 }
 
 // The new body's rendered HTML with the changes from the old one marked, and
-// long runs of unchanged blocks folded to keep the changes in view.
-export function bodyDiff(beforeHTML, afterHTML) {
+// long runs of unchanged blocks folded to keep the changes in view. Blocks
+// are compared as HTML after same, which can remove differences that are not
+// changes.
+export function bodyDiff(beforeHTML, afterHTML, same = (html) => html) {
   const before = blocks(beforeHTML);
   const after = blocks(afterHTML);
-  const parts = diffArrays(before.map(outer), after.map(outer));
+  const parts = diffArrays(before.map((node) => same(outer(node))), after.map((node) => same(outer(node))));
   const rows = [];
   let b = 0;
   let a = 0;
@@ -157,6 +161,11 @@ export function bodyDiff(beforeHTML, afterHTML) {
     while (index < shown.length && !shown[index]) index++;
     const count = index - start;
     html.push(`<p class="cfgb-skip">${count} unchanged ${count === 1 ? "block" : "blocks"}</p>`);
+    // Folded style sheets still style the page.
+    for (const { node } of rows.slice(start, index)) {
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      for (const style of node.matches("style") ? [node] : node.querySelectorAll("style")) html.push(style.outerHTML);
+    }
   }
   return html.join("");
 }

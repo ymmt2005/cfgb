@@ -1,4 +1,4 @@
-import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { Document, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 
 // The text's first line break, or a newline.
 export const eolOf = (text) => text.match(/\r?\n/)?.[0] ?? "\n";
@@ -169,12 +169,20 @@ const display = (value) => value === undefined ? undefined : typeof value === "s
 // The front matter entries that differ, by key in their new order, then the
 // removed ones. Null when either side is not YAML the editor can read.
 // Scalars are compared as text, as cfgb build reads the settings, so
-// `slug: 2024` and `slug: "2024"` are the same while `1e3` and `1000` differ.
+// `slug: 2024` and `slug: "2024"` are the same while `1e3` and `1000` differ;
+// a plain null, such as `lead: ~`, is empty text, unlike `lead: "null"`.
 // Values that would look the same in a table, or empty, are shown as JSON.
 export function fieldChanges(beforeYAML, afterYAML) {
   const beforeDoc = frontMatter(beforeYAML ?? "", { schema: "failsafe" });
   const afterDoc = frontMatter(afterYAML ?? "", { schema: "failsafe" });
   if (!beforeDoc || !afterDoc) return null;
+  for (const doc of [beforeDoc, afterDoc]) {
+    visit(doc, {
+      Scalar(place, node) {
+        if (place !== "key" && node.type === "PLAIN" && /^(?:~|null|Null|NULL)$/.test(node.source)) node.value = "";
+      },
+    });
+  }
   const before = beforeDoc.toJS() ?? {};
   const after = afterDoc.toJS() ?? {};
   const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])];

@@ -748,14 +748,15 @@ async function renderedChange(path, before, after) {
   }
   const options = { index: session.index, source: path, head: session.head, draftAssets: assets };
   const [{ html: oldHTML, diagnostics: oldDiagnostics }, { html: newHTML, diagnostics: newDiagnostics }] = await Promise.all([
-    before ? renderBody(old.body, options) : { html: "", diagnostics: [] },
-    renderBody(edited.body, options),
+    before ? renderBody(old.body, { ...options, diagramPrefix: "review-old-diagram" }) : { html: "", diagnostics: [] },
+    renderBody(edited.body, { ...options, diagramPrefix: "review-new-diagram" }),
   ]);
   // The renderer's diagnostics, such as an image it could not load, explain
   // differences that are not edits.
   const diagnostics = [...new Set([...oldDiagnostics, ...newDiagnostics])];
   if (diagnostics.length) rendered.append(note(diagnostics.join(" · ")));
-  const html = bodyDiff(oldHTML, newHTML);
+  // The versions' diagram IDs differ only in their prefixes.
+  const html = bodyDiff(oldHTML, newHTML, (block) => block.replaceAll("review-old-diagram-", "review-new-diagram-"));
   const frame = document.createElement("iframe");
   frame.title = `Rendered changes in ${path}`;
   frame.sandbox = "";

@@ -108,6 +108,10 @@ test("the review lists the settings that changed, as cfgb build reads them", () 
   assert.deepEqual(fieldChanges("lead: |\n  x\n", "lead: >-\n  x\n"), [{ key: "lead", before: '"x\\n"', after: '"x"' }]);
   assert.deepEqual(fieldChanges('topics: ["a, b"]\n', "topics: a, b\n"), [{ key: "topics", before: '["a, b"]', after: '"a, b"' }]);
   assert.deepEqual(fieldChanges("title: T\n", "title: T\naliases: []\n"), [{ key: "aliases", before: undefined, after: "[]" }]);
+  // A plain null is empty text, as cfgb build reads it.
+  assert.deepEqual(fieldChanges("lead: null\n", 'lead: "null"\n'), [{ key: "lead", before: '""', after: "null" }]);
+  assert.deepEqual(fieldChanges("lead: ~\ntopics: [Null, a]\n", 'lead: ""\ntopics: ["", a]\n'), []);
+  assert.deepEqual(fieldChanges("null: x\n", "null: y\n"), [{ key: "null", before: "x", after: "y" }]);
   assert.equal(fieldChanges("title: [\n", "title: T\n"), null);
   assert.equal(fieldChanges("- a\n", "title: T\n"), null);
 });
