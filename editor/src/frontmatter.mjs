@@ -12,11 +12,8 @@ export function frontMatter(yaml) {
 }
 
 // A string as a double-quoted YAML scalar on one line, which every YAML
-// reader takes as the same string. JSON's escapes are YAML's; the characters
-// that YAML 1.1 readers take as line breaks are escaped too.
-export function quoted(value) {
-  return JSON.stringify(value).replace(/[\u0085\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-}
+// reader takes as the same string: JSON's escapes are YAML's.
+export const quoted = (value) => JSON.stringify(value);
 
 // Words that some YAML readers take as a boolean or null.
 export const specialWord = (value) => /^(?:y|n|yes|no|on|off|true|false|null)$/i.test(value);
@@ -84,13 +81,21 @@ function entryText(key, value, eol, written) {
     const doc = new Document({ lead: value });
     doc.get("lead", true).type = "BLOCK_FOLDED";
     const text = doc.toString({ lineWidth: 80 }).replace(/\n$/, "");
-    if (text.startsWith("lead: >") && frontMatter(text)?.toJS()?.lead === value) return text.replaceAll("\n", eol);
+    if (text.startsWith("lead: >")) return text.replaceAll("\n", eol);
   }
   return `${key}: ${quoted(value)}`;
 }
 
-const sameData = (a, b) => JSON.stringify(Object.entries(a).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0)) ===
-  JSON.stringify(Object.entries(b).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
+// Whether two mappings hold the same data. A value that refers to itself
+// through an alias is never the same.
+const sameData = (a, b) => {
+  try {
+    return entriesJSON(a) === entriesJSON(b);
+  } catch {
+    return false;
+  }
+};
+const entriesJSON = (data) => JSON.stringify(Object.entries(data).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
 
 // Replace one field of the front matter YAML, keeping the rest of the text.
 // A list is written as a flow list, keeping the written form of the items it
@@ -145,7 +150,7 @@ export function splitTime(value) {
 const pad = (n) => String(n).padStart(2, "0");
 
 // The browser's time zone offset at a time, in RFC 3339.
-export function offset(date = new Date()) {
+export function offset(date) {
   const minutes = -date.getTimezoneOffset();
   return minutes === 0 ? "Z"
     : `${minutes > 0 ? "+" : "-"}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;

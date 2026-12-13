@@ -474,7 +474,9 @@ for (const [key, id] of Object.entries(TEXT_FIELDS)) {
     if ($(id).value) changeField(key, $(id).value, { keep: $(id) });
     else countLead();
   });
-  $(id).addEventListener("change", () => { if (!$(id).value) changeField(key, ""); });
+  // Not change: typing a value and deleting it again within one visit to the
+  // field fires none, but the value was written while typing.
+  $(id).addEventListener("blur", () => { if (!$(id).value) changeField(key, ""); });
 }
 // The title and the lead are one paragraph each. Enter still confirms text
 // being composed with an input method.

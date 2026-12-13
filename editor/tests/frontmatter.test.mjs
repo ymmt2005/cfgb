@@ -84,3 +84,11 @@ test("leads that a folded block cannot hold are quoted, and blank lines are kept
   assert.equal(setField("lead: >-\n  text\n\n# trailing\n", "lead", "New"), "lead: New\n\n# trailing\n");
   assert.equal(setField("aliases:\n  - /a/\n\nslug: s\n", "aliases", []), "\nslug: s\n");
 });
+
+test("quoted text is JSON, and self-referring front matter is left alone", () => {
+  for (const value of ["a\u0085b", "a\u2028b", "tab\there", "\u0007"]) {
+    assert.equal(setField("", "title", "x" + value + ":"), `title: ${JSON.stringify("x" + value + ":")}\n`);
+    assert.equal(readFields(setField("", "title", "x" + value + ":")).title, "x" + value + ":");
+  }
+  assert.throws(() => setField("x: &a [*a]\ntitle: T\n", "title", "U"), /^Error: Edit title in the front matter YAML\.$/);
+});

@@ -549,7 +549,9 @@ test("the settings form and the title and lead rewrite only their front matter f
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
-    const page = await browser.newPage();
+    // A zone with daylight saving time, so that a date's offset can differ
+    // from today's.
+    const page = await browser.newPage({ timezoneId: "America/New_York" });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
@@ -616,22 +618,47 @@ test("the settings form and the title and lead rewrite only their front matter f
     assert.equal(await page.locator("#address").textContent(), "/ja/posts/reading-guide/");
     await lead.fill("短いリード。");
     assert.match(await page.locator("#lead-count").textContent(), /^6 characters/);
-    // Without an offset, a time takes the browser's.
+    // Without an offset, a time takes the browser's on that date.
     const zone = page.getByLabel("Published time zone offset");
-    await zone.fill("");
-    await page.getByLabel("Published date and time").fill("2026-09-20T08:00");
-    const browserZone = await page.evaluate(() => {
-      const minutes = -new Date(2026, 8, 20, 8).getTimezoneOffset();
-      const pad = (n) => String(n).padStart(2, "0");
-      return minutes === 0 ? "Z" : `${minutes > 0 ? "+" : "-"}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
-    });
-    assert.match(await yaml.inputValue(), new RegExp(`\npublishedAt: "2026-09-20T08:00:00${browserZone.replace("+", "\\+")}"\n`));
+    for (const [date, expected] of [["2026-01-15", "-05:00"], ["2026-09-20", "-04:00"]]) {
+      await zone.fill("+09:00");
+      await zone.dispatchEvent("change");
+      await page.getByLabel("Published date and time").fill(`${date}T08:00`);
+      assert.match(await yaml.inputValue(), new RegExp(`\npublishedAt: "${date}T08:00:00\\+09:00"\n`));
+      await zone.fill("");
+      await zone.dispatchEvent("change");
+      assert.match(await yaml.inputValue(), new RegExp(`\npublishedAt: "${date}T08:00:00${expected}"\n`));
+    }
     await zone.fill("+09:00");
     await zone.dispatchEvent("change");
     await page.getByRole("group", { name: "Updated" }).getByRole("button", { name: "Now" }).click();
     const updated = (await yaml.inputValue()).match(/\nupdatedAt: "([^"]+)"\n/)[1];
     assert.match(updated, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/);
-    await page.getByLabel("Social image").fill("./assets/card.png");
+    // A field left empty removes its entry.
+    const social = page.getByLabel("Social image");
+    await social.fill("./assets/old.png");
+    assert.match(await yaml.inputValue(), /\nogImage: \.\/assets\/old\.png\n/);
+    await social.fill("");
+    await social.press("Tab");
+    assert.doesNotMatch(await yaml.inputValue(), /ogImage/);
+    await social.fill("./assets/card.png");
+    // Enter confirms text composed with an input method, and is kept out of
+    // the title otherwise.
+    const enter = (isComposing) => title.evaluate((field, isComposing) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", isComposing, cancelable: true, bubbles: true });
+      field.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, isComposing);
+    assert.equal(await enter(true), false);
+    assert.equal(await enter(false), true);
+    // A time the pickers cannot show disables them.
+    const written = await yaml.inputValue();
+    await page.locator("#metadata").evaluate((details) => { details.open = true; });
+    await yaml.fill(written.replace(/\nupdatedAt: [^\n]+\n/, "\nupdatedAt: 2026-09-19\n"));
+    await page.getByText("Edit updatedAt in the front matter YAML.").waitFor();
+    assert.equal(await page.getByLabel("Updated date and time").isDisabled(), true);
+    await yaml.fill(written);
+    assert.equal(await page.getByLabel("Updated date and time").isDisabled(), false);
     const aliases = page.getByRole("group", { name: "Old URLs" });
     await aliases.getByLabel("Old URL to redirect here").fill("/ja/posts/old-guide/");
     await aliases.getByRole("button", { name: "Add" }).click();
@@ -641,7 +668,6 @@ test("the settings form and the title and lead rewrite only their front matter f
     await page.getByRole("button", { name: "Quote" }).click();
 
     // A field the form cannot show is left to the YAML editor.
-    await page.locator("#metadata summary").click();
     const edited = await yaml.inputValue();
     await yaml.fill(edited.replace("slug: reading-guide", "slug: [a]"));
     await page.getByText("Edit slug in the front matter YAML.").waitFor();

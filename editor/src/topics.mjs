@@ -72,7 +72,7 @@ export function articleTopics(yaml) {
 export function setArticleTopics(yaml, topics) {
   try {
     return setField(yaml, "topics", topics);
-  } catch {
-    throw new Error(EDIT_TOPICS_YAML);
+  } catch (error) {
+    throw new Error(EDIT_TOPICS_YAML, { cause: error });
   }
 }
