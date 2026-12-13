@@ -104,19 +104,26 @@ jobs:
           exit 1
 
   # Build ghcr.io/<owner>/cfgb:<tag> for linux/amd64 and linux/arm64 from the
-  # published release's verified binaries. Rerunning the workflow run replaces
-  # the tag with a new build.
+  # published release's verified binaries. Each platform builds and is tested
+  # on a native runner. Rerunning the workflow run replaces the tag with a new
+  # build.
   image:
     needs: release
     if: needs.release.outputs.verify == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
     env:
       RELEASE_TAG: ${{ needs.release.outputs.tag }}
+      PLATFORM: linux/${{ matrix.arch }}
     steps:
       - name: Name the image
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
@@ -125,13 +132,14 @@ jobs:
       - name: Assemble the build context from the verified release
         env:
           GH_TOKEN: ${{ github.token }}
+          BINARY: cfgb-linux-${{ matrix.arch }}
         run: |
           set -euo pipefail
           gh release verify "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
           mkdir -p image/renderer
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir image \
-            --pattern cfgb-linux-amd64 --pattern cfgb-linux-arm64 --pattern toolchain-requirements.json
-          for asset in cfgb-linux-amd64 cfgb-linux-arm64 toolchain-requirements.json; do
+            --pattern "$BINARY" --pattern toolchain-requirements.json
+          for asset in "$BINARY" toolchain-requirements.json; do
             gh release verify-asset "$RELEASE_TAG" "image/$asset" --repo "$GITHUB_REPOSITORY"
           done
           # The binaries embed this commit's renderer; fill the npm cache from
@@ -154,21 +162,20 @@ jobs:
           path: cfgb-example
       - name: Put the example on its production branch
         run: git -C cfgb-example switch --create main
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Push without a tag, test that digest, then tag it: the tagged image is
-      # the one tested.
+      # Push without a tag and test that digest. The tag job then publishes
+      # exactly the tested digests.
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: image
           file: docker/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ env.PLATFORM }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           build-args: |
             NODE_VERSION=${{ env.NODE_VERSION }}
@@ -177,27 +184,63 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.release.outputs.tag }}
             org.opencontainers.image.licenses=Apache-2.0
-      - name: Test each platform offline
+      - name: Test the image offline
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: scripts/test-image.sh "$IMAGE@$DIGEST" "$PLATFORM" "$RELEASE_TAG" cfgb-example
+      - name: Record the tested digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          mkdir -p digests
+          echo "$DIGEST" > "digests/${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digest-${{ matrix.arch }}
+          path: digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Tag one multi-platform image made of the tested digests, and attest it.
+  image-tag:
+    needs: [release, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - name: Name the image
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: tag
+        name: Tag the tested images
+        run: |
           set -euo pipefail
-          for platform in linux/amd64 linux/arm64; do
-            scripts/test-image.sh "$IMAGE@$DIGEST" "$platform" "$RELEASE_TAG" cfgb-example
+          sources=()
+          for arch in amd64 arm64; do
+            digest="$(cat "digests/$arch")"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            sources+=("$IMAGE@$digest")
           done
-      - name: Tag the tested image
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          set -euo pipefail
-          docker buildx imagetools create --tag "$IMAGE:$RELEASE_TAG" "$IMAGE@$DIGEST"
-          tagged="$(docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" --format '{{json .Manifest.Digest}}')"
-          if [[ "$tagged" != "\"$DIGEST\"" ]]; then
-            echo "$IMAGE:$RELEASE_TAG is $tagged, not the tested $DIGEST" >&2
-            exit 1
-          fi
+          docker buildx imagetools create --tag "$IMAGE:$RELEASE_TAG" "${sources[@]}"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" --format '{{json .Manifest.Digest}}' | jq -er .)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ steps.tag.outputs.digest }}
           push-to-registry: true
