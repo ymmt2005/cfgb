@@ -128,3 +128,15 @@ test("the review lists the settings that changed, as cfgb build reads them", () 
 test("front matter whose values refer to themselves is not compared", () => {
   assert.equal(fieldChanges("topics: &a [*a]\n", "topics: [go]\n"), null);
 });
+
+test("a comment on a block value's first line stays when the value is written again", () => {
+  const long = "A lead that is long enough to be folded by the editor, since it goes over seventy-four characters.";
+  const folded = setField("title: T\nlead: Short # description\n", "lead", long);
+  assert.equal(setField(folded, "lead", `${long} More.`),
+    "title: T\nlead: >- # description\n  A lead that is long enough to be folded by the editor, since it goes over\n  seventy-four characters. More.\n");
+  assert.equal(setField(folded, "lead", "Short"), "title: T\nlead: Short # description\n");
+  assert.equal(setField("lead: |- # kept\r\n  Old\r\nslug: s\r\n", "lead", "New"), "lead: New # kept\r\nslug: s\r\n");
+  assert.equal(setField("topics: # tags\n  - a\n", "topics", ["a", "b"]), "topics: [a, b] # tags\n");
+  assert.equal(setField("lead: # description\n  Old\n", "lead", "New"), "lead: New # description\n");
+  assert.equal(setField("lead: \"Old # not a comment\n  text\"\n", "lead", "New"), "lead: New\n");
+});
