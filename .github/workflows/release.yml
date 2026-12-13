@@ -105,8 +105,8 @@ jobs:
 
   # Build ghcr.io/<owner>/cfgb:<tag> for linux/amd64 and linux/arm64 from the
   # published release's verified binaries. Each platform builds and is tested
-  # on a native runner: Node.js crashes under QEMU's arm64 emulation. Rerunning
-  # the workflow run replaces the tag with a new build.
+  # on a native runner. Rerunning the workflow run replaces the tag with a new
+  # build.
   image:
     needs: release
     if: needs.release.outputs.verify == 'true'
