@@ -8,10 +8,11 @@ import {
   createCodeBlockCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, wrapInBlockquoteCommand,
   wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
-import { fieldChanges, NOT_SET, now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
+import { fieldChanges, now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, renderPreview } from "./preview.mjs";
-import { bodyDiff, DIFF_CSS, sourceDiff } from "./review.mjs";
+import { bodyDiff, DIFF_CSS } from "./bodydiff.mjs";
+import { sourceDiff } from "./review.mjs";
 import { joinArticle, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
@@ -661,7 +662,7 @@ async function drawReview() {
     const heading = document.createElement("h3");
     const name = document.createElement("code");
     name.textContent = path;
-    const markdownFile = path.endsWith(".md") && path !== topicsPath();
+    const markdownFile = isLanguageFile(path);
     heading.append(markdownFile ? language(localeOf(path)) : encoding === "base64" ? "New image" : "Topics", name);
     section.append(heading);
     if (encoding === "base64") {
@@ -676,6 +677,18 @@ async function drawReview() {
       continue;
     }
     const before = originals.get(path) ?? "";
+    // The source diff compares lines, so it cannot show these.
+    const textNotes = [];
+    if (![endings(before), endings(content)].includes("none") && endings(before) !== endings(content)) textNotes.push(`Line endings change from ${endings(before)} to ${endings(content)}.`);
+    if (before && before.startsWith("\uFEFF") !== content.startsWith("\uFEFF")) {
+      textNotes.push(content.startsWith("\uFEFF") ? "A byte order mark is added." : "The byte order mark is removed.");
+    }
+    for (const text of textNotes) {
+      const note = document.createElement("p");
+      note.className = "note";
+      note.textContent = text;
+      section.append(note);
+    }
     const source = document.createElement("div");
     source.className = markdownFile ? "source" : "source always";
     if (markdownFile) section.append(await renderedChange(path, before, content));
@@ -684,7 +697,7 @@ async function drawReview() {
     sections.push(section);
   }
   $("diff").replaceChildren(...sections);
-  const languages = reviewed.filter(({ path }) => path.endsWith(".md") && path !== topicsPath()).length;
+  const languages = reviewed.filter(({ path }) => isLanguageFile(path)).length;
   const images = reviewed.filter(({ encoding }) => encoding === "base64").length;
   $("review-summary").textContent = [
     languages && `${languages} ${languages === 1 ? "language" : "languages"}`,
@@ -693,19 +706,34 @@ async function drawReview() {
   ].filter(Boolean).join(", ");
 }
 
+// The line endings of a text, as the review names them.
+const endings = (text) => {
+  const crlf = text.includes("\r\n");
+  const lf = /(?<!\r)\n/.test(text);
+  return crlf && lf ? "mixed" : crlf ? "CRLF" : lf ? "LF" : "none";
+};
+
+// A language file of a page, rather than the topics file or an image.
+const isLanguageFile = (path) => path.endsWith(".md") && path !== topicsPath();
+
 async function renderedChange(path, before, after) {
-  const article = groups.get(groupPath(path))?.kind === "article";
+  // Every reviewed language file belongs to the open page.
+  const article = isArticle();
   const old = splitArticle(before, article);
-  const now = splitArticle(after, article);
+  const edited = splitArticle(after, article);
   const rendered = document.createElement("div");
   rendered.className = "rendered";
-  const fields = article && (old.opening || now.opening) ? fieldChanges(old.yaml, now.yaml) : [];
-  if (fields === null) {
+  const fields = article && (old.opening || edited.opening) ? fieldChanges(old.yaml, edited.yaml) : [];
+  const fieldsNote = fields === null ? "The front matter is not YAML the editor can read; see the source diff."
+    : !fields.length && old.yaml !== edited.yaml ? "The front matter changed in its formatting or comments; see the source diff."
+    : "";
+  if (fieldsNote) {
     const note = document.createElement("p");
     note.className = "note";
-    note.textContent = "The front matter is not YAML the editor can read; see the source diff.";
+    note.textContent = fieldsNote;
     rendered.append(note);
-  } else if (fields.length) {
+  }
+  if (fields?.length) {
     const table = document.createElement("table");
     table.className = "fields-diff";
     table.setAttribute("aria-label", "Changed settings");
@@ -717,18 +745,18 @@ async function renderedChange(path, before, after) {
       row.append(name);
       for (const [className, value] of [["before", was], ["after", is]]) {
         const cell = row.insertCell();
-        cell.className = value === NOT_SET ? "unset" : className;
-        cell.textContent = value;
+        cell.className = value === undefined ? "unset" : className;
+        cell.textContent = value ?? "(not set)";
       }
     }
     rendered.append(table);
   }
   const options = { index: session.index, source: path, head: session.head, draftAssets: assets };
-  const [oldHTML, newHTML] = await Promise.all([
+  const [{ html: oldHTML }, { html: newHTML }] = await Promise.all([
     before ? renderBody(old.body, options) : { html: "" },
-    renderBody(now.body, options),
+    renderBody(edited.body, options),
   ]);
-  const { html } = bodyDiff(oldHTML.html, newHTML.html);
+  const html = bodyDiff(oldHTML, newHTML);
   const frame = document.createElement("iframe");
   frame.title = `Rendered changes in ${path}`;
   frame.sandbox = "";

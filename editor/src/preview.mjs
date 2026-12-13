@@ -68,7 +68,7 @@ export async function renderBody(body, { index, source, head, draftAssets }) {
 // A document for a sandboxed frame, which isolates authored HTML, including
 // scripts and navigations, from the editor and its authenticated API.
 export function frameDocument(html, css = "") {
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${articleCSS}${css}</style><main class="prose" style="padding: 1rem 1.25rem">${html}</main>`;
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${articleCSS}main { padding: 1rem 1.25rem; }${css}</style><main class="prose">${html}</main>`;
 }
 
 export async function renderPreview(frame, body, options) {

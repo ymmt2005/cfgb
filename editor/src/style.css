@@ -135,13 +135,11 @@ dialog.review { width: min(76rem, 96vw); height: 92vh; max-height: none; padding
 .fields-diff .unset { color: var(--muted); }
 .change iframe { display: block; border: 0; border-radius: 0; height: min(62vh, 40rem); min-height: 0; }
 .change .image { padding: 1rem; }
+.change .note { margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
 .change .image img { max-width: 100%; max-height: 24rem; }
 .change .cm-editor { min-height: 0; font-size: .85rem; }
-.change .cm-changedLine, .change .cm-changedText { background: #e6f5eb; }
-.change .cm-deletedChunk { background: #fcece8; }
 dialog::backdrop { background: #20251f65; }
 dialog h2 { font-size: 1.15rem; margin: 0 0 .65rem; }
-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f4f1; padding: .65rem; }
 dialog .actions { margin-top: .8rem; justify-content: end; }
 
 @media (max-width: 1100px) {

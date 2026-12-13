@@ -172,6 +172,8 @@ test("article workflow previews and commits edits across languages", async () =>
     });
     await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Review changes" }).click();
+    const newImage = page.getByRole("dialog").locator(".change").filter({ hasText: "New image" }).getByRole("img", { name: "図.svg" });
+    await newImage.evaluate((image) => image.decode());
     await page.getByRole("tab", { name: "Source" }).click();
     await page.getByRole("dialog").getByText(/Translated text/).waitFor();
     assert.deepEqual(saved, []);
@@ -713,6 +715,49 @@ test("the settings form and the title and lead rewrite only their front matter f
       'publishedAt: "2026-09-20T08:00:00+09:00"', `updatedAt: "${updated}"`, "lead: 短いリード。",
       "ogImage: ./assets/card.png", "aliases: [/ja/posts/old-guide/]", "---", "", "> Body text", "", "Next paragraph", "",
     ].join("\n"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the rendered review marks words, whole blocks and folds unchanged runs", async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    // Serve the module and its one dependency, without the editor around it.
+    await page.route("http://cfgb.test/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") {
+        return route.fulfill({ contentType: "text/html", body: '<!doctype html><script type="importmap">{"imports":{"diff":"/node_modules/diff/libesm/index.js"}}</script>' });
+      }
+      return route.fulfill({ contentType: "text/javascript", body: await readFile(path.join(root, pathname)) });
+    });
+    await page.goto("http://cfgb.test/");
+    const diff = (before, after) => page.evaluate(async ([before, after]) =>
+      (await import("/src/bodydiff.mjs")).bodyDiff(before, after), [before, after]);
+
+    // Words change in place, inside inline markup and at the end of a block.
+    assert.equal(await diff("<p>Hello <strong>bold</strong> world</p>", "<p>Hello <strong>very bold</strong> world</p>"),
+      '<p class="cfgb-changed">Hello <strong><ins>very </ins>bold</strong> world</p>');
+    assert.equal(await diff("<p>one two three</p>", "<p>one two</p>"),
+      '<p class="cfgb-changed">one two<del> three</del></p>');
+    // Images, tables and code show their old and new versions.
+    assert.equal(await diff("<pre><code>a</code></pre>", "<pre><code>b</code></pre>"),
+      '<pre class="cfgb-removed"><code>a</code></pre><pre class="cfgb-added"><code>b</code></pre>');
+    // A removed style sheet shows its source rather than styling the page.
+    assert.equal(await diff("<style>p { color: red }</style><p>x</p>", "<p>x</p>"),
+      '<pre class="cfgb-source cfgb-removed">&lt;style&gt;p { color: red }&lt;/style&gt;</pre><p>x</p>');
+    // Unchanged blocks next to a change are shown, longer runs folded.
+    const paragraphs = (last) => ["a", "b", "c", "d", last].map((text) => `<p>${text}</p>`).join("");
+    assert.equal(await diff(paragraphs("e"), paragraphs("f")),
+      '<p class="cfgb-skip">3 unchanged blocks</p><p>d</p><p class="cfgb-changed"><del>e</del><ins>f</ins></p>');
+    // A new page is all added; no change says so.
+    assert.equal(await diff("", "<p>new</p>"), '<p class="cfgb-added">new</p>');
+    assert.equal(await diff("<p>x</p>", "<p>x</p>"), '<p class="cfgb-note">The text did not change.</p>');
+    assert.equal(await diff("", ""), '<p class="cfgb-note">The text did not change.</p>');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

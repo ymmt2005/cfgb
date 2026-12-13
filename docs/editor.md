@@ -52,10 +52,14 @@ has the **Draft** menu and **Open draft PR**.
     **Rendered** shows each language's changed settings, old and new, and the
     page as the preview renders it, with added words underlined in green,
     removed words struck through in red, and changed, added and removed blocks
-    marked at the side. Images, tables, code and diagrams that changed show
-    their old and new versions one after the other. Long runs of unchanged
-    blocks are folded. **Source** shows the Markdown and YAML with their
-    syntax highlighted, the old lines above the new ones where they differ.
+    marked at the side. Settings are compared as text, as `cfgb build` reads
+    them, so quoting a value alone is not a change. Images, tables, code and
+    diagrams that changed show their old and new versions one after the
+    other. Long runs of unchanged blocks are folded. Changes the rendered page
+    cannot show, such as comments in the front matter, line endings or the
+    topics file, are noted or shown as source. **Source** shows the Markdown
+    and YAML with their syntax highlighted, the old lines above the new ones
+    where they differ.
     Locally, **Save to checkout** writes the files. On Cloudflare, saving
     commits them to the [draft's branch](#drafts-on-cloudflare).
 

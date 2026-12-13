@@ -93,14 +93,21 @@ test("quoted text is JSON, and self-referring front matter is left alone", () =>
   assert.throws(() => setField("x: &a [*a]\ntitle: T\n", "title", "U"), /^Error: Edit title in the front matter YAML\.$/);
 });
 
-test("the review lists the settings that changed", () => {
+test("the review lists the settings that changed, as cfgb build reads them", () => {
   assert.deepEqual(fieldChanges("title: A\ntopics: [go]\nlead: L\n", "title: B\ntopics: [go, oss]\nlead: L\nslug: s\n"), [
     { key: "title", before: "A", after: "B" },
     { key: "topics", before: "go", after: "go, oss" },
-    { key: "slug", before: "(not set)", after: "s" },
+    { key: "slug", before: undefined, after: "s" },
   ]);
-  assert.deepEqual(fieldChanges("title: A\nogImage: x\n", "title: A\n"), [{ key: "ogImage", before: "x", after: "(not set)" }]);
-  assert.deepEqual(fieldChanges("", "title: T\n"), [{ key: "title", before: "(not set)", after: "T" }]);
+  assert.deepEqual(fieldChanges("title: A\nogImage: x\n", "title: A\n"), [{ key: "ogImage", before: "x", after: undefined }]);
+  assert.deepEqual(fieldChanges("", "title: T\n"), [{ key: "title", before: undefined, after: "T" }]);
+  // Scalars are text: a number and its quoted form are the same setting.
+  assert.deepEqual(fieldChanges("slug: 2024\n", 'slug: "2024"\n'), []);
+  assert.deepEqual(fieldChanges("slug: 1e3\n", "slug: 1000\n"), [{ key: "slug", before: "1e3", after: "1000" }]);
+  // Values that would look the same, or empty, are shown as JSON.
+  assert.deepEqual(fieldChanges("lead: |\n  x\n", "lead: >-\n  x\n"), [{ key: "lead", before: '"x\\n"', after: '"x"' }]);
+  assert.deepEqual(fieldChanges('topics: ["a, b"]\n', "topics: a, b\n"), [{ key: "topics", before: '["a, b"]', after: '"a, b"' }]);
+  assert.deepEqual(fieldChanges("title: T\n", "title: T\naliases: []\n"), [{ key: "aliases", before: undefined, after: "[]" }]);
   assert.equal(fieldChanges("title: [\n", "title: T\n"), null);
   assert.equal(fieldChanges("- a\n", "title: T\n"), null);
 });
