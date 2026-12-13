@@ -119,11 +119,22 @@ export function setField(yaml, key, value) {
       if (!ended) end += yaml.slice(end).match(/^[^\S\r\n]*(?:#[^\r\n]*)?(?:\r?\n|$)/)[0].length;
       result = yaml.slice(0, start) + yaml.slice(end);
     } else {
-      // A one-line entry keeps the line break after it in the rest.
-      result = yaml.slice(0, start) + entryText(key, value, eol, written) + (ended ? eol : "") + yaml.slice(end);
+      // A one-line entry keeps the line break after it in the rest. A comment
+      // after it stays on the entry's first line when the entry gets longer.
+      let entry = entryText(key, value, eol, written);
+      const comment = !ended && entry.includes(eol) && yaml.slice(end).match(/^[^\S\r\n]*(#[^\r\n]*)/);
+      if (comment) {
+        entry = entry.replace(eol, ` ${comment[1]}${eol}`);
+        end += comment[0].length;
+      }
+      result = yaml.slice(0, start) + entry + (ended ? eol : "") + yaml.slice(end);
     }
   } else if (remove) {
     result = yaml;
+  } else if (isMap(doc.contents) && doc.contents.flow && !doc.contents.items.length) {
+    // An empty mapping written as {} becomes the entry.
+    const [start, end] = doc.contents.range;
+    result = yaml.slice(0, start) + entryText(key, value, eol, written) + yaml.slice(end);
   } else {
     // Insert before the first field that the form writes after this one.
     const later = FIELDS.slice(FIELDS.indexOf(key) + 1).map((other) => pairOf(doc, other)).find(Boolean);

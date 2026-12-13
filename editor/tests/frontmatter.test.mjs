@@ -93,6 +93,15 @@ test("quoted text is JSON, and self-referring front matter is left alone", () =>
   assert.throws(() => setField("x: &a [*a]\ntitle: T\n", "title", "U"), /^Error: Edit title in the front matter YAML\.$/);
 });
 
+test("a comment after a lead that gets folded stays on its first line, and {} takes the first field", () => {
+  const long = "A lead that is long enough to be folded by the editor, since it goes over seventy-four characters.";
+  assert.equal(setField("title: T\nlead: Short # description\n", "lead", long),
+    "title: T\nlead: >- # description\n  A lead that is long enough to be folded by the editor, since it goes over\n  seventy-four characters.\n");
+  assert.equal(setField("title: T\nlead: Short # description\nslug: s\n", "lead", "Shorter"), "title: T\nlead: Shorter # description\nslug: s\n");
+  assert.equal(setField("{}\n", "title", "T"), "title: T\n");
+  assert.equal(setField("{} # empty\r\n", "title", "T"), "title: T # empty\r\n");
+});
+
 test("the review lists the settings that changed, as cfgb build reads them", () => {
   assert.deepEqual(fieldChanges("title: A\ntopics: [go]\nlead: L\n", "title: B\ntopics: [go, oss]\nlead: L\nslug: s\n"), [
     { key: "title", before: "A", after: "B" },
