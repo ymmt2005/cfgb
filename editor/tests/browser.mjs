@@ -754,6 +754,9 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
     const paragraphs = (last) => ["a", "b", "c", "d", last].map((text) => `<p>${text}</p>`).join("");
     assert.equal(await diff(paragraphs("e"), paragraphs("f")),
       '<p class="cfgb-skip">3 unchanged blocks</p><p>d</p><p class="cfgb-changed"><del>e</del><ins>f</ins></p>');
+    // Text outside elements stays text.
+    assert.equal(await diff("<div>box</div>\nUse &lt;br&gt;<p>a</p>", "<div>box</div>\nUse &lt;br&gt;<p>b</p>"),
+      '<p class="cfgb-skip">1 unchanged block</p>\nUse &lt;br&gt;<p class="cfgb-changed"><del>a</del><ins>b</ins></p>');
     // A new page is all added; no change says so.
     assert.equal(await diff("", "<p>new</p>"), '<p class="cfgb-added">new</p>');
     assert.equal(await diff("<p>x</p>", "<p>x</p>"), '<p class="cfgb-note">The text did not change.</p>');

@@ -691,7 +691,18 @@ async function drawReview() {
     }
     const source = document.createElement("div");
     source.className = markdownFile ? "source" : "source always";
-    if (markdownFile) section.append(await renderedChange(path, before, content));
+    // A page the rendered view cannot show still has its source diff, so
+    // the review always opens and can be saved.
+    if (markdownFile) {
+      try {
+        section.append(await renderedChange(path, before, content));
+      } catch (error) {
+        const note = document.createElement("p");
+        note.className = "note rendered";
+        note.textContent = `The rendered view could not show this file (${error.message}); see the source diff.`;
+        section.append(note);
+      }
+    }
     section.append(source);
     reviewViews.push(sourceDiff(source, path, before, content));
     sections.push(section);

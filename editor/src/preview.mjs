@@ -16,6 +16,22 @@ export async function drawDiagrams(root) {
   }
 }
 
+// The content source's images as data URLs, by request URL, which names the
+// commit they are read from. A failed request is tried again next time.
+const images = new Map();
+function contentImage(url) {
+  if (!images.has(url)) {
+    images.set(url, (async () => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "application/octet-stream";
+      return `data:${mime};base64,${new Uint8Array(await response.arrayBuffer()).toBase64()}`;
+    })());
+    images.get(url).catch(() => images.delete(url));
+  }
+  return images.get(url);
+}
+
 // Render a page body to HTML with the build's Markdown processor. Images
 // from the content source and the draft become data URLs, since the HTML is
 // shown in a sandboxed frame without the editor's origin.
@@ -38,15 +54,7 @@ export async function renderBody(body, { index, source, head, draftAssets }) {
   const replacements = new Map(await Promise.all([...localImages].map(async ([url, path]) => {
     try {
       const added = draftAssets.get(path);
-      let source;
-      if (added) source = `data:${added.mime};base64,${added.content}`;
-      else {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "application/octet-stream";
-        source = `data:${mime};base64,${new Uint8Array(await response.arrayBuffer()).toBase64()}`;
-      }
-      return [url, source];
+      return [url, added ? `data:${added.mime};base64,${added.content}` : await contentImage(url)];
     } catch {
       diagnostics.push(`Could not load ${path} from the content source.`);
       return [url, url];

@@ -111,3 +111,7 @@ test("the review lists the settings that changed, as cfgb build reads them", () 
   assert.equal(fieldChanges("title: [\n", "title: T\n"), null);
   assert.equal(fieldChanges("- a\n", "title: T\n"), null);
 });
+
+test("front matter whose values refer to themselves is not compared", () => {
+  assert.equal(fieldChanges("topics: &a [*a]\n", "topics: [go]\n"), null);
+});

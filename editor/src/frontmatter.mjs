@@ -178,6 +178,12 @@ export function fieldChanges(beforeYAML, afterYAML) {
   const before = beforeDoc.toJS() ?? {};
   const after = afterDoc.toJS() ?? {};
   const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])];
+  // An alias can make a value that refers to itself, which JSON cannot hold.
+  try {
+    for (const key of keys) JSON.stringify([before[key], after[key]]);
+  } catch {
+    return null;
+  }
   return keys.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map((key) => {
     const looks = (value) => display(value)?.replace(/\s+/g, " ").trim();
     const json = looks(before[key]) === looks(after[key]);

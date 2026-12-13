@@ -27,7 +27,13 @@ const blocks = (html) => {
     (node.nodeType === Node.TEXT_NODE && node.data.trim()));
 };
 
-const outer = (node) => node.nodeType === Node.ELEMENT_NODE ? node.outerHTML : node.data;
+// A block as HTML; text outside elements is escaped as the page shows it.
+const outer = (node) => {
+  if (node.nodeType === Node.ELEMENT_NODE) return node.outerHTML;
+  const wrapper = document.createElement("template");
+  wrapper.content.append(node.cloneNode());
+  return wrapper.innerHTML;
+};
 
 // Mark the words of the new block that differ from the old one: <ins> around
 // added text and <del> with removed text, keeping the new block's markup.
