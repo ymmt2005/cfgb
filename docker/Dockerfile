@@ -10,9 +10,11 @@ FROM node:${NODE_VERSION}-trixie-slim
 ARG NPM_VERSION=12.2.0
 ARG TARGETARCH
 
-# Checkouts mounted from the host or a CI runner belong to another user.
+# fontconfig-config provides the font configuration that social images' text
+# rendering loads. Checkouts mounted from the host or a CI runner belong to
+# another user.
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends ca-certificates git \
+ && apt-get install --yes --no-install-recommends ca-certificates fontconfig-config git \
  && rm -rf /var/lib/apt/lists/* \
  && git config --system --add safe.directory '*'
 
