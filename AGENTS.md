@@ -168,7 +168,7 @@ For changes crossing repositories, keep ownership explicit:
   SHA to match an artifact. Production `workers.dev` stays disabled. Production deploy keeps Preview/Version URLs disabled. The private-preview
   command enables them only after verified Cloudflare Access protection. Locale
   negotiation belongs to the Worker; localized static 404 handling belongs to Static Assets.
-  Read `docs/hosting.md` and `internal/build/` before changing these paths.
+  Read `docs/cloudflare.md`, `docs/workers-builds.md` and `internal/build/` before changing these paths.
 
 ## Parse and render through shared boundaries
 

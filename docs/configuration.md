@@ -56,5 +56,5 @@ Schema. CFGB itself does not need them.
 ## Environment variables
 
 Credentials and account details never go in `cfgb.yaml`. The commands that
-need them read environment variables, listed in [Publishing](hosting.md) and
+need them read environment variables, listed in [Cloudflare Workers](cloudflare.md) and
 [Hatena Blog migration](hatena.md).

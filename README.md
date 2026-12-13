@@ -51,7 +51,7 @@ with `gh release verify-asset <tag> <file> --repo ymmt2005/cfgb`.
 
 Or skip the installation: from v0.8.2, the container image
 `ghcr.io/ymmt2005/cfgb:<tag>` bundles CFGB with Node.js, npm and the renderer's
-packages. See [Building in a container](docs/hosting.md#building-in-a-container).
+packages. See [Building in a container](docs/building.md#building-in-a-container).
 
 A minimal blog:
 
@@ -106,7 +106,9 @@ cfgb build --static --out dist --base-url http://localhost:8000/
 python3 -m http.server 8000 --directory dist/site
 ```
 
-Then open <http://localhost:8000/>. To publish, see [Publishing](docs/hosting.md).
+Then open <http://localhost:8000/>. To publish it, see
+[static hosts](docs/building.md#static-hosts) or
+[Cloudflare Workers](docs/cloudflare.md).
 
 ## Documentation
 
@@ -114,7 +116,10 @@ Then open <http://localhost:8000/>. To publish, see [Publishing](docs/hosting.md
 | --- | --- |
 | [Writing](docs/writing.md) | Repository layout, front matter, Markdown, images, translations |
 | [Configuration](docs/configuration.md) | `cfgb.yaml` settings |
-| [Publishing](docs/hosting.md) | Static hosts, Cloudflare Workers, Workers Builds, private previews |
+| [Building](docs/building.md) | Building, static hosts, the container image, exit codes |
+| [Cloudflare Workers](docs/cloudflare.md) | Setting up, API tokens, deploying, private previews |
+| [GitHub Actions](docs/github-actions.md) | Workflows for GitHub Pages, deploys and previews |
+| [Workers Builds](docs/workers-builds.md) | Deploys and previews from Cloudflare's builds |
 | [Browser editor](editor/README.md) | Running and deploying the editor |
 | [Hatena Blog migration](docs/hatena.md) | Importing a blog from Hatena |
 | [Development](docs/development.md) | Building and testing CFGB, releasing |
