@@ -36,19 +36,19 @@ available from code and Git history.
 
 ## Project map and sibling repositories
 
-CFGB is a multi-repository project. This checkout is the implementation and
-canonical contract repository; the example and setup Action are separate Git
+CFGB is a multi-repository project. This checkout holds the implementation and
+its user documentation; the example and setup Action are separate Git
 repositories, not packages or renderer directories inside this one.
 
 | Repository                                                          | Owns                                                                                                                                                         | Useful entry points                                                                                                                                                                    |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, canonical schemas/specifications/prompts, implementation tests and fixtures (Hatena migration corpus) and build/link-check tooling | `cmd/cfgb/`, `internal/`, `renderer/`, `schemas/`, `prompts/`, `docs/spec/`, `docs/implementation/`, `scripts/`                                                                        |
+| [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, schemas, user documentation, implementation tests and fixtures (Hatena migration corpus) and build/link-check tooling | `cmd/cfgb/`, `internal/`, `renderer/`, `editor/`, `schemas/`, `docs/`, `scripts/`|
 | [ymmt2005/cfgb-example](https://github.com/ymmt2005/cfgb-example)   | Synthetic publishable content/assets, settings, and the expected articles, sitemap and search queries CFGB's corpus tests compare; consumes CFGB to check generated HTML | `cfgb.yaml`, `src/content/`, `src/data/`, `tests/README.md`, `tests/expected/`, `tests/search/`, `examples/ymmt2005.dev.yaml` |
 | [ymmt2005/cfgb-action](https://github.com/ymmt2005/cfgb-action)     | Setup-only GitHub Action, immutable-release/asset verification, installation/PATH, setup tests and usage documentation                                       | `action.yml`, `src/`, `tests/`, `README.md`, `docs/usage.md`; setup documentation is maintained in the Action repository                                                |
 | `ymmt2005/ymmt2005.dev` (intended content repository)               | Personal articles/assets/settings for `https://ymmt2005.dev`, using the same CLI as the example                                                              | Its own `cfgb.yaml` and content/data; the complete configuration example lives in `cfgb-example/examples/ymmt2005.dev.yaml`                                                            |
 
 The personal repository is a design target; do not assume it exists or is
-available. Inspect current sources/PRs and implementation notes before claiming
+available. Inspect current sources and PRs before claiming
 that an Action, command or later-phase integration is implemented.
 
 In a conventional local workspace these are sibling checkouts: `cfgb/`,
@@ -68,9 +68,8 @@ local Pagefind search, without AI or a runtime content database.
 
 For changes crossing repositories, keep ownership explicit:
 
-- Canonical schemas and domain specifications change in `cfgb`; inspect and
-  update corresponding `cfgb-example` fixtures/expected outputs. Most fixture
-  paths in `docs/spec/` refer to the example repository, not this checkout.
+- Schemas and domain behavior change in `cfgb`; inspect and update
+  corresponding `cfgb-example` fixtures/expected outputs.
 - CLI setup/install contracts also require reviewing `cfgb-action/docs/usage.md`
   and its implementation/tests when available. Keep Action and CLI versions
   independently pinned; do not move CLI operations into Action wrappers.
@@ -82,19 +81,19 @@ For changes crossing repositories, keep ownership explicit:
   repository's reviewed CFGB source/release pin. Read each checkout's own
   `AGENTS.md` before editing it; these instructions apply to this repository.
 
-## Read the contracts before changing behavior
+## Understand current behavior before changing it
 
-- Read the relevant `docs/spec/` documents and checked-in schemas. Consult
-  `docs/implementation/` for what is actually implemented; do not claim that a
-  future phase already works. Update affected specifications, implementation
-  notes and fixtures together when a behavior change is intentional.
+- The code and its tests define current behavior; `docs/` describes it for
+  users. There are no specifications of unbuilt features: do not claim that a
+  planned feature works. Update affected user documentation and fixtures
+  together when a behavior change is intentional.
 - `cfgb` owns the Go CLI, embedded renderer, Worker and pinned toolchain.
   `cfgb-example` owns the content/acceptance corpus; content repositories contain
   Markdown, assets and blog settings, without framework/tooling source.
   `cfgb-action` is a separate setup-only Action; workflows call the CLI directly.
-- Git is the source of truth. AI runs only during explicit authoring/evaluation;
-  neither builds, visitors nor Hatena migration invoke models. Preserve human
-  edits. Migration is inventory/plan/apply with explicit human pairing decisions.
+- Git is the source of truth. AI features belong only to the browser editor;
+  the CLI, builds, the Worker, visitors and Hatena migration invoke no models.
+  Preserve human edits. Migration is inventory/plan/apply with explicit human pairing decisions.
 
 ## Go errors are part of the result
 
@@ -138,7 +137,7 @@ For changes crossing repositories, keep ownership explicit:
   alone. Test repository-contained symlinks and escapes through the actual
   staging/build path. A helper test that bypasses prior validation is not proof
   of a user-facing bug. The existing narrower local-asset boundary is unverified;
-  do not treat its presence in a specification as human approval.
+  do not treat its presence in documentation as human approval.
 - Validate configuration and output selection before removing output. For the
   output path, allow locations inside or outside the repository; relative paths
   remain relative to the selected configuration directory. For the
@@ -171,7 +170,7 @@ For changes crossing repositories, keep ownership explicit:
   SHA to match an artifact. Production `workers.dev` stays disabled. Production deploy keeps Preview/Version URLs disabled. The private-preview
   command enables them only after verified Cloudflare Access protection. Locale
   negotiation belongs to the Worker; localized static 404 handling belongs to Static Assets.
-  Consult the delivery/runtime specs before implementing these later-phase paths.
+  Read `docs/hosting.md` and `internal/build/` before changing these paths.
 
 ## Parse and render through shared boundaries
 

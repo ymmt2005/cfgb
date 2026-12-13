@@ -3,7 +3,7 @@ import { after, before, describe, test } from "node:test";
 import { startSite, withPage } from "./fixture.mjs";
 
 let site;
-describe("Markdown presentation from the mockup", { timeout: 180_000 }, () => {
+describe("Markdown presentation", { timeout: 180_000 }, () => {
   before(async () => {
     site = await startSite({ enabledLanguages: ["en"], presentation: true });
   });
@@ -160,7 +160,7 @@ describe("Markdown presentation from the mockup", { timeout: 180_000 }, () => {
     }
   });
 
-  test("prose, alerts, lists, images, cards and disclosures retain the mockup styling", async () => {
+  test("prose, alerts, lists, images, cards and disclosures retain the site styling", async () => {
     for (const colorScheme of ["light", "dark"])
       await withPage(site, { colorScheme }, async (page) => {
         await page.goto(`${site.origin}/en/posts/presentation/`);

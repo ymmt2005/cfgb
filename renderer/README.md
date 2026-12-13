@@ -1,7 +1,14 @@
-# Embedded renderer toolchain
+# Renderer
 
-This directory is owned by the CFGB executable. Content repositories do not copy it.
+The Astro project that `cfgb build` embeds and runs. Blog repositories never
+copy it.
 
-`package-lock.json` is the lockfile and pins Astro 7.3.5 and the other build tools. npm >= 12 is required. Its `allowScripts` field permits install scripts for `esbuild` and `workerd`; other dependency install scripts stay blocked. sharp 0.35 has no install script.
-
-`engines` in `package.json` is the Node and npm range. The `cf` dependency is the exact Cloudflare CLI pin used for uploads. `package-lock.json` is the dependency pin. The Workers compatibility date is pinned with the Worker source.
+- `package-lock.json` pins Astro, Pagefind and the other build tools. Keep it in
+  sync with `package.json`; builds install it with `npm ci`.
+- `engines` in `package.json` gives the supported Node.js range and requires
+  npm 12, which runs dependency install scripts only when allowed. The
+  `allowScripts` field allows them for `esbuild` and `workerd` only.
+- The `cf` dependency is the exact Cloudflare CLI version that `deploy` and
+  `preview` use.
+- `src/lib/locales.json` holds the interface text and date formats of each
+  supported language. Supporting a new language means adding it there.

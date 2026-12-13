@@ -1,0 +1,58 @@
+# Configuration
+
+`cfgb.yaml` at the root of the blog repository holds the site settings. CFGB
+commands look for it in the current directory and its parents, up to the root
+of the Git repository; outside a Git repository, only in the current
+directory. `--config PATH` selects another file. Paths in it are relative to its directory.
+
+```yaml
+schemaVersion: 1
+site:
+  title: CFGB Example
+  image: src/assets/site.svg
+  baseUrl: https://example.com
+  defaultLocale: ja
+  timezone: Asia/Tokyo
+locales:
+  ja:
+    label: 日本語
+  en:
+    label: English
+home:
+  latestPosts: 5
+deploy:
+  productionBranch: main
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `schemaVersion` | | Always `1`. |
+| `site.title` | | The site name in the header, titles and feeds. |
+| `site.image` | none | A logo or mark. It appears on generated social-sharing cards and becomes the favicon and Apple touch icon. Any format the image pipeline reads, such as SVG or PNG. |
+| `site.baseUrl` | | The public URL, including a path when the site is served below one, such as `https://example.github.io/blog/`. `cfgb build --base-url` overrides it. |
+| `site.defaultLocale` | | The language for visitors whose preference CFGB does not support. One of `locales`. |
+| `site.timezone` | UTC | The IANA time zone that decides which monthly archive an article belongs to. |
+| `locales` | | The languages of the site and the label of each in the language menu. Supported: `ja`, `en`, `zh-Hans` and `ko`. |
+| `content.root` | `src/content` | The content directory. |
+| `content.topics` | `src/data/topics.yaml` | The topic names. |
+| `content.linkcards` | `src/data/linkcards` | Link-card metadata. |
+| `home.latestPosts` | `5` | How many recent articles the home page lists. |
+| `search.provider` | `pagefind` | The only search provider. |
+| `deploy.productionBranch` | `main` | The Git branch that `cfgb deploy` publishes from. Other branches can only be previewed. |
+| `security.previewAccess` | `true` | Previews require Cloudflare Access. With `false`, `cfgb preview` fails. |
+
+Unknown settings are errors. CFGB reads the language menu labels from
+`locales`, and the rest of the interface text comes with CFGB for each supported
+language.
+
+## Editor support
+
+`schemas/cfgb.schema.json` and `schemas/article.schema.json` describe
+`cfgb.yaml` and article front matter for editors that validate YAML with JSON
+Schema. CFGB itself does not need them.
+
+## Environment variables
+
+Credentials and account details never go in `cfgb.yaml`. The commands that
+need them read environment variables, listed in [Publishing](hosting.md) and
+[Hatena Blog migration](hatena.md).

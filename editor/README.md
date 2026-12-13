@@ -1,24 +1,28 @@
-# CFGB Editor
+# CFGB editor
 
-The editor runs on a local checkout or as an optional Cloudflare Worker. Open a page,
-select its language and edit in Milkdown or CodeMirror. Article frontmatter is
-available as raw YAML. Compare another language in the read-only preview pane.
-Images added by file picker, paste or drop go into the page's shared `assets/`
-directory. Review the diff and commit to save the page's edited languages and
-images together. Each draft is its own branch and pull request.
+A browser editor for CFGB blogs. Open a page, choose its language, and edit it
+in a rich-text editor (Milkdown) or as Markdown source (CodeMirror), with the
+front matter as YAML. A read-only pane shows another language of the same page
+for comparison. Images added by file picker, paste or drop go into the page's
+`assets/` directory. Review the diff, then save every edited language and image
+together.
 
-The preview uses the shared CFGB Markdown processor and the last build's route
-and link-card index. It reads original images from the draft and renders Mermaid
-with Pele. Published layout, image processing and Expressive Code run in Astro.
-Use the existing draft build and private-preview workflow for an exact preview.
-The editor labels a missing draft route or a version mismatch as approximate.
-The pull request's checks handle content validation.
+The editor previews Markdown with the same processor as `cfgb build`, including
+link cards and Mermaid diagrams. Page layout, image processing and code
+highlighting differ from the published site; the draft's
+[private preview](../docs/hosting.md#private-previews) shows the exact result.
+
+The editor runs in two ways:
+
+- **Locally**, saving to a checkout of your blog without credentials.
+- **On Cloudflare Workers** behind Cloudflare Access, committing each draft to
+  its own branch and pull request through a GitHub App.
 
 ## Run locally
 
-Use Node and npm from the [CFGB build requirements](../README.md). Build your
-blog once with CFGB from the same revision to produce its Markdown index. From
-the CFGB source checkout:
+Use the Node.js and npm versions that `cfgb build` needs, and CFGB built from
+the same revision as the editor. The editor reads the routes and link cards
+from a build of your blog. From a CFGB checkout:
 
 ```sh
 go build -o /tmp/cfgb ./cmd/cfgb
@@ -29,84 +33,73 @@ npm --prefix editor run build:local
 npm --prefix editor run local -- --repo /path/to/blog
 ```
 
-Open `http://127.0.0.1:5173/` on the machine running the editor. Set
-`--port PORT` to choose another port. The server needs no Access or GitHub App
-credentials and listens on IPv4 loopback. Run it from your own machine for a
-local browser session.
+Open <http://127.0.0.1:5173/>. `--port PORT` chooses another port. The server
+listens only on the local machine.
 
 Choose a page, edit it, then select **Review changes** and **Save to checkout**.
-The editor writes Markdown and images to the selected checkout. Review the
-results with Git and commit them when ready. If a file changed on disk, reload
-the comparison base and review your edits again before saving. Local editing
-uses regular files and directories within the checkout.
+The editor writes the Markdown and images into the checkout; review them with
+Git and commit when ready. If a file changed on disk meanwhile, the editor asks
+you to reload the comparison base and review again.
 
-The editor reads `dist/markdown-index.json` under the checkout by default.
-Pass `--index /absolute/path/to/markdown-index.json` when your build output is
-elsewhere. Rebuild the site and restart the editor to refresh its route index
-after changing slugs, languages, or other site settings.
+The editor reads `dist/markdown-index.json` in the checkout.
+`--index /absolute/path/to/markdown-index.json` names another file. Rebuild the
+blog and restart the editor after changing slugs, languages or other settings.
 
-## Drafts
+## Drafts on Cloudflare
 
-The Worker edits one draft at a time. Opening the editor starts a new draft from
-the publication branch. The first commit creates its branch, such as
-`edit/20261213-031245-my-article`: the UTC time the draft started and the page's
-directory name, keeping only ASCII letters, digits, `.`, `_` and `-`. Later
-commits go to the same branch. Two new drafts of the same page whose first
-commits land in the same second get the same name: the second reports a
-conflict, and committing again after **Reload changed files** creates its own
-branch. **Open draft PR** opens the draft's pull request,
-or links the one already open. The branch's build checks and preview run there.
+Opening the deployed editor starts a new draft from the production branch. The
+first save creates the draft's branch, such as `edit/20261213-031245-my-article`:
+the UTC time the draft started and the page's directory name. Later saves go to
+the same branch. **Open draft PR** opens the draft's pull request, where the
+build checks and preview run.
 
-The **Draft** menu lists every `edit/` branch in the repository, newest first.
-Select one to resume it; the page address keeps the selected draft. Deleting a
-branch removes its draft. Enable GitHub's automatic deletion of head branches so
-merged drafts leave the menu.
+The **Draft** menu lists the repository's `edit/` branches, newest first;
+select one to resume it. Deleting a branch deletes its draft, so enable GitHub's
+automatic deletion of merged branches.
 
-## Build and deploy the Worker
+If the branch moved since you loaded it, saving reports a conflict. **Reload
+changed files** refreshes the comparison base and keeps your edits; review the
+diff and save again. If the draft's branch was deleted, reloading moves your
+edits to a new draft. Two drafts of the same page started in the same second
+get the same branch name: the second save reports a conflict, and saving again
+after reloading creates its own branch.
 
-Use CFGB and the editor from the same revision. Build a content repository to
-produce `dist/markdown-index.json`. The index carries the configured content root
-and languages, plus the routes and link cards published at that revision.
-Refresh the editor's copy and redeploy when you want current routes.
+## Deploy to Cloudflare
 
-Bind the Worker to a hostname you protect with a self-hosted Cloudflare Access
-application. Configure the approved people in Access. The Worker checks the
-signed Access assertion for both UI assets and API requests. Its deployment
-configuration disables workers.dev and Preview URLs.
+You need:
 
-Create a GitHub App with Contents and Pull requests read/write permissions and
-install it on the content repository only. The Worker requests installation
-tokens scoped to that repository. Saves use a non-force branch update and report
-a conflict after a concurrent move. Use **Reload changed files** after a
-conflict to refresh the comparison base while retaining your edited text.
-If the draft's branch was deleted, reloading moves your edits to a new draft.
-Review the new diff before committing again.
+- A host name for the editor, such as `edit.example.com`, in a zone on your
+  Cloudflare account, protected by a self-hosted Cloudflare Access application
+  that admits the people who may edit. The Worker checks the Access assertion on
+  every request. Its `workers.dev` and preview URLs are disabled.
+- A GitHub App with **Contents** and **Pull requests** read and write
+  permissions, installed on the blog repository only.
+- `markdown-index.json` from a build of the blog, by CFGB from the same
+  revision as the editor. Redeploy with a fresh copy when routes change.
 
-`cloudflare.config.ts` reads each deployment's values from the environment, and
-the build stops when one is missing. Keep them outside the CFGB checkout, for
-example as `NAME=value` lines in `~/.config/cfgb/editor.env`.
+Keep the deployment settings outside the CFGB checkout, for example as
+`NAME=value` lines in `~/.config/cfgb/editor.env`:
 
 | Variable | Value |
 | --- | --- |
-| `CFGB_EDITOR_HOSTNAME` | Hostname protected by Access, such as `edit.example.com` |
-| `CFGB_ACCESS_ISSUER` | Team URL such as `https://team.cloudflareaccess.com` |
-| `CFGB_ACCESS_AUD` | Application audience from Cloudflare Access |
-| `CFGB_REPOSITORY` | Content repository in `owner/name` form |
-| `CFGB_BASE_BRANCH` | Publication branch, default `main` |
-| `CFGB_APP_ID` | GitHub App ID |
+| `CFGB_EDITOR_HOSTNAME` | The editor's host name |
+| `CFGB_ACCESS_ISSUER` | The Access team URL, such as `https://team.cloudflareaccess.com` |
+| `CFGB_ACCESS_AUD` | The Access application's audience tag |
+| `CFGB_REPOSITORY` | The blog repository as `owner/name` |
+| `CFGB_BASE_BRANCH` | The production branch, `main` by default |
+| `CFGB_APP_ID` | The GitHub App ID |
 | `CFGB_INSTALLATION_ID` | The App's installation ID on the repository |
 
-The App's private key is the Worker secret `CFGB_APP_PRIVATE_KEY`. Put it in a
-JSON secrets file outside the checkout; `cf deploy` uploads it with the version.
-Use the PEM file GitHub downloads unchanged:
+The App's private key becomes the Worker secret `CFGB_APP_PRIVATE_KEY`. Put the
+PEM file that GitHub downloads into a secrets file outside the checkout:
 
 ```sh
 (umask 077; jq -n --rawfile key /path/to/app.private-key.pem \
   '{CFGB_APP_PRIVATE_KEY: $key}' > ~/.config/cfgb/editor-secrets.json)
 ```
 
-From the CFGB checkout, sign in with `cf auth login` or set
-`CLOUDFLARE_API_TOKEN`, then deploy with the editor's pinned `cf`.
+Sign in with `cf auth login` or set `CLOUDFLARE_API_TOKEN`, then deploy from
+the CFGB checkout with the editor's pinned Cloudflare CLI:
 
 ```sh
 npm --prefix renderer ci
@@ -118,26 +111,18 @@ cd editor
 npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.json
 ```
 
-## Verify
+The build stops if a setting is missing.
+
+## Testing
 
 ```sh
 npm --prefix editor test
 npm --prefix editor run build:local
-cd editor
-npm exec -- cf deploy --dry-run
-```
-
-The dry run builds and validates the Worker without credentials or uploads. It
-needs the deployment variables, which may be placeholders.
-The browser suite uses the repository's Playwright installation and the local
-build.
-
-```sh
 CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/browser.mjs
+(cd editor && npm exec -- cf deploy --dry-run)
 ```
 
-The browser suite covers unedited corpus round trips, targeted alert and fenced
-code edits, the draft diff, a multi-language save, and starting and resuming
-drafts. Local tests exercise the Git Data request sequence, draft branch names
-and branch conflicts. Provision a development Access application and App
-installation to verify a deployed Worker against live services.
+The browser tests use the renderer's Playwright installation (see
+[Development](../docs/development.md#testing)). The dry run builds and checks
+the Worker without credentials; it needs the deployment settings, which may be
+placeholders.

@@ -328,7 +328,7 @@ func TestCollectKeepsFilesystemArticleKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 			topics := filepath.Join(dir, "topics.yaml")
-			if err := os.WriteFile(topics, []byte("{}\n"), 0o644); err != nil {
+			if err := os.WriteFile(topics, []byte("protobuf: {ja: Protocol}\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			index, err := Collect(dir, topics, []string{"ja"})

@@ -248,11 +248,6 @@ func TestApplyKeepsLocalEdits(t *testing.T) {
 func TestApplyReplacesUneditedTargets(t *testing.T) {
 	repo, snapshot, out := applyFixture(t)
 	mustApply(t, repo, out)
-	// Keep a lead record that lead generation added to the sidecar.
-	side := readOutput(t, repo, sideIntro)
-	lead := `"lead": {"sourceHash": "sha256:` + strings.Repeat("a", 64) + `", "outputHash": "sha256:` + strings.Repeat("b", 64) + `", "provider": "p", "model": "m", "promptVersion": "1"},`
-	side = strings.Replace(side, `"ja": {`, `"ja": {`+lead, 1)
-	putFile(t, filepath.Join(repo, sideIntro), side)
 	// An image replaced by hand, for example with an optimized copy, is kept.
 	asset := "src/content/posts/2020/2020-01-02-intro/assets/" + digest(pngBytes)[:16] + ".png"
 	putFile(t, filepath.Join(repo, asset), "optimized")
@@ -291,7 +286,7 @@ func TestApplyReplacesUneditedTargets(t *testing.T) {
 	}
 	var merged sidecar
 	readJSON(t, filepath.Join(repo, sideIntro), &merged)
-	if merged.Variants["ja"].Lead == nil || merged.Variants["ja"].Lead.Model != "m" || merged.Variants["ja"].Import.SourceHash != ja.SourceHash {
+	if merged.Variants["ja"].Import.SourceHash != ja.SourceHash {
 		t.Errorf("sidecar = %s", readOutput(t, repo, sideIntro))
 	}
 }

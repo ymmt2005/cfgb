@@ -109,6 +109,47 @@ func TestCollectDuplicateSlugDiagnostic(t *testing.T) {
 	assertValidationCode(t, err, "E_SLUG_DUPLICATE")
 }
 
+func TestCollectRejectsUnlistedTopic(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	group := filepath.Join(dir, "posts", "2026", "first")
+	if err := os.MkdirAll(group, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	article := strings.Replace(required, "topics: [protobuf]", "topics: [protobuf, protobf]", 1)
+	if err := os.WriteFile(filepath.Join(group, "ja.md"), []byte("---\n"+article+"---\nBody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	topics := filepath.Join(dir, "topics.yaml")
+	if err := os.WriteFile(topics, []byte("protobuf:\n  ja: Protocol\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Collect(dir, topics, []string{"ja"})
+	assertValidationCode(t, err, "E_TOPIC")
+	if !strings.Contains(err.Error(), "posts/2026/first/ja.md") || !strings.Contains(err.Error(), `"protobf"`) {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestCollectAcceptsTopicWithoutEveryLabel(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	group := filepath.Join(dir, "posts", "2026", "first")
+	if err := os.MkdirAll(group, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(group, "en.md"), []byte("---\n"+required+"---\nBody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	topics := filepath.Join(dir, "topics.yaml")
+	if err := os.WriteFile(topics, []byte("protobuf:\n  ja: Protocol\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Collect(dir, topics, []string{"ja", "en"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestArticleAndTopicsEncoding(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{

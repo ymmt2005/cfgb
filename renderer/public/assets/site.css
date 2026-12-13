@@ -1,5 +1,4 @@
-/* CFGB visual mockup. System fonts only; no web-font requests.
-   Apache-2.0. See design/mockup/README.md. */
+/* CFGB site styles. System fonts only; no web-font requests. Apache-2.0. */
 
 /* Classic is the default pair. Cyber, Dope, Forest, and Dusk replace the
    -l/-d tokens. Light, dark, and the system preference only choose which pair
@@ -725,7 +724,7 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
 
 .expressive-code { margin: 1.1rem 0 1.3rem; }
 
-/* Scope the mockup frame classes: Expressive Code also uses .code per line
+/* Scope the code frame classes: Expressive Code also uses .code per line
    and .copy for its button wrapper. */
 figure.code {
   margin: 1.1rem 0 1.3rem;
