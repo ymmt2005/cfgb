@@ -37,6 +37,14 @@
           <input id="image" type="file" accept="image/*" hidden>
           <label>Compare <select id="compare"><option value="">Off</option></select></label>
         </div>
+        <div id="topics" class="topics" role="group" aria-labelledby="topics-label" hidden>
+          <span id="topics-label">Topics</span>
+          <ul id="topic-list"></ul>
+          <label>Add topic <select id="topic-add"></select></label>
+          <button id="topic-pick" type="button">Add</button>
+          <button id="topic-new" type="button">New topic</button>
+          <span id="topic-note"></span>
+        </div>
         <details id="metadata" hidden>
           <summary>Frontmatter</summary>
           <textarea id="yaml" aria-label="YAML frontmatter" spellcheck="false"></textarea>
@@ -53,14 +61,30 @@
     </section>
   </main>
   <footer id="status" role="status">Loading…</footer>
-  <dialog id="diff-dialog">
+  <dialog id="diff-dialog" aria-labelledby="diff-title">
     <form id="save-form">
-      <h2>Review changes</h2>
+      <h2 id="diff-title">Review changes</h2>
       <div id="diff"></div>
       <label id="commit-message">Commit message <input id="message" value="Update blog content" required></label>
       <div class="actions">
         <button id="cancel" type="button">Cancel</button>
         <button id="save" type="submit">Commit to draft branch</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="topic-dialog" aria-labelledby="topic-title">
+    <form id="topic-form">
+      <h2 id="topic-title">New topic</h2>
+      <label>ID <input id="topic-id" required autocomplete="off" spellcheck="false"></label>
+      <fieldset>
+        <legend>Names</legend>
+        <div id="topic-names"></div>
+      </fieldset>
+      <p>The topic is added to the topics file in this draft.</p>
+      <p id="topic-error" role="alert"></p>
+      <div class="actions">
+        <button id="topic-cancel" type="button">Cancel</button>
+        <button type="submit">Add topic</button>
       </div>
     </form>
   </dialog>

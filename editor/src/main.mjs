@@ -11,11 +11,18 @@ import { createPatch } from "diff";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderPreview } from "./preview.mjs";
 import { joinArticle, splitArticle } from "./source.mjs";
+import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
 
 const $ = (id) => document.getElementById(id);
 let session, groups, group, locale, editing, code, initial, originalBody, originalSource, newTranslationTemplate, sourceMode = false;
 let busy = false;
+// The topics file at the loaded head: "absent", "editable", or "unavailable"
+// when it exists but the editor cannot change it (a symlink).
+let topicsState = "absent";
+// New topics by ID, with their names per language. The topics file gains the
+// ones a page uses when that page is saved.
+const newTopics = new Map();
 const originals = new Map();
 const revisions = new Map();
 const isLocal = () => session?.mode === "local";
@@ -99,6 +106,7 @@ const localeOf = (path) => path.split("/").at(-1).slice(0, -3);
 const file = (lang = locale) => `${group}/${lang}.md`;
 const isArticle = () => groups.get(group).kind === "article";
 const language = (lang) => session.index.locales[lang].label;
+const topicsPath = () => session.index.topicsFile;
 
 function readFile(path, head) {
   return api("file?" + new URLSearchParams({ path, ...(head ? { head } : {}) }));
@@ -201,7 +209,64 @@ async function open(lang, { remember = true } = {}) {
   if (comparison !== locale && kind.locales.has(comparison)) $("compare").value = comparison;
   $("refresh").disabled = false;
   drawPages();
+  await drawTopics();
   await showPreview();
+}
+
+// The topics file text at the loaded head, or null if the editor cannot
+// change it.
+const topicsBase = async () => topicsState === "unavailable" ? null : load(topicsPath(), topicsState === "editable");
+
+// The topics file with the given new topics added, skipping any it lists.
+function withNewTopics(text, ids) {
+  return ids.reduce((result, id) => readTopics(result)?.has(id) ? result : addTopic(result, id, newTopics.get(id)), text);
+}
+
+// The topic picker edits only the topics entry of the front matter.
+async function drawTopics() {
+  const bar = $("topics");
+  bar.hidden = sourceMode || !initial?.opening || !isArticle() || !topicsPath();
+  if (bar.hidden) return;
+  // A topics file the editor cannot load leaves the picker read-only, not
+  // the article unopened.
+  let names = null;
+  let failure = "";
+  try {
+    const base = await topicsBase();
+    names = base === null ? null : readTopics(base);
+  } catch (error) {
+    failure = ` (${error.message})`;
+  }
+  for (const [id, value] of names ? newTopics : []) if (!names.has(id)) names.set(id, value);
+  const ids = articleTopics($("yaml").value);
+  $("topic-add").disabled = $("topic-pick").disabled = ids === null || names === null;
+  $("topic-new").disabled = ids === null || names === null;
+  $("topic-note").textContent = names === null ? `The editor cannot change the topics file${failure}; edit it in the repository.`
+    : ids === null ? EDIT_TOPICS_YAML : "";
+  const label = (id) => names?.get(id)?.[locale] || id;
+  $("topic-list").replaceChildren(...(ids ?? []).map((id) => {
+    const item = document.createElement("li");
+    const listed = names === null || names.has(id);
+    if (!listed) item.classList.add("unlisted");
+    item.append(listed ? label(id) : `${id} (not in the topics file)`);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove ${label(id)}`);
+    remove.onclick = () => run(() => changeTopics(ids.filter((other) => other !== id)));
+    item.append(remove);
+    return item;
+  }));
+  const choices = [...(names?.keys() ?? [])].filter((id) => !ids?.includes(id))
+    .sort((a, b) => label(a).localeCompare(label(b)));
+  $("topic-add").replaceChildren(new Option("Choose…", ""),
+    ...choices.map((id) => new Option(label(id) === id ? id : `${label(id)} (${id})`, id)));
+}
+
+async function changeTopics(ids) {
+  $("yaml").value = setArticleTopics($("yaml").value, ids);
+  capture();
+  await drawTopics();
 }
 
 function assetURL(url) {
@@ -261,6 +326,58 @@ async function addImage(image) {
 }
 
 $("filter").oninput = drawPages;
+$("yaml").addEventListener("input", () => { drawTopics().catch((error) => status(error.message)); });
+// Add on an explicit action: arrow keys on a closed select fire change.
+$("topic-pick").onclick = () => run(async () => {
+  const id = $("topic-add").value;
+  if (!id) return;
+  const ids = articleTopics($("yaml").value);
+  if (!ids.includes(id)) await changeTopics([...ids, id]);
+});
+$("topic-new").onclick = () => {
+  $("topic-id").value = $("topic-error").textContent = "";
+  $("topic-names").replaceChildren(...Object.keys(session.index.locales).flatMap((lang) => {
+    const label = document.createElement("label");
+    label.textContent = language(lang);
+    label.htmlFor = "topic-name-" + lang;
+    const input = document.createElement("input");
+    input.id = "topic-name-" + lang;
+    input.dataset.locale = lang;
+    return [label, input];
+  }));
+  $("topic-dialog").showModal();
+};
+$("topic-cancel").onclick = () => $("topic-dialog").close();
+$("topic-form").onsubmit = (event) => {
+  event.preventDefault();
+  void run(async () => {
+    try { await addNewTopic(); }
+    catch (error) {
+      // Report problems inside the dialog, which covers the status line.
+      $("topic-error").textContent = error.message;
+      throw error;
+    }
+  });
+};
+async function addNewTopic() {
+  const id = $("topic-id").value.trim();
+  if (!id) throw new Error("Enter a topic ID.");
+  const names = Object.fromEntries([...$("topic-names").querySelectorAll("input")]
+    .map((input) => [input.dataset.locale, input.value.trim()]));
+  const ids = articleTopics($("yaml").value);
+  if (ids === null) throw new Error(EDIT_TOPICS_YAML);
+  const base = await topicsBase();
+  if (base === null) throw new Error("The editor cannot change the topics file.");
+  if (newTopics.has(id)) throw new Error(`Topic ${id} already exists.`);
+  // Check that the file can take this topic along with the other new ones.
+  addTopic(withNewTopics(base, [...newTopics.keys()]), id, names);
+  newTopics.set(id, names);
+  if (!ids.includes(id)) $("yaml").value = setArticleTopics($("yaml").value, [...ids, id]);
+  capture();
+  $("topic-dialog").close();
+  await drawTopics();
+  status(`Added topic ${id} to this draft.`);
+}
 $("refresh").onclick = () => run(showPreview);
 $("compare").onchange = () => run(showPreview);
 $("source-toggle").onclick = () => run(async () => {
@@ -291,11 +408,32 @@ for (const button of document.querySelectorAll("[data-format]")) {
   button.onclick = () => editing?.editor.action(callCommand(...formats[button.dataset.format]));
 }
 
+// The topics file change for the page under review: the new topics any of
+// its languages use, edited or not, added to the current topics file.
+async function topicsChange(pageChanges) {
+  if (!newTopics.size || groups.get(group)?.kind !== "article") return [];
+  const paths = new Set([...groups.get(group).locales].map((lang) => file(lang)));
+  for (const { path } of pageChanges) paths.add(path);
+  const texts = await Promise.all([...paths].map(async (path) => changes.get(path)?.content ?? await load(path, true)));
+  const used = new Set(texts.flatMap((text) => articleTopics(splitArticle(text, true).yaml ?? "") ?? []));
+  const ids = [...newTopics.keys()].filter((id) => used.has(id));
+  if (!ids.length) return [];
+  const base = await topicsBase();
+  if (base === null) throw new Error("The editor cannot change the topics file.");
+  const content = withNewTopics(base, ids);
+  reviewedTopics = ids;
+  return content === base ? [] : [{ path: topicsPath(), content, encoding: "utf-8" }];
+}
+
 let reviewed = [];
+let reviewedTopics = [];
 $("review").onclick = () => run(async () => {
   capture();
+  reviewedTopics = [];
+  const pageChanges = [...changes.values()].filter(({ path }) => groupPath(path) === group);
   reviewed = [
-    ...[...changes.values()].filter(({ path }) => groupPath(path) === group),
+    ...pageChanges,
+    ...await topicsChange(pageChanges),
     ...[...assets.values()].filter(({ path }) => groupPath(groupPath(path)) === group)
       .map(({ path, encoding, content }) => ({ path, encoding, content })),
   ];
@@ -335,7 +473,10 @@ $("save-form").onsubmit = (event) => {
       if (encoding === "utf-8") {
         originals.set(path, content);
         if (local) revisions.set(path, result.revisions[path]);
-        groups.get(groupPath(path)).locales.add(localeOf(path));
+        if (path === topicsPath()) {
+          topicsState = "editable";
+          for (const id of reviewedTopics) newTopics.delete(id);
+        } else groups.get(groupPath(path)).locales.add(localeOf(path));
         changes.delete(path);
       } else {
         URL.revokeObjectURL(assets.get(path).url);
@@ -354,15 +495,30 @@ $("pull").onclick = () => run(async () => {
   $("pr-link").hidden = false;
   status("Draft pull request ready.");
 });
+// Whether a new topic still waits to be saved: an article in the editor uses
+// it, and the loaded topics file does not list it yet.
+function unsavedTopics() {
+  if (!newTopics.size) return false;
+  const listed = readTopics(originals.get(topicsPath()) ?? "") ?? new Map();
+  const texts = new Map(originals);
+  for (const { path, content } of changes.values()) texts.set(path, content);
+  texts.delete(topicsPath());
+  return [...texts.values()].some((text) =>
+    (articleTopics(splitArticle(text, true).yaml ?? "") ?? []).some((id) => newTopics.has(id) && !listed.has(id)));
+}
+
 window.addEventListener("beforeunload", (event) => {
   capture();
-  if (changes.size || assets.size) event.preventDefault();
+  if (changes.size || assets.size || unsavedTopics()) event.preventDefault();
 });
 
 function loadGroups() {
   const previous = groups;
   groups = new Map();
+  const topics = session.files.find(({ kind }) => kind === "topics");
+  topicsState = !topics ? "absent" : topics.editable === false ? "unavailable" : "editable";
   for (const { path, kind } of session.files) {
+    if (kind === "topics") continue;
     const parent = groupPath(path);
     if (!groups.has(parent)) groups.set(parent, { kind, locales: new Set() });
     groups.get(parent).locales.add(localeOf(path));

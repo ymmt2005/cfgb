@@ -84,6 +84,7 @@ type siteJSON struct {
 		Label string `json:"label"`
 	} `json:"locales"`
 	RepositoryContentRoot string `json:"repositoryContentRoot"`
+	RepositoryTopicsFile  string `json:"repositoryTopicsFile"`
 	CFGBVersion           string `json:"cfgbVersion"`
 	ContentRoot           string `json:"contentRoot"`
 	TopicsFile            string `json:"topicsFile"`
@@ -823,8 +824,13 @@ func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkc
 	if err != nil {
 		return err
 	}
+	repositoryTopicsFile, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Topics)
+	if err != nil {
+		return err
+	}
 	raw, err := json.Marshal(siteJSON{
 		RepositoryContentRoot: repositoryContentRoot,
+		RepositoryTopicsFile:  repositoryTopicsFile,
 		CFGBVersion:           version.Version,
 		Title:                 cfg.Site.Title,
 		Image:                 siteImage,

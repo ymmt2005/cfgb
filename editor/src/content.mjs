@@ -5,6 +5,7 @@ function validPath(path) {
 
 export function contentPath(path, index) {
   if (!validPath(path)) return null;
+  if (validPath(index.topicsFile) && path === index.topicsFile) return "topics";
   const prefix = index.contentRoot && index.contentRoot !== "." ? index.contentRoot + "/" : "";
   if (!path.startsWith(prefix)) return null;
   const relative = path.slice(prefix.length);

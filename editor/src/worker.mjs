@@ -7,6 +7,26 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const draftPrefix = "edit/";
 const regularBlob = (entry) => entry?.type === "blob" && ["100644", "100755"].includes(entry.mode);
 
+// Whether a parent directory of the path is not a directory in the tree,
+// such as a symlink.
+function throughLink(tree, path) {
+  const parts = path.split("/");
+  return parts.slice(0, -1).some((_, i) => {
+    const entry = tree.get(parts.slice(0, i + 1).join("/"));
+    return entry && entry.type !== "tree";
+  });
+}
+
+// The topics file, if the tree has it. A symlink, or a path through one,
+// is listed as not editable rather than as missing.
+function topicsEntry(tree, index) {
+  const path = index.topicsFile;
+  if (contentPath(path, index) !== "topics") return [];
+  const entry = tree.get(path);
+  if (regularBlob(entry) && !throughLink(tree, path)) return [{ path, kind: "topics" }];
+  return entry || throughLink(tree, path) ? [{ path, kind: "topics", editable: false }] : [];
+}
+
 // Each draft is its own branch under edit/, named for when it started and
 // for its page directory. The page part only helps people tell drafts apart.
 export function draftName(directory, now) {
@@ -85,7 +105,8 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           const files = [...tree.values()].filter((entry) =>
             regularBlob(entry) &&
             ["article", "prose"].includes(contentPath(entry.path, index)))
-            .map(({ path }) => ({ path, kind: contentPath(path, index) }));
+            .map(({ path }) => ({ path, kind: contentPath(path, index) }))
+            .concat(topicsEntry(tree, index));
           const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
           return reply({ index, base, branch, head, files, drafts });
         }
@@ -117,12 +138,13 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
             const existing = tree.get(path);
             if (!kind || paths.has(path) || typeof content !== "string" ||
                 encoding !== (kind === "asset" ? "base64" : "utf-8") ||
-                (existing && !regularBlob(existing)))
+                (existing && !regularBlob(existing)) || throughLink(tree, path))
               return reply({ error: "A change is outside the editable content or uses an unsupported encoding." }, 400);
             paths.add(path);
           }
-          // Saves always include the page's Markdown; an image alone names no page.
-          const page = changes.find(({ path }) => contentPath(path, index) !== "asset");
+          // The first page Markdown names the draft; images or the topics file
+          // alone name none.
+          const page = changes.find(({ path }) => ["article", "prose"].includes(contentPath(path, index)));
           const branch = draft ?? draftName(page ? page.path.slice(0, page.path.lastIndexOf("/")) : "", new Date());
           return reply({ branch, head: await repo.save(branch, head, changes, message, draft === null) });
         }

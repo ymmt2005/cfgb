@@ -4,6 +4,7 @@
   background: #f7f8f5;
   --line: #dfe3dc;
   --accent: #315e46;
+  --error: #a4372e;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -29,6 +30,15 @@ h1, h2 { font-size: 1.15rem; margin: 0 0 .65rem; overflow-wrap: anywhere; }
 .preview h2 { margin: 0; }
 .toolbar, .tabs, details { margin: .65rem 0; }
 #yaml { width: 100%; resize: vertical; min-height: 8rem; font-family: monospace; }
+.topics { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; margin: .65rem 0; }
+#topics-label { font-weight: 650; }
+#topic-list { display: contents; list-style: none; }
+#topic-list li { display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .25rem .15rem .6rem; border: 1px solid var(--line); border-radius: 1rem; background: white; }
+#topic-list li.unlisted { border-color: var(--error); }
+#topic-list button { padding: 0 .45rem; border: 0; border-radius: 1rem; }
+#topic-note, #topic-error { color: var(--error); font-size: .86rem; }
+#topic-names { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem .65rem; align-items: center; }
+#topic-form fieldset { border: 1px solid var(--line); border-radius: .4rem; margin: .8rem 0; }
 #milkdown, #source, iframe { border: 1px solid var(--line); background: white; border-radius: .4rem; }
 #milkdown .ProseMirror { white-space: pre-wrap; padding: 1rem; min-height: 22rem; overflow-wrap: anywhere; outline-offset: -2px; }
 .ProseMirror img, .diagram-block svg { max-width: 100%; height: auto; }
