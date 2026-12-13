@@ -85,10 +85,10 @@ browser, since there is no Worker to choose a language. `--base-url` overrides
 `site.baseUrl`, which is useful when a repository's Pages URL has a path.
 Publish `dist/site/`.
 
-In GitHub Actions, [cfgb-action](https://github.com/ymmt2005/cfgb-action)
-installs a verified CFGB release. The example blog's
+In GitHub Actions, build with the [container image](#building-in-a-container).
+The example blog's
 [Pages workflow](https://github.com/ymmt2005/cfgb-example/blob/main/.github/workflows/pages.yml)
-builds, checks links and publishes to GitHub Pages.
+builds with it, checks links and publishes to GitHub Pages.
 
 ## Cloudflare Workers
 

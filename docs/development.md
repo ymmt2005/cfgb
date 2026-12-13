@@ -14,7 +14,6 @@ rules for errors, files and tests.
 | --- | --- |
 | [cfgb](https://github.com/ymmt2005/cfgb) | The CLI, renderer, Worker, editor and schemas |
 | [cfgb-example](https://github.com/ymmt2005/cfgb-example) | An example blog, and the expected pages, sitemap and search results that CFGB's tests compare against |
-| [cfgb-action](https://github.com/ymmt2005/cfgb-action) | The GitHub Action that installs a verified CFGB release |
 
 ## Layout
 

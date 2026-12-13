@@ -119,9 +119,6 @@ Then open <http://localhost:8000/>. To publish, see [Publishing](docs/hosting.md
 | [Hatena Blog migration](docs/hatena.md) | Importing a blog from Hatena |
 | [Development](docs/development.md) | Building and testing CFGB, releasing |
 
-[cfgb-action](https://github.com/ymmt2005/cfgb-action) installs a verified CFGB
-release in GitHub Actions workflows.
-
 ## License
 
 [Apache License 2.0](LICENSE). The bundled social-image font is under the SIL
