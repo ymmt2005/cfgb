@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { localAsset } from "./content-urls.mjs";
-import { absolute, loadSite } from "./load-site.mjs";
+import { absolute, loadSite, siteTitle } from "./load-site.mjs";
 
 const rendered = new WeakMap();
 
@@ -32,7 +32,7 @@ export async function renderSocialImage(post, site, rendererRoot = process.cwd()
       if (!asset) throw new Error(`Expected a local ./assets/ OG image: ${post.ogImage}`);
       image = await sharp(readFileSync(asset.filename)).rotate().png().toBuffer({ resolveWithObject: true });
     } else {
-      image = await fallbackImage(post.title, site, rendererRoot);
+      image = await fallbackImage(post.title, siteTitle(site, post.locale), site, rendererRoot);
     }
     return {
       bytes: image.data,
@@ -53,7 +53,7 @@ export async function faviconImage(site, size) {
   }).png().toBuffer();
 }
 
-async function fallbackImage(title, site, rendererRoot) {
+async function fallbackImage(title, name, site, rendererRoot) {
   // CLI builds and Astro run with the extracted renderer as their cwd. Keep
   // fonts in source assets so they are embedded but never copied to the site.
   const fontfile = path.join(rendererRoot, "src/lib/fonts/NotoSansCJKjp-Regular.otf");
@@ -71,7 +71,7 @@ async function fallbackImage(title, site, rendererRoot) {
     if (natural.info.height <= height) return natural.data;
     return sharp({ text: { ...options, height } }).png().toBuffer();
   };
-  const branding = site.title.trim() ? site.title : "CFGB";
+  const branding = name.trim() ? name : "CFGB";
   const heading = await text(title.trim() ? title : branding, "#1c1915", 64, 1040, 330);
   const brand = await text(branding, "#8a3c18", 32, site.image ? 880 : 1040, 60);
   const layers = [

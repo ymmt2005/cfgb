@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -31,12 +32,13 @@ type corpusArticle struct {
 }
 
 type corpusExpectations struct {
-	Root     string          `json:"root"`
-	SiteRoot string          `json:"siteRoot"`
-	BaseURL  string          `json:"baseURL"`
-	Title    string          `json:"title"`
-	Articles []corpusArticle `json:"articles"`
-	Locales  []string        `json:"-"`
+	Root     string `json:"root"`
+	SiteRoot string `json:"siteRoot"`
+	BaseURL  string `json:"baseURL"`
+	// Titles holds each language's site title: its own, or site.title.
+	Titles   map[string]string `json:"titles"`
+	Articles []corpusArticle   `json:"articles"`
+	Locales  []string          `json:"-"`
 	Sitemap  struct {
 		IndexPath         string   `json:"indexPath"`
 		SitemapPaths      []string `json:"sitemapPaths"`
@@ -59,7 +61,11 @@ func loadCorpusExpectations(root, out, baseURL string) (corpusExpectations, erro
 	if err != nil {
 		return want, err
 	}
-	want.Root, want.SiteRoot, want.Title = root, filepath.Join(out, "site"), cfg.Site.Title
+	want.Root, want.SiteRoot = root, filepath.Join(out, "site")
+	want.Titles = map[string]string{}
+	for locale, item := range cfg.Locales {
+		want.Titles[locale] = cmp.Or(item.Title, cfg.Site.Title)
+	}
 	want.BaseURL = cfg.Site.BaseURL
 	if baseURL != "" {
 		want.BaseURL = baseURL
@@ -315,7 +321,7 @@ func checkCorpusRSS(want corpusExpectations) error {
 		if err := readCorpusXML(want.file("/"+locale+"/feed.xml"), &feed); err != nil {
 			return err
 		}
-		if feed.Version != "2.0" || feed.Channel.Title != want.Title || feed.Channel.Description != want.Title || feed.Channel.Link != want.absolute("/"+locale+"/") {
+		if feed.Version != "2.0" || feed.Channel.Title != want.Titles[locale] || feed.Channel.Description != want.Titles[locale] || feed.Channel.Link != want.absolute("/"+locale+"/") {
 			return fmt.Errorf("%s RSS channel metadata differs: version=%q title=%q description=%q link=%q", locale, feed.Version, feed.Channel.Title, feed.Channel.Description, feed.Channel.Link)
 		}
 		var articles []corpusArticle

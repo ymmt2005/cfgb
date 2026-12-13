@@ -1,6 +1,6 @@
 ---
 import { alternateMembers, languageDestination } from "../lib/locale-link.mjs";
-import { absolute, basePath, sitePath, copyFor, loadSite, openGraphLocale } from "../lib/load-site.mjs";
+import { absolute, basePath, sitePath, copyFor, loadSite, openGraphLocale, siteTitle } from "../lib/load-site.mjs";
 
 interface Props {
   locale: string;
@@ -34,11 +34,12 @@ const {
 } = Astro.props;
 const { site, routes } = loadSite();
 const copy = copyFor(locale);
+const name = siteTitle(site, locale);
 const languages = Object.keys(site.locales);
 const members = alternateMembers(counterparts);
 const translations = members.filter((item) => item.locale !== locale);
 const canonical = absolute(site, path);
-const pageTitle = path === `/${locale}/` ? site.title : `${title} · ${site.title}`;
+const pageTitle = path === `/${locale}/` ? name : `${title} · ${name}`;
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
 const hasToc = toc.length > 0;
 const topicNav = [...routes].filter((route) => route.startsWith(`/${locale}/topics/`)).sort()[0] || `/${locale}/posts/`;
@@ -79,7 +80,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <meta property="og:url" content={canonical}>
 <meta property="og:type" content={pagefind ? "article" : "website"}>
 <meta property="og:locale" content={openGraphLocale(locale)}>
-<meta property="og:site_name" content={site.title}>
+<meta property="og:site_name" content={name}>
 {socialImage && <>
   <meta property="og:image" content={socialImage.url} />
   <meta property="og:image:type" content={socialImage.type} />
@@ -109,7 +110,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <header class="mast">
   <div class="wrap">
     <div class="mast-row">
-      <a class="brand" href={sitePath(site, `/${locale}/`)}>{site.title.split(" ")[0]} <span>{site.title.split(" ").slice(1).join(" ")}</span></a>
+      <a class="brand" href={sitePath(site, `/${locale}/`)}>{name.split(" ")[0]} <span>{name.split(" ").slice(1).join(" ")}</span></a>
       <div class="tools">
         {languages.length > 2 ? (
           <details class="language-switch">
@@ -187,7 +188,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
     {showAside && <aside class="rail"><slot name="aside" /></aside>}
   </div>
 </main>
-<footer class="site"><div class="wrap"><span>{site.title} · {new URL(site.baseUrl).host}</span><span><a href={sitePath(site, `/${locale}/feed.xml`)}>{copy.feed}</a></span></div></footer>
+<footer class="site"><div class="wrap"><span>{name} · {new URL(site.baseUrl).host}</span><span><a href={sitePath(site, `/${locale}/feed.xml`)}>{copy.feed}</a></span></div></footer>
 <template id="cfgb-diagram-viewer" data-expand-label={copy.diagramExpand}>
   <dialog class="diagram-viewer" aria-label={copy.diagram} data-pagefind-ignore>
     <div class="diagram-viewer-shell">

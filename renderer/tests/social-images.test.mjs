@@ -22,7 +22,8 @@ test("built articles publish explicit and fallback PNGs with canonical social me
     symlinkSync(path.join(rendererRoot, "node_modules"), path.join(renderer, "node_modules"));
     const content = path.join(work, "content");
     const title = '日本語の画像 <タグ> & "引用"';
-    const site = { title: "CFGB & Example", image: path.join(work, "site-image"), baseUrl: "https://example.invalid/blog/", defaultLocale: "ja", locales: { ja: { label: "日本語" }, en: { label: "English" } }, latestPosts: 5 };
+    const site = { title: "CFGB & Example", image: path.join(work, "site-image"), baseUrl: "https://example.invalid/blog/", defaultLocale: "ja", locales: { ja: { label: "日本語" }, en: { label: "English", title: "English & Title" } }, latestPosts: 5 };
+    const siteName = { ja: site.title, en: site.locales.en.title };
     writeFileSync(site.image, '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="#24537a"/></svg>');
     const posts = [
       article("ja", "explicit-svg", title, "./assets/図%23.svg"),
@@ -52,6 +53,8 @@ test("built articles publish explicit and fallback PNGs with canonical social me
       const document = parse(html);
       const meta = (name) => attribute(document, "meta", name.includes(":") && !name.startsWith("twitter:") ? "property" : "name", name, "content");
       assert.equal(meta("og:title"), post.data.title);
+      assert.equal(meta("og:site_name"), siteName[post.locale]);
+      assert.equal(find(document, (node) => node.tagName === "title").childNodes[0].value, `${post.data.title} · ${siteName[post.locale]}`);
       assert.equal(meta("twitter:title"), post.data.title);
       assert.equal(meta("og:description"), post.data.lead);
       assert.equal(meta("twitter:description"), post.data.lead);
@@ -86,6 +89,17 @@ test("built articles publish explicit and fallback PNGs with canonical social me
     }
     assert.equal(images.size, posts.length, "each locale/article has its own image");
     assert.equal(readFileSync(path.join(dist, "sitemap-0.xml"), "utf8").includes("/og/"), false);
+    for (const locale of ["ja", "en"]) {
+      const page = parse(readFileSync(path.join(dist, locale, "index.html"), "utf8"));
+      assert.equal(find(page, (node) => node.tagName === "title").childNodes[0].value, siteName[locale]);
+      assert.equal(find(page, (node) => node.tagName === "h1").childNodes[0].value, siteName[locale]);
+      assert.equal(textOf(find(page, (node) => node.tagName === "a" && attr(node, "class") === "brand")).trim().replace(/\s+/g, " "), siteName[locale]);
+      const footer = find(page, (node) => node.tagName === "footer");
+      assert.equal(textOf(find(footer, (node) => node.tagName === "span")), `${siteName[locale]} · example.invalid`);
+      const feed = readFileSync(path.join(dist, locale, "feed.xml"), "utf8");
+      const escaped = siteName[locale].replaceAll("&", "&amp;");
+      assert.ok(feed.includes(`<title>${escaped}</title>`) && feed.includes(`<description>${escaped}</description>`), feed);
+    }
     const home = parse(readFileSync(path.join(dist, "ja/index.html"), "utf8"));
     assert.equal(attribute(home, "meta", "name", "twitter:card", "content"), "summary");
     assert.equal(find(home, (node) => node.tagName === "meta" && attr(node, "property") === "og:image"), undefined);
@@ -121,8 +135,8 @@ test("explicit OG source failures keep their cause and do not become fallback im
 });
 
 test("fallbacks fit long multilingual titles and branding with escaped literal markup", async () => {
-  const site = { title: 'CFGB & <span foreground="red">brand</span> '.repeat(8), baseUrl: "https://example.invalid" };
-  const post = { id: "long-title", title: '日本語 中文 한국어 English & <title> '.repeat(16), ogImage: "" };
+  const site = { title: 'CFGB & <span foreground="red">brand</span> '.repeat(8), baseUrl: "https://example.invalid", locales: { en: { label: "English" } } };
+  const post = { id: "long-title", locale: "en", title: '日本語 中文 한국어 English & <title> '.repeat(16), ogImage: "" };
   const image = await renderSocialImage(post, site, rendererRoot);
   assert.deepEqual([image.width, image.height], [1200, 630]);
   const stats = await sharp(image.bytes).extract({ left: 80, top: 100, width: 1040, height: 330 }).stats();
@@ -130,6 +144,8 @@ test("fallbacks fit long multilingual titles and branding with escaped literal m
   assert.ok(stats.channels[0].max > 200, "heading retains surrounding background");
   const translated = await renderSocialImage({ ...post, id: "translation", title: "A different title" }, site, rendererRoot);
   assert.notDeepEqual(image.bytes, translated.bytes, "fallbacks use each article's title");
+  const named = await renderSocialImage(post, { ...site, locales: { en: { label: "English", title: "English title" } } }, rendererRoot);
+  assert.notDeepEqual(image.bytes, named.bytes, "fallback branding uses the language's title");
 });
 
 test("explicit JPEG images retain their oriented dimensions", async () => {
@@ -154,6 +170,7 @@ function article(locale, slug, title, ogImage) {
   };
 }
 
+function textOf(node) { return node.value ?? (node.childNodes || []).map(textOf).join(""); }
 function attr(node, name) { return node.attrs?.find((item) => item.name === name)?.value; }
 function find(node, predicate) {
   if (predicate(node)) return node;

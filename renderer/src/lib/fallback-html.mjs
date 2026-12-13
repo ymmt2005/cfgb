@@ -1,6 +1,6 @@
 import { escapeHtml } from "../markdown/html-attributes.mjs";
 import { sitePath } from "../markdown/site-path.mjs";
-import { copyFor, rootNotFoundTitle } from "./load-site.mjs";
+import { copyFor, rootNotFoundTitle, siteTitle } from "./load-site.mjs";
 
 export function fallbackHtml(corpus, locale) {
   const locales = Object.keys(corpus.site.locales);
@@ -20,7 +20,7 @@ export function fallbackHtml(corpus, locale) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · ${escapeHtml(corpus.site.title)}</title>
+<title>${title} · ${escapeHtml(bilingual ? corpus.site.title : siteTitle(corpus.site, locale))}</title>
 <link rel="stylesheet" href="${escapeHtml(sitePath(corpus.site, "/assets/site.css"))}">
 </head>
 <body data-pagefind-ignore="all">

@@ -914,3 +914,37 @@ func TestRendererDoesNotReceiveTimezone(t *testing.T) {
 		t.Fatal("renderer must not interpret the configured timezone")
 	}
 }
+
+func TestSiteJSONCarriesLocaleTitles(t *testing.T) {
+	_, repo := testRepo(t)
+	configured := testConfig + "    title: 日本語のタイトル\n  en:\n    label: English\n"
+	if err := os.WriteFile(filepath.Join(repo, "cfgb.yaml"), []byte(configured), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "site.json")
+	if err := writeSiteJSON(file, cfg, "content", "topics", "cards", "metadata", "", false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var site struct {
+		Title   string                                `json:"title"`
+		Locales map[string]map[string]json.RawMessage `json:"locales"`
+	}
+	if err := json.Unmarshal(raw, &site); err != nil {
+		t.Fatal(err)
+	}
+	if site.Title != "CFGB Example" || string(site.Locales["ja"]["title"]) != `"日本語のタイトル"` {
+		t.Fatalf("site.json: %s", raw)
+	}
+	// A language without a title omits the field.
+	if _, exists := site.Locales["en"]["title"]; exists {
+		t.Fatalf("en title: %s", raw)
+	}
+}

@@ -74,23 +74,26 @@ type toolchainCheck struct {
 	NpmVersion string
 }
 
+type localeJSON struct {
+	Label string `json:"label"`
+	Title string `json:"title,omitempty"`
+}
+
 type siteJSON struct {
-	Title         string `json:"title"`
-	Image         string `json:"image,omitempty"`
-	Static        bool   `json:"static"`
-	BaseURL       string `json:"baseUrl"`
-	DefaultLocale string `json:"defaultLocale"`
-	Locales       map[string]struct {
-		Label string `json:"label"`
-	} `json:"locales"`
-	RepositoryContentRoot string `json:"repositoryContentRoot"`
-	RepositoryTopicsFile  string `json:"repositoryTopicsFile"`
-	CFGBVersion           string `json:"cfgbVersion"`
-	ContentRoot           string `json:"contentRoot"`
-	TopicsFile            string `json:"topicsFile"`
-	LinkcardsDir          string `json:"linkcardsDir"`
-	MetadataFile          string `json:"metadataFile"`
-	LatestPosts           int    `json:"latestPosts"`
+	Title                 string                `json:"title"`
+	Image                 string                `json:"image,omitempty"`
+	Static                bool                  `json:"static"`
+	BaseURL               string                `json:"baseUrl"`
+	DefaultLocale         string                `json:"defaultLocale"`
+	Locales               map[string]localeJSON `json:"locales"`
+	RepositoryContentRoot string                `json:"repositoryContentRoot"`
+	RepositoryTopicsFile  string                `json:"repositoryTopicsFile"`
+	CFGBVersion           string                `json:"cfgbVersion"`
+	ContentRoot           string                `json:"contentRoot"`
+	TopicsFile            string                `json:"topicsFile"`
+	LinkcardsDir          string                `json:"linkcardsDir"`
+	MetadataFile          string                `json:"metadataFile"`
+	LatestPosts           int                   `json:"latestPosts"`
 }
 
 // Run builds the site in Dir into Out.
@@ -812,13 +815,9 @@ func readRootDir(root *os.Root, name string) (entries []fs.DirEntry, err error) 
 }
 
 func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkcardsDir, metadataFile, siteImage string, static bool) error {
-	locales := map[string]struct {
-		Label string `json:"label"`
-	}{}
+	locales := map[string]localeJSON{}
 	for locale, item := range cfg.Locales {
-		locales[locale] = struct {
-			Label string `json:"label"`
-		}{Label: item.Label}
+		locales[locale] = localeJSON{Label: item.Label, Title: item.Title}
 	}
 	repositoryContentRoot, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Root)
 	if err != nil {
