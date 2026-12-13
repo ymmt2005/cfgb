@@ -37,14 +37,13 @@ available from code and Git history.
 ## Project map and sibling repositories
 
 CFGB is a multi-repository project. This checkout holds the implementation and
-its user documentation; the example and setup Action are separate Git
-repositories, not packages or renderer directories inside this one.
+its user documentation; the example is a separate Git repository, not a
+package or renderer directory inside this one.
 
 | Repository                                                          | Owns                                                                                                                                                         | Useful entry points                                                                                                                                                                    |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, schemas, user documentation, implementation tests and fixtures (Hatena migration corpus) and build/link-check tooling | `cmd/cfgb/`, `internal/`, `renderer/`, `editor/`, `schemas/`, `docs/`, `scripts/`|
 | [ymmt2005/cfgb-example](https://github.com/ymmt2005/cfgb-example)   | Synthetic publishable content/assets, settings, and the expected articles, sitemap and search queries CFGB's corpus tests compare; consumes CFGB to check generated HTML | `cfgb.yaml`, `src/content/`, `src/data/`, `tests/README.md`, `tests/expected/`, `tests/search/`, `examples/ymmt2005.dev.yaml` |
-| [ymmt2005/cfgb-action](https://github.com/ymmt2005/cfgb-action)     | Setup-only GitHub Action, immutable-release/asset verification, installation/PATH, setup tests and usage documentation                                       | `action.yml`, `src/`, `tests/`, `README.md`, `docs/usage.md`; setup documentation is maintained in the Action repository                                                |
 | `ymmt2005/ymmt2005.dev` (intended content repository)               | Personal articles/assets/settings for `https://ymmt2005.dev`, using the same CLI as the example                                                              | Its own `cfgb.yaml` and content/data; the complete configuration example lives in `cfgb-example/examples/ymmt2005.dev.yaml`                                                            |
 
 The personal repository is a design target; do not assume it exists or is
@@ -52,27 +51,27 @@ available. Inspect current sources and PRs before claiming
 that an Action, command or later-phase integration is implemented.
 
 In a conventional local workspace these are sibling checkouts: `cfgb/`,
-`cfgb-example/`, `cfgb-action/`, and optionally `ymmt2005.dev/`. Locate the actual
+`cfgb-example/`, and optionally `ymmt2005.dev/`. Locate the actual
 checkouts rather than hard-code this layout. Example tests accept `CFGB_EXAMPLE`;
 this repository's CI checks the pinned corpus out at `cfgb-example/` inside the
 job workspace. Keep independent Git histories, branches, dependencies and
 releases; a directory named `renderer` belongs only to CFGB.
 
-The data flow is: authors edit Git content; GitHub checks install CFGB through
-the setup Action and call the CLI; `cfgb build` stages that content and extracts
+The data flow is: authors edit Git content; GitHub checks run the CLI from
+CFGB's container image; `cfgb build` stages that content and extracts
 the embedded framework into a temporary toolchain workspace; it produces
 `site/`, `worker/index.js`, and `build-manifest.json`. Separate upload commands
 consume the artifact. Cloudflare Workers Builds bootstraps the CLI directly,
-without the GitHub Action. Visitors read Static Assets/Worker responses and use
+without the image. Visitors read Static Assets/Worker responses and use
 local Pagefind search, without AI or a runtime content database.
 
 For changes crossing repositories, keep ownership explicit:
 
 - Schemas and domain behavior change in `cfgb`; inspect and update
   corresponding `cfgb-example` fixtures/expected outputs.
-- CLI setup/install contracts also require reviewing `cfgb-action/docs/usage.md`
-  and its implementation/tests when available. Keep Action and CLI versions
-  independently pinned; do not move CLI operations into Action wrappers.
+- The container image (`docker/Dockerfile`) carries the release's tested
+  Node.js, npm and renderer packages; toolchain changes reach it through the
+  release metadata. Workflows call the CLI in the image directly.
 - Preserve the content-only boundary: add reusable framework/Worker behavior
   here, not to example or personal content repositories. Personal URLs, exports
   and settings belong to personal configuration, not reusable migration rules.
@@ -90,7 +89,6 @@ For changes crossing repositories, keep ownership explicit:
 - `cfgb` owns the Go CLI, embedded renderer, Worker and pinned toolchain.
   `cfgb-example` owns the content/acceptance corpus; content repositories contain
   Markdown, assets and blog settings, without framework/tooling source.
-  `cfgb-action` is a separate setup-only Action; workflows call the CLI directly.
 - Git is the source of truth. AI features belong only to the browser editor;
   the CLI, builds, the Worker, visitors and Hatena migration invoke no models.
   Preserve human edits. Migration is inventory/plan/apply with explicit human pairing decisions.
@@ -263,9 +261,9 @@ For changes crossing repositories, keep ownership explicit:
   frozen installs. Test the CI-supported Node/npm combinations. Workers
   compatibility dates come from tested release values, not the build clock.
 - Pin GitHub Actions to full commit SHAs and keep the example corpus ref in the
-  shared workflow variable. Run commands after setup rather than moving domain
-  behavior into the setup Action. Verify immutable CLI releases/attestations;
-  Workers Builds additionally uses its independently configured binary digest.
+  shared workflow variable. Verify immutable CLI releases/attestations; the
+  container image is built from verified release binaries, and Workers Builds
+  uses its independently configured binary digest.
 
 Before submitting Go changes, run:
 
