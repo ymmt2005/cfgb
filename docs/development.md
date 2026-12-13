@@ -100,14 +100,15 @@ GoReleaser using the notes as the release body, checks the binary's reported
 version, and publishes an immutable release with attestations. To retry a
 failed release, rerun the same workflow run.
 
-After publishing, the release workflow's `image` job verifies the release's
-Linux binaries and builds a `linux/amd64` and `linux/arm64` image from them with
-`docker/Dockerfile`, filling its npm cache from the release commit's renderer lockfile.
-It pushes the image by digest, runs `scripts/test-image.sh` on each platform
-(build the example corpus and dry-run a deploy with networking disabled), then
-tags the tested digest `ghcr.io/ymmt2005/cfgb:<tag>` and attests its
-provenance. Rerunning the release workflow run rebuilds the image. CI builds
-and tests the `linux/amd64` image from the source on every pull request.
+After publishing, the release workflow's `image` job builds a `linux/amd64`
+and a `linux/arm64` image, each on a native runner, from the release's verified
+binaries with `docker/Dockerfile`. It fills the npm cache from the release
+commit's renderer lockfile, pushes each image by digest and runs
+`scripts/test-image.sh` on it: build the example corpus and dry-run a deploy
+with networking disabled. The `image-tag` job then tags one multi-platform
+image made of the tested digests, `ghcr.io/ymmt2005/cfgb:<tag>`, and attests
+its provenance. Rerunning the release workflow run rebuilds the image. CI
+builds and tests both platforms from the source on every pull request.
 
 GHCR creates the package as private on its first push. Make it public once, in
 the package settings on GitHub, so that anyone can pull the image.

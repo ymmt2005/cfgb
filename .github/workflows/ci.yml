@@ -170,11 +170,21 @@ jobs:
   # The single status check to require in a ruleset. A skipped job is reported
   # as success, so this stays skipped unless a needed job fails or is cancelled,
   # and then it runs and fails. Add every new job to needs.
-  # Build the release container image from this source for linux/amd64 and
-  # test it as the release workflow does, so a broken image cannot be released.
+  # Build the release container image from this source for each platform on
+  # a native runner and test it as the release workflow does, so a broken
+  # image cannot be released.
   image:
-    name: image
-    runs-on: ubuntu-latest
+    name: image (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      PLATFORM: linux/${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -192,7 +202,7 @@ jobs:
           set -euo pipefail
           node scripts/release-metadata.mjs
           mkdir -p image/renderer
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o image/cfgb-linux-amd64 ./cmd/cfgb
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -trimpath -o image/cfgb-linux-${{ matrix.arch }} ./cmd/cfgb
           cp renderer/package.json renderer/package-lock.json image/renderer/
           version="$(jq -er .cfgbVersion .release/toolchain-requirements.json)"
           node_version="$(jq -er .testedNodeVersion .release/toolchain-requirements.json)"
@@ -213,14 +223,14 @@ jobs:
         with:
           context: image
           file: docker/Dockerfile
-          platforms: linux/amd64
+          platforms: ${{ env.PLATFORM }}
           load: true
           tags: cfgb-ci
           build-args: |
             NODE_VERSION=${{ env.NODE_VERSION }}
             NPM_VERSION=${{ env.NPM_VERSION }}
       - name: Test the image offline
-        run: scripts/test-image.sh cfgb-ci linux/amd64 "$CFGB_VERSION" cfgb-example
+        run: scripts/test-image.sh cfgb-ci "$PLATFORM" "$CFGB_VERSION" cfgb-example
 
   required:
     name: required
