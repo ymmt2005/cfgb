@@ -14,9 +14,9 @@ function json(body, status = 200) {
 }
 
 async function serveAsset(pathname, directory) {
-  const relative = pathname === "/" ? "index.html" : pathname.slice(1);
-  // The frontend build only needs its entry point and Vite's generated assets.
-  if (relative !== "index.html" && !/^assets\/[\w.-]+$/.test(relative))
+  const relative = pathname === "/" ? "index.html" : pathname === "/preview" ? "preview.html" : pathname.slice(1);
+  // The frontend build only needs its pages and Vite's generated assets.
+  if (relative !== "index.html" && relative !== "preview.html" && !/^assets\/[\w.-]+$/.test(relative))
     return json({ error: "Not found." }, 404);
   const extensions = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript" };
   try {

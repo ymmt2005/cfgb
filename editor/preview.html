@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Preview · CFGB Editor</title>
+</head>
+<body>
+  <header class="top">
+    <strong id="preview-title">Preview</strong>
+    <div class="actions">
+      <label>Language <select id="language"><option value="">As edited</option></select></label>
+      <div class="widths" role="group" aria-label="Width">
+        <button data-width="390" aria-pressed="false">Phone</button>
+        <button data-width="768" aria-pressed="false">Tablet</button>
+        <button data-width="" aria-pressed="true">Full width</button>
+      </div>
+      <label>Theme <select id="theme">
+        <option value="">Auto</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select></label>
+    </div>
+  </header>
+  <p id="state" class="note" role="status">Waiting for the editor. Open this window with Preview in the editor.</p>
+  <p id="approximation" class="note"></p>
+  <p id="diagnostics" class="note" role="status"></p>
+  <main class="stage">
+    <iframe id="preview" title="Page preview" sandbox="allow-same-origin"></iframe>
+  </main>
+  <script type="module" src="/src/preview-window.mjs"></script>
+</body>
+</html>

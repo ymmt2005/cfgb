@@ -135,11 +135,26 @@ test("article workflow previews and commits edits across languages", async () =>
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("の追記");
-    await page.getByRole("tab", { name: "Preview" }).click();
-    await page.getByRole("button", { name: "Refresh" }).click();
-    const preview = page.frameLocator("#preview");
+    // The preview window follows the page and the language being edited.
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    previewPage.on("pageerror", (error) => errors.push(error));
+    const preview = previewPage.frameLocator("#preview");
     await preview.locator(".alert-note").waitFor();
     await preview.getByText("元の本文の追記").waitFor();
+    assert.equal(await previewPage.title(), "Preview · guide");
+    // Later edits replace the content in place, keeping the reader's place.
+    const frameDocument = () => previewPage.locator("#preview").evaluateHandle((frame) => frame.contentDocument.documentElement);
+    await (await frameDocument()).evaluate((root) => { root.dataset.kept = "yes"; });
+    await prose.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("と更新");
+    await preview.getByText("元の本文の追記と更新").waitFor();
+    assert.equal(await (await frameDocument()).evaluate((root) => root.dataset.kept), "yes");
+    // Width and theme apply to the preview only.
+    await previewPage.getByRole("button", { name: "Phone" }).click();
+    assert.equal(await previewPage.locator("#preview").evaluate((frame) => frame.getBoundingClientRect().width), 390);
+    await previewPage.getByLabel("Theme").selectOption("dark");
+    assert.equal(await (await frameDocument()).evaluate((root) => root.dataset.theme), "dark");
     await page.getByRole("button", { name: "Markdown source" }).click();
     await page.locator("#source .cm-content").waitFor();
     await page.getByRole("button", { name: "Markdown source" }).click();
@@ -156,21 +171,22 @@ test("article workflow previews and commits edits across languages", async () =>
       buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>'),
     });
     await page.getByText("Added 図.svg to this draft.").waitFor();
-    await page.getByRole("tab", { name: "Settings" }).click();
     await page.locator("#metadata summary").click();
     const yaml = page.getByLabel("Front matter YAML");
     await yaml.fill("title: Guide");
     await prose.click();
     await page.keyboard.press("Home");
     await page.keyboard.insertText("Translated text");
-    await page.getByRole("tab", { name: "Preview" }).click();
-    await page.getByRole("button", { name: "Refresh" }).click();
     await preview.getByText("Translated text").waitFor();
     await preview.locator("img").evaluate(async (image) => {
       try { await image.decode(); }
       catch (error) { throw new Error(`${image.getAttribute("src")?.slice(0, 130)}: ${error.message}`); }
     });
-    await page.getByRole("tab", { name: "Settings" }).click();
+    // The window can show another language of the page.
+    await previewPage.getByLabel("Language").selectOption({ label: "日本語" });
+    await preview.getByText("元の本文の追記と更新").waitFor();
+    await previewPage.getByLabel("Language").selectOption("");
+    await preview.getByText("Translated text").waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
     const newImage = page.getByRole("dialog").locator(".change").filter({ hasText: "New image" }).getByRole("img", { name: "図.svg" });
     await newImage.evaluate((image) => image.decode());
@@ -343,10 +359,11 @@ test("the built local editor saves to a checkout without provider credentials", 
     });
     await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByText("Local checkout", { exact: true }).waitFor();
-    await page.getByRole("tab", { name: "Preview" }).click();
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    previewPage.on("pageerror", (error) => errors.push(error));
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
     const prose = page.locator(".ProseMirror");
-    const preview = page.frameLocator("#preview");
+    const preview = previewPage.frameLocator("#preview");
     const long = preview.getByRole("img", { name: "Long" });
     assert.match(await long.getAttribute("src"), /^data:image\/png;base64,[\w+/=]+$/);
     assert.match(await long.getAttribute("srcset"), /^data:image\/svg\+xml;base64,[\w+/=]+ 1x, data:image\/png;base64,[\w+/=]+ 2x$/);
@@ -356,8 +373,7 @@ test("the built local editor saves to a checkout without provider credentials", 
     await page.locator(".ProseMirror").getByText("Local text").click();
     await page.keyboard.press("End");
     await page.keyboard.insertText(" edited");
-    await page.getByRole("button", { name: "Refresh" }).click();
-    await page.frameLocator("#preview").getByText("Local text edited").waitFor();
+    await preview.getByText("Local text edited").waitFor();
     await writeFile(source, articleText("External edit"));
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Save to checkout" }).click();

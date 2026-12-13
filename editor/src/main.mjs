@@ -1,3 +1,4 @@
+import "./base.css";
 import "./style.css";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
@@ -10,7 +11,8 @@ import {
 } from "@milkdown/kit/preset/commonmark";
 import { fieldChanges, now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
-import { renderBody, frameDocument, renderPreview } from "./preview.mjs";
+import { renderBody, frameDocument } from "./preview.mjs";
+import { editorPreviewName, previewChannel } from "./preview-channel.mjs";
 import { bodyDiff, DIFF_CSS } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
@@ -212,16 +214,10 @@ async function open(lang, { remember = true } = {}) {
     button.onclick = () => run(() => open(lang));
     return button;
   }));
-  const comparison = $("compare").value;
-  $("compare").replaceChildren(new Option("Off", ""), ...Object.keys(session.index.locales)
-    .filter((lang) => lang !== locale)
-    .map((lang) => new Option(language(lang), lang)));
-  if (comparison !== locale && kind.locales.has(comparison)) $("compare").value = comparison;
-  $("refresh").disabled = false;
   drawPages();
   drawFields();
   await drawTopics();
-  if (!$("preview-panel").hidden) await showPreview();
+  schedulePreview(0);
 }
 
 // The settings form and the title and lead above the body show the front
@@ -384,22 +380,71 @@ function assetURL(url) {
   return assets.get(path)?.url ?? "/api/asset?" + new URLSearchParams({ path, ...(session.head ? { head: session.head } : {}) });
 }
 
-async function showPreview() {
+// The preview windows of this tab. The editor renders the open page, in
+// the language edited or the one a window asks for, and sends it whenever
+// the text changes; windows that open later ask for it.
+const previewName = editorPreviewName();
+const previews = previewChannel(previewName);
+let previewLanguage = "";
+let previewOpen = false;
+let previewTimer;
+let previewSequence = 0;
+let previewSent;
+
+function schedulePreview(delay = 400) {
+  if (!previewOpen) return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => void sendPreview().catch((error) => status(error.message)), delay);
+}
+
+async function sendPreview({ force = false } = {}) {
+  const sequence = ++previewSequence;
+  if (!group) {
+    previewSent = undefined;
+    previews.postMessage({ type: "preview", sequence, page: "", languages: [], notes: [], diagnostics: [], html: "", document: frameDocument("") });
+    return;
+  }
   capture();
-  const comparison = $("compare").value;
-  const path = file(comparison || locale);
-  const text = await load(path, groups.get(group).locales.has(comparison || locale));
+  const languages = [...groups.get(group).locales];
+  const lang = languages.includes(previewLanguage) ? previewLanguage : locale;
+  const path = file(lang);
+  const text = await load(path, groups.get(group).locales.has(lang));
+  if (!force && previewSent?.path === path && previewSent.text === text) return;
   const { body } = splitArticle(text, isArticle());
-  $("preview-title").textContent = comparison ? `Compare · ${language(comparison)}` : `Preview · ${language(locale)}`;
   const notes = [];
   if (!Object.hasOwn(session.index.entries, path)) notes.push("Draft path missing from the last build index.");
   if (__CFGB_PIPELINE_VERSION__ !== session.index.cfgbVersion) notes.push("Editor and build use different CFGB versions.");
-  $("approximation").textContent = notes.length ? "Approximate preview. " + notes.join(" ") : "";
-  const diagnostics = await renderPreview($("preview"), body, {
+  const { html, diagnostics } = await renderBody(body, {
     index: session.index, source: path, head: session.head, draftAssets: assets,
   });
-  $("diagnostics").textContent = diagnostics.join(" · ");
+  // A later edit started its own rendering; that one is sent instead.
+  if (sequence !== previewSequence) return;
+  previewSent = { path, text };
+  previews.postMessage({
+    type: "preview", sequence, page: pageLabel(group).name, label: language(lang), editing: language(locale),
+    languages: languages.map((lang) => [lang, language(lang)]), notes, diagnostics, html, document: frameDocument(html),
+  });
 }
+
+previews.onmessage = ({ data }) => {
+  // When a window closes, the ones still open say hello again.
+  if (data.type === "bye") {
+    previewOpen = false;
+    previews.postMessage({ type: "editor" });
+    return;
+  }
+  if (data.type !== "hello" && data.type !== "language") return;
+  previewOpen = true;
+  previewLanguage = data.language;
+  void sendPreview({ force: true }).catch((error) => status(error.message));
+};
+// A preview window opened before this page was loaded asks for the page.
+previews.postMessage({ type: "editor" });
+addEventListener("pagehide", () => previews.postMessage({ type: "closed" }));
+$("open-preview").onclick = () => window.open(`/preview#${previewName}`, `cfgb-preview-${previewName}`);
+// Any change to the text shown in the editor updates the preview.
+const textChanges = new MutationObserver(() => schedulePreview());
+for (const id of ["milkdown", "source"]) textChanges.observe($(id), { childList: true, subtree: true, characterData: true });
 
 // Pages by section: articles by year, then the home page, About and the side
 // column, each with the languages it is written in.
@@ -506,17 +551,6 @@ $("alias-new").addEventListener("keydown", (event) => {
   event.preventDefault();
   addAlias();
 });
-function selectPanel(preview) {
-  $("settings-tab").setAttribute("aria-selected", String(!preview));
-  $("preview-tab").setAttribute("aria-selected", String(preview));
-  $("settings").hidden = preview;
-  $("preview-panel").hidden = !preview;
-}
-$("settings-tab").onclick = () => selectPanel(false);
-$("preview-tab").onclick = () => {
-  selectPanel(true);
-  if (group) void run(showPreview);
-};
 // Arrow keys move between the tabs of a tab list.
 for (const list of document.querySelectorAll("[role=tablist]")) {
   list.addEventListener("keydown", (event) => {
@@ -578,8 +612,6 @@ async function addNewTopic() {
   await drawTopics();
   status(`Added topic ${id} to this draft.`);
 }
-$("refresh").onclick = () => run(showPreview);
-$("compare").onchange = () => run(showPreview);
 $("source-toggle").onclick = () => run(async () => {
   capture();
   sourceMode = !sourceMode;
@@ -885,9 +917,8 @@ $("reload").onclick = () => run(async () => {
     await dispose();
     group = locale = initial = undefined;
     $("writing-tools").hidden = true;
-    $("refresh").disabled = true;
     $("page-title").hidden = false;
-    $("preview").removeAttribute("srcdoc");
+    schedulePreview(0);
     drawPages();
     drawFields();
   }

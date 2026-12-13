@@ -2,8 +2,8 @@
 
 A browser editor for CFGB blogs. Open a page, choose its language, and edit it
 in a rich-text editor (Milkdown) or as Markdown source (CodeMirror). An
-article's title and lead are edited above its text, and its other front matter
-in a form beside it.
+article's title and lead are edited above its text, its other front matter in
+a form beside it, and its preview has a window of its own.
 
 The editor runs in two ways:
 
@@ -41,9 +41,8 @@ has the **Draft** menu and **Open draft PR**.
    times, topics, social image and old URLs. **Now** sets a time to the current
    time in your time zone. **Front matter YAML** at the bottom shows the YAML
    itself, for anything the form does not cover.
-9. **Preview.** The page rendered by CFGB's Markdown processor. It updates when
-   you open it, open a page or change **Compare**; select **Refresh** after
-   editing. **Compare** shows another language, read-only, in its place.
+9. **Preview.** Opens the [preview](#preview) of the page in a new window, which
+   you can keep beside the editor.
 10. **Review changes.** Every edited language, image and the topics file,
     before saving them together:
 
@@ -89,8 +88,19 @@ file, such as a symlink, edit that file in the repository.
 
 ### Preview
 
-The editor previews Markdown with the same processor as `cfgb build`, including
-link cards and Mermaid diagrams. Page layout, image processing and code
+![The preview window showing an English article at tablet width](images/editor-preview.png)
+
+The preview window shows the page open in the editor and follows it as you
+type, switch languages or open another page, keeping your place on the page.
+
+1. **Language.** **As edited** follows the language you are editing; another
+   language shows that translation of the page while you edit.
+2. **Width.** Phone, tablet or the full width of the window.
+3. **Theme.** The site's light or dark theme, or your system's.
+
+The preview stays connected when you reload the editor, in the same browser
+tab. The editor previews Markdown with the same processor as `cfgb build`,
+including link cards and Mermaid diagrams. Page layout, image processing and code
 highlighting differ from the published site; the draft's
 [private preview](cloudflare.md#private-previews) shows the exact result.
 

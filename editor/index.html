@@ -14,6 +14,7 @@
       <button id="reload" hidden>Reload changed files</button>
       <button id="pull" disabled>Open draft PR</button>
       <a id="pr-link" hidden target="_blank" rel="noopener">View pull request</a>
+      <button id="open-preview">Preview</button>
       <button id="review" class="primary" disabled>Review changes</button>
     </div>
   </header>
@@ -62,11 +63,8 @@
       </div>
     </section>
     <aside id="inspector" class="inspector" aria-label="Page panel">
-      <div class="panel-tabs" role="tablist" aria-label="Page panel">
-        <button id="settings-tab" role="tab" aria-selected="true" aria-controls="settings">Settings</button>
-        <button id="preview-tab" role="tab" aria-selected="false" aria-controls="preview-panel">Preview</button>
-      </div>
-      <section id="settings" role="tabpanel" aria-labelledby="settings-tab">
+      <section id="settings">
+        <h2>Settings</h2>
         <p id="settings-note" class="note">Select a page to see its settings.</p>
         <form id="fields" hidden>
           <label for="slug">URL slug</label>
@@ -113,16 +111,6 @@
           <summary>Front matter YAML</summary>
           <textarea id="yaml" aria-label="Front matter YAML" spellcheck="false"></textarea>
         </details>
-      </section>
-      <section id="preview-panel" class="preview" role="tabpanel" aria-labelledby="preview-tab" hidden>
-        <header>
-          <h2 id="preview-title">Preview</h2>
-          <label>Compare <select id="compare"><option value="">Off</option></select></label>
-          <button id="refresh" disabled>Refresh</button>
-        </header>
-        <p id="approximation"></p>
-        <p id="diagnostics" role="status"></p>
-        <iframe id="preview" title="Markdown preview" sandbox></iframe>
       </section>
     </aside>
   </main>

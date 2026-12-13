@@ -1,0 +1,30 @@
+/* Shared by the editor and its preview window. */
+:root {
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  color: #1c1f1d;
+  background: #f4f4f2;
+  --line: #dedfda;
+  --muted: #555b57;
+  --surface: white;
+  --accent: #2b5d47;
+  --accent-soft: #e5efea;
+  --error: #a4372e;
+  --serif: "Source Serif 4", "Noto Serif JP", Georgia, "Hiragino Mincho ProN", serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+button, input, textarea, select { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+button, input, select { padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); color: inherit; }
+button:hover:enabled { border-color: var(--accent); }
+.primary, button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: white; font-weight: 600; }
+[hidden] { display: none !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.note, .hint, #branch { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
+.note:empty { display: none; }
+
+.top { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.top .actions { margin-inline-start: auto; }

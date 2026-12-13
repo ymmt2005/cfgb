@@ -85,9 +85,3 @@ export async function renderBody(body, { index, source, head, draftAssets }) {
 export function frameDocument(html, css = "") {
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${articleCSS}main { padding: 1rem 1.25rem; }${css}</style><main class="prose">${html}</main>`;
 }
-
-export async function renderPreview(frame, body, options) {
-  const { html, diagnostics } = await renderBody(body, options);
-  frame.srcdoc = frameDocument(html);
-  return diagnostics;
-}
