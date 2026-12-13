@@ -99,9 +99,9 @@ const entriesJSON = (data) => JSON.stringify(Object.entries(data).sort(([x], [y]
 
 // Replace one field of the front matter YAML, keeping the rest of the text.
 // A list is written as a flow list, keeping the written form of the items it
-// had; comments inside the entry are not kept. An empty string, or an empty
-// list other than topics, removes the field. Throws when the result would not
-// be the same front matter with only that field changed.
+// had; comments inside a list or a block value are not kept. An empty
+// string, or an empty list other than topics, removes the field. Throws when
+// the result would not be the same front matter with only that field changed.
 export function setField(yaml, key, value) {
   const doc = frontMatter(yaml);
   if (!doc || valueOf(doc, key) === null) throw new Error(`Edit ${key} in the front matter YAML.`);
@@ -119,13 +119,21 @@ export function setField(yaml, key, value) {
       if (!ended) end += yaml.slice(end).match(/^[^\S\r\n]*(?:#[^\r\n]*)?(?:\r?\n|$)/)[0].length;
       result = yaml.slice(0, start) + yaml.slice(end);
     } else {
-      // A one-line entry keeps the line break after it in the rest. A comment
-      // after it stays on the entry's first line when the entry gets longer.
+      // A one-line entry keeps the line break after it in the rest. Comments
+      // between the key and the value, on a block value's header line, or
+      // after a one-line entry that gets longer stay on the entry's first line.
       let entry = entryText(key, value, eol, written);
-      const comment = !ended && entry.includes(eol) && yaml.slice(end).match(/^[^\S\r\n]*(#[^\r\n]*)/);
-      if (comment) {
-        entry = entry.replace(eol, ` ${comment[1]}${eol}`);
-        end += comment[0].length;
+      let head = pair.value ? pair.value.range[0] : end;
+      if (/^BLOCK_/.test(pair.value?.type ?? "")) head += yaml.slice(head).search(/\r?\n|$/);
+      const comments = [...yaml.slice(pair.key.range[1], head).matchAll(/[^\S\r\n](#[^\r\n]*)/g)].map((m) => m[1]);
+      const after = !ended && entry.includes(eol) && yaml.slice(end).match(/^[^\S\r\n]*(#[^\r\n]*)/);
+      if (after) {
+        comments.push(after[1]);
+        end += after[0].length;
+      }
+      if (comments.length) {
+        const comment = ` ${comments.join(" ")}`;
+        entry = entry.includes(eol) ? entry.replace(eol, comment + eol) : entry + comment;
       }
       result = yaml.slice(0, start) + entry + (ended ? eol : "") + yaml.slice(end);
     }
