@@ -20,11 +20,18 @@ const WHOLE = "img, svg, picture, video, audio, iframe, table, pre, figure, styl
 const wordwise = (a, b) => a.tagName === b.tagName && !a.matches(WHOLE) && !a.querySelector(WHOLE) &&
   !b.matches(WHOLE) && !b.querySelector(WHOLE);
 
+// The top-level elements and text of the HTML, each with the white space
+// after it, which is a visible space between inline elements.
 const blocks = (html) => {
   const template = document.createElement("template");
   template.innerHTML = html;
-  return [...template.content.childNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE ||
-    (node.nodeType === Node.TEXT_NODE && node.data.trim()));
+  const list = [];
+  for (const node of template.content.childNodes) {
+    if (node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.data.trim())) {
+      list.push({ node, space: "" });
+    } else if (node.nodeType === Node.TEXT_NODE && list.length) list.at(-1).space += node.data;
+  }
+  return list;
 };
 
 // A block as HTML; text outside elements is escaped as the page shows it.
@@ -118,14 +125,14 @@ function marked(node, className) {
 export function bodyDiff(beforeHTML, afterHTML, same = (html) => html) {
   const before = blocks(beforeHTML);
   const after = blocks(afterHTML);
-  const parts = diffArrays(before.map((node) => same(outer(node))), after.map((node) => same(outer(node))));
+  const parts = diffArrays(before.map(({ node }) => same(outer(node))), after.map(({ node }) => same(outer(node))));
   const rows = [];
   let b = 0;
   let a = 0;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (!part.added && !part.removed) {
-      for (let n = 0; n < part.count; n++) rows.push({ node: after[a + n], same: true });
+      for (let n = 0; n < part.count; n++) rows.push({ ...after[a + n], same: true, was: before[b + n].space });
       a += part.count;
       b += part.count;
       continue;
@@ -137,24 +144,30 @@ export function bodyDiff(beforeHTML, afterHTML, same = (html) => html) {
     for (let n = 0; n < Math.max(removed, added); n++) {
       const old = n < removed ? before[b + n] : undefined;
       const now = n < added ? after[a + n] : undefined;
-      if (old && now && old.nodeType === Node.ELEMENT_NODE && now.nodeType === Node.ELEMENT_NODE && wordwise(old, now)) {
-        rows.push({ node: marked(markWords(old, now), "cfgb-changed") });
+      if (old && now && old.node.nodeType === Node.ELEMENT_NODE && now.node.nodeType === Node.ELEMENT_NODE &&
+        wordwise(old.node, now.node)) {
+        rows.push({ node: marked(markWords(old.node, now.node), "cfgb-changed"), space: now.space });
         continue;
       }
-      if (old) rows.push({ node: marked(old, "cfgb-removed") });
-      if (now) rows.push({ node: marked(now, "cfgb-added") });
+      if (old) rows.push({ node: marked(old.node, "cfgb-removed"), space: old.space });
+      if (now) rows.push({ node: marked(now.node, "cfgb-added"), space: now.space });
     }
     b += removed;
     a += added;
   }
-  if (rows.every((row) => row.same)) return `<p class="cfgb-note">The text did not change.</p>`;
+  if (rows.every((row) => row.same)) {
+    return rows.some((row) => !row.was !== !row.space)
+      ? `<p class="cfgb-note">Only the space between blocks changed; see the source diff.</p>`
+      : `<p class="cfgb-note">The text did not change.</p>`;
+  }
   // An unchanged block next to a change is shown with it.
   const shown = rows.map((row, index) => row.same &&
-    !rows.slice(Math.max(0, index - 1), index + 2).some((near) => !near.same) ? null : row.node);
+    !rows.slice(Math.max(0, index - 1), index + 2).some((near) => !near.same) ? null : row);
   const html = [];
   for (let index = 0; index < shown.length;) {
     if (shown[index]) {
-      html.push(outer(shown[index++]));
+      const { node, space } = shown[index++];
+      html.push(outer(node) + space);
       continue;
     }
     const start = index;

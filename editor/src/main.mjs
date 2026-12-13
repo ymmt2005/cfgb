@@ -798,8 +798,16 @@ async function renderedChange(path, before, after) {
     const table = document.createElement("table");
     table.className = "fields-diff";
     table.setAttribute("aria-label", "Changed settings");
+    const head = table.createTHead().insertRow();
+    for (const label of ["Setting", "Before", "After"]) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = label;
+      head.append(cell);
+    }
+    const body = table.createTBody();
     for (const { key, before: was, after: is } of fields) {
-      const row = table.insertRow();
+      const row = body.insertRow();
       const name = document.createElement("th");
       name.scope = "row";
       name.textContent = key;

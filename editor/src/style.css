@@ -101,6 +101,8 @@ dialog.review { width: min(76rem, 96vw); height: 92vh; max-height: none; padding
 .fields-diff { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .fields-diff th, .fields-diff td { text-align: start; vertical-align: top; padding: .45rem 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .fields-diff th { width: 9rem; font-weight: 600; color: var(--muted); }
+.fields-diff thead th { width: auto; font-size: .8rem; font-weight: 500; padding-block: .3rem; }
+.fields-diff thead th:first-child { width: 9rem; }
 .fields-diff .before { color: #8a2a12; text-decoration: line-through; background: #fdf1ee; }
 .fields-diff .after { color: #14532d; background: #f0faf3; }
 .fields-diff .unset { color: var(--muted); }
