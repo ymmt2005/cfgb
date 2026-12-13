@@ -495,9 +495,21 @@ $("pull").onclick = () => run(async () => {
   $("pr-link").hidden = false;
   status("Draft pull request ready.");
 });
+// Whether a new topic still waits to be saved: an article in the editor uses
+// it, and the loaded topics file does not list it yet.
+function unsavedTopics() {
+  if (!newTopics.size) return false;
+  const listed = readTopics(originals.get(topicsPath()) ?? "") ?? new Map();
+  const texts = new Map(originals);
+  for (const { path, content } of changes.values()) texts.set(path, content);
+  texts.delete(topicsPath());
+  return [...texts.values()].some((text) =>
+    (articleTopics(splitArticle(text, true).yaml ?? "") ?? []).some((id) => newTopics.has(id) && !listed.has(id)));
+}
+
 window.addEventListener("beforeunload", (event) => {
   capture();
-  if (changes.size || assets.size) event.preventDefault();
+  if (changes.size || assets.size || unsavedTopics()) event.preventDefault();
 });
 
 function loadGroups() {

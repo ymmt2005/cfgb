@@ -490,6 +490,12 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     await chips.filter({ hasText: "later (not in the topics file)" }).waitFor();
     await newTopic("later", { English: "Later" });
     await page.getByText("Added topic later to this draft.").waitFor();
+    // The unsaved new topic keeps the browser asking before leaving.
+    const asked = new Promise((resolve) => page.once("dialog", (dialog) => resolve(dialog.dismiss().then(() => dialog.type()))));
+    const reloaded = page.waitForEvent("load").then(() => "reloaded without asking");
+    void page.evaluate(() => location.reload()).catch(() => {});
+    assert.equal(await Promise.race([asked, reloaded]), "beforeunload");
+    await chips.filter({ hasText: "Later" }).waitFor();
     await page.getByRole("button", { name: "Review changes" }).click();
     await review.getByText(/\+later:/).waitFor();
     assert.equal(await review.locator("pre").count(), 1);
