@@ -150,6 +150,12 @@ describe("static hosting below a repository path", { timeout: 180_000 }, () => {
           .then((text) => text.includes("ありません")),
         false,
       );
+      // Speech input users name the menu by its visible text.
+      const cdp = await page.context().newCDPSession(page);
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".language-switch summary" });
+      const { nodes } = await cdp.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
+      assert.equal(nodes[0].name.value, "トップ 日本語");
       await page.locator(".language-switch summary").click();
       const english = page.locator('.language-list a[hreflang="en"]');
       assert.equal(await english.getAttribute("href"), "/cfgb-example/en/");
