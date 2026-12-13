@@ -10,6 +10,9 @@ interface Props {
   counterparts?: Record<string, string>;
   untranslated?: boolean;
   headings?: { depth: number; slug: string; text: string }[];
+  // An article page. Without headings to list, it gets the wide column that a
+  // collapsed table of contents would leave.
+  article?: boolean;
   showAside?: boolean;
   pagefind?: boolean;
   jsonLd?: Record<string, unknown> | null;
@@ -25,6 +28,7 @@ const {
   counterparts,
   untranslated = false,
   headings = [],
+  article = false,
   showAside = false,
   pagefind = false,
   jsonLd = null,
@@ -158,7 +162,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
   </div>
 </header>
 <main id="cfgb-content">
-  <div class:list={["wrap", "frame", hasToc && "frame-article", !showAside && "frame-no-rail"]}>
+  <div class:list={["wrap", "frame", hasToc && "frame-article", article && !hasToc && "frame-wide", !showAside && "frame-no-rail"]}>
     {hasToc && (
       <details class="toc toc-desktop" open>
         <summary>{copy.toc}</summary>

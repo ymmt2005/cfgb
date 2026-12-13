@@ -658,6 +658,23 @@ describe(
       });
     }
 
+    test("an article without a table of contents gets the collapsed-TOC width on desktop", async () => {
+      await withPage(site, { viewport: { width: 1440, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/browser/`);
+        const main = page.locator(".frame-main");
+        const narrow = (await main.boundingBox()).width;
+        await page.locator(".toc-desktop summary").click();
+        assert.equal(await page.locator(".toc-desktop").getAttribute("open"), null);
+        const wide = (await main.boundingBox()).width;
+        assert.ok(wide > narrow, `collapsed TOC widens the article: ${narrow} -> ${wide}`);
+
+        await page.goto(`${site.origin}/en/posts/no-headings/`);
+        assert.equal(await page.locator(".toc-desktop, .toc-mobile").count(), 0);
+        assert.equal(Math.round((await main.boundingBox()).width), Math.round(wide));
+        assert.equal(await page.locator(".rail").isVisible(), true);
+      });
+    });
+
     test("theme menu dismisses on outside pointer and keyboard focus departure", async () => {
       await withPage(site, {}, async (page) => {
         await page.goto(`${site.origin}/en/posts/browser/`);

@@ -217,6 +217,24 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
       });
     if (enabledLanguages.includes("en"))
       posts.push({
+        id: "posts/2026/no-headings/en",
+        file: path.join(content, "posts/2026/no-headings/en.md"),
+        body: "An article without headings, so it has no table of contents.",
+        group: "2026/no-headings",
+        year: "2026",
+        articleKey: "no-headings",
+        locale: "en",
+        archive: { year: "2026", month: "01" },
+        data: {
+          title: "No headings",
+          slug: "no-headings",
+          publishedAt: "2026-01-01T00:00:00Z",
+          topics: ["notes"],
+          lead: "A short article without sections.",
+        },
+      });
+    if (enabledLanguages.includes("en"))
+      posts.push({
         id: "posts/2026/large-diagram/en",
         file: path.join(content, "posts/2026/large-diagram/en.md"),
         body: `## Large diagram\n\n\`\`\`mermaid\n${largeDiagram}\n\`\`\``,

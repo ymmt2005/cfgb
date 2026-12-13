@@ -1008,6 +1008,13 @@ footer.site a { color: var(--muted); }
   .frame-article.frame-no-rail:has(.toc-desktop:not([open])) {
     grid-template-columns: minmax(0, calc(var(--measure) + var(--toc) + 2.5rem));
   }
+  /* An article without a table of contents gets the same wide column. */
+  .frame-wide {
+    grid-template-columns: minmax(0, calc(var(--measure) + var(--toc) + 2.5rem)) var(--rail);
+  }
+  .frame-wide.frame-no-rail {
+    grid-template-columns: minmax(0, calc(var(--measure) + var(--toc) + 2.5rem));
+  }
   .frame-article:has(.toc-desktop:not([open])) .toc-desktop {
     grid-column: 1;
     grid-row: 1;
