@@ -19,13 +19,14 @@ describe(
     });
 
     for (const javaScriptEnabled of [true, false]) {
-      test(`toggle preserves the article and current language with JavaScript ${javaScriptEnabled}`, async () => {
+      test(`toggle switches the whole site to each language's home with JavaScript ${javaScriptEnabled}`, async () => {
         await withPage(
           site,
           { javaScriptEnabled, viewport: { width: 375, height: 812 } },
           async (page) => {
             await page.goto(`${site.origin}/blog/ja/posts/browser/`);
             assert.equal(await page.locator(".language-switch").count(), 0);
+            assert.equal(await page.locator(".language-nav .language-top").textContent(), "トップ");
             const toggle = page.locator(".language-toggle");
             assert.equal(await toggle.getByRole("link").count(), 2);
             assert.equal(
@@ -38,7 +39,8 @@ describe(
             });
             await english.focus();
             await page.keyboard.press("Enter");
-            await page.waitForURL("**/blog/en/posts/browser/");
+            await page.waitForURL("**/blog/en/");
+            assert.equal(await page.locator(".language-nav .language-top").textContent(), "Top");
             assert.equal(
               await toggle.locator('[aria-current="true"]').textContent(),
               "English",
@@ -46,7 +48,7 @@ describe(
             await toggle
               .getByRole("link", { name: "日本語", exact: true })
               .click();
-            await page.waitForURL("**/blog/ja/posts/browser/");
+            await page.waitForURL("**/blog/ja/");
             assert.equal(
               await page.evaluate(
                 () => document.documentElement.scrollWidth <= innerWidth,
@@ -58,13 +60,16 @@ describe(
       });
     }
 
-    test("a missing counterpart goes to the other language home", async () => {
+    test("every page links each language to its home, with or without a translation", async () => {
       await withPage(site, { javaScriptEnabled: false }, async (page) => {
-        await page.goto(`${site.origin}/blog/en/posts/diagram-error/`);
-        const japanese = page.locator('.language-toggle a[hreflang="ja"]');
-        assert.equal(await japanese.getAttribute("href"), "/blog/ja/");
-        assert.equal(await japanese.locator("small").textContent(), "Home");
-        await japanese.click();
+        for (const pathname of ["/blog/en/posts/diagram-error/", "/blog/en/posts/browser/", "/blog/en/archive/"]) {
+          await page.goto(`${site.origin}${pathname}`);
+          const toggle = page.locator(".language-toggle");
+          assert.equal(await toggle.locator('a[hreflang="ja"]').getAttribute("href"), "/blog/ja/", pathname);
+          assert.equal(await toggle.locator('a[hreflang="en"]').getAttribute("href"), "/blog/en/", pathname);
+          assert.equal(await toggle.locator("small").count(), 0, pathname);
+        }
+        await page.locator('.language-toggle a[hreflang="ja"]').click();
         await page.waitForURL("**/blog/ja/");
       });
     });

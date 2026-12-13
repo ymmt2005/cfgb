@@ -153,7 +153,7 @@ describe("static hosting below a repository path", { timeout: 180_000 }, () => {
       await page.locator(".language-switch summary").click();
       const missing = page.locator('.language-list a[hreflang="en"]');
       assert.equal(await missing.getAttribute("href"), "/cfgb-example/en/");
-      assert.equal(await missing.locator("small").textContent(), "ホーム");
+      assert.equal(await page.locator(".language-switch .language-top").textContent(), "トップ");
       await missing.click();
       await page.waitForURL("**/cfgb-example/en/");
     });

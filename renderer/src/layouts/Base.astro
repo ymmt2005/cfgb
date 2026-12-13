@@ -1,5 +1,5 @@
 ---
-import { alternateMembers, languageDestination } from "../lib/locale-link.mjs";
+import { alternateMembers } from "../lib/locale-link.mjs";
 import { absolute, basePath, sitePath, copyFor, loadSite, openGraphLocale, siteTitle } from "../lib/load-site.mjs";
 
 interface Props {
@@ -112,32 +112,35 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
     <div class="mast-row">
       <a class="brand" href={sitePath(site, `/${locale}/`)}>{name.split(" ")[0]} <span>{name.split(" ").slice(1).join(" ")}</span></a>
       <div class="tools">
+        {/* The language choice switches the whole site: each language links to its home. */}
         {languages.length > 2 ? (
           <details class="language-switch">
-            <summary aria-label={`${copy.language}: ${site.locales[locale].label}`}>
+            <summary aria-label={`${copy.top} (${copy.language}): ${site.locales[locale].label}`}>
+              <span class="language-top">{copy.top}</span>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
               <span lang={locale}>{site.locales[locale].label}</span><span class="language-chevron" aria-hidden="true">⌄</span>
             </summary>
             <nav aria-label={copy.language}>
               <ul class="language-list">
                 {languages.map((language) => (
-                  <li><a href={localeChoice(language, languageDestination({ path, locale, destination: language, counterparts, routes }))} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
+                  <li><a href={localeChoice(language, `/${language}/`)} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
                     <span>{site.locales[language].label}</span>
                     {language === locale && <span aria-hidden="true">✓</span>}
-                    {counterparts && language !== locale && !Object.hasOwn(counterparts, language) && <small lang={locale}>{copy.home}</small>}
                   </a></li>
                 ))}
               </ul>
             </nav>
           </details>
         ) : languages.length === 2 ? (
-          <nav class="language-toggle" aria-label={copy.language}>
-            {languages.map((language) => (
-              <a href={localeChoice(language, languageDestination({ path, locale, destination: language, counterparts, routes }))} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
-                {site.locales[language].label}
-                {counterparts && language !== locale && !Object.hasOwn(counterparts, language) && <small lang={locale}>{copy.home}</small>}
-              </a>
-            ))}
+          <nav class="language-nav" aria-label={copy.language}>
+            <span class="language-top">{copy.top}</span>
+            <span class="language-toggle">
+              {languages.map((language) => (
+                <a href={localeChoice(language, `/${language}/`)} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
+                  {site.locales[language].label}
+                </a>
+              ))}
+            </span>
           </nav>
         ) : <span class="language-single" lang={locale}>{site.locales[locale].label}</span>}
         <div class="menu">
