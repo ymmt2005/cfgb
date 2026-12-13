@@ -6,7 +6,7 @@ on:
   pull_request:
 
 env:
-  CFGB_EXAMPLE_REF: 1da825b5dc047a2429e1086d95f9181848d28f45
+  CFGB_EXAMPLE_REF: 19c703c4fea6df90782dcd64fcd6cd7b1f01401f
 
 jobs:
   go:

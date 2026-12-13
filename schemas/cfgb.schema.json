@@ -105,44 +105,6 @@
       },
       "required": []
     },
-    "ai": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": false
-        },
-        "gateway": {
-          "const": "cloudflare"
-        },
-        "lead": {
-          "type": "object",
-          "additionalProperties": false,
-          "patternProperties": {
-            "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "provider": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "model": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "provider",
-                "model"
-              ]
-            }
-          }
-        }
-      },
-      "required": []
-    },
     "security": {
       "type": "object",
       "additionalProperties": false,

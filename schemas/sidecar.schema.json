@@ -16,39 +16,6 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "lead": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "sourceHash": {
-                  "type": "string",
-                  "pattern": "^sha256:[0-9a-f]{64}$"
-                },
-                "outputHash": {
-                  "type": "string",
-                  "pattern": "^sha256:[0-9a-f]{64}$"
-                },
-                "provider": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "model": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "promptVersion": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "sourceHash",
-                "outputHash",
-                "provider",
-                "model",
-                "promptVersion"
-              ]
-            },
             "import": {
               "type": "object",
               "additionalProperties": false,

@@ -334,8 +334,6 @@ func TestEmbeddedAssets(t *testing.T) {
 	for _, name := range []string{
 		"schemas/cfgb.schema.json",
 		"schemas/article.schema.json",
-		"prompts/lead-ja-v1.txt",
-		"prompts/lead-en-v1.txt",
 		"renderer/package.json",
 		"renderer/package-lock.json",
 		"renderer/astro.config.mjs",

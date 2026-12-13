@@ -3,10 +3,10 @@ package cfgb
 
 import "embed"
 
-// FS holds schemas, prompts, and the embedded renderer.
+// FS holds schemas and the embedded renderer.
 // Patterns are relative to the module root.
 //
-//go:embed schemas/*.json prompts
+//go:embed schemas/*.json
 //go:embed all:renderer/src
 //go:embed all:renderer/public
 //go:embed renderer/package.json renderer/package-lock.json renderer/astro.config.mjs renderer/tsconfig.json

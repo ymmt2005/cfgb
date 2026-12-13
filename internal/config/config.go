@@ -43,11 +43,6 @@ type File struct {
 	Search struct {
 		Provider string `yaml:"provider"`
 	} `yaml:"search"`
-	AI struct {
-		Enabled bool                  `yaml:"enabled"`
-		Gateway string                `yaml:"gateway"`
-		Lead    map[string]LeadConfig `yaml:"lead"`
-	} `yaml:"ai"`
 	Deploy struct {
 		ProductionBranch string `yaml:"productionBranch"`
 	} `yaml:"deploy"`
@@ -56,12 +51,6 @@ type File struct {
 	} `yaml:"security"`
 	path string
 	root string
-}
-
-// LeadConfig selects one locale's lead model.
-type LeadConfig struct {
-	Provider string `yaml:"provider"`
-	Model    string `yaml:"model"`
 }
 
 // Path is the cfgb.yaml file.
@@ -146,7 +135,6 @@ func load(repo, file string) (*File, error) {
 	cfg.Content.Linkcards = "src/data/linkcards"
 	cfg.Home.LatestPosts = 5
 	cfg.Search.Provider = "pagefind"
-	cfg.AI.Gateway = "cloudflare"
 	cfg.Deploy.ProductionBranch = "main"
 	cfg.Security.PreviewAccess = true
 	if err := yaml.UnmarshalWithOptions(raw, &cfg, yaml.DisallowUnknownField()); err != nil {

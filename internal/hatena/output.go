@@ -34,19 +34,9 @@ type sidecar struct {
 	Variants      map[string]sidecarVariant `json:"variants"`
 }
 
-// sidecarVariant holds one locale's provenance. Lead is written by
-// lead generation; apply keeps it when it updates Import.
+// sidecarVariant holds one locale's import provenance.
 type sidecarVariant struct {
-	Lead   *leadRecord   `json:"lead,omitempty"`
 	Import *importRecord `json:"import,omitempty"`
-}
-
-type leadRecord struct {
-	SourceHash    string `json:"sourceHash"`
-	OutputHash    string `json:"outputHash"`
-	Provider      string `json:"provider"`
-	Model         string `json:"model"`
-	PromptVersion string `json:"promptVersion"`
 }
 
 type importRecord struct {
