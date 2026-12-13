@@ -698,6 +698,9 @@ test("the settings form and the title and lead rewrite only their front matter f
     const review = page.getByRole("dialog", { name: "Review changes" });
     const settings = review.getByRole("table", { name: "Changed settings" });
     await settings.waitFor();
+    assert.deepEqual(await settings.getByRole("columnheader").allTextContents(), ["Setting", "Before", "After"]);
+    assert.equal(await settings.getByRole("cell", { name: "Guide", exact: true }).evaluate((cell) =>
+      cell.closest("table").tHead.rows[0].cells[cell.cellIndex].textContent), "Before");
     assert.deepEqual(await settings.getByRole("row", { name: "title" }).getByRole("cell").allTextContents(), ["Guide", "ガイドの読み方"]);
     assert.deepEqual(await settings.getByRole("row", { name: "updatedAt" }).getByRole("cell").allTextContents(), ["(not set)", updated]);
     const rendered = page.frameLocator(".change iframe");
@@ -767,6 +770,11 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
     assert.equal(await page.evaluate(async () => (await import("/src/bodydiff.mjs"))
       .bodyDiff('<svg id="old-1"></svg>', '<svg id="new-1"></svg>', (html) => html.replace("old-", "new-"))),
     '<p class="cfgb-note">The text did not change.</p>');
+    // The space after a block is kept, and a change of it alone is noted.
+    assert.equal(await diff("<span>one</span> <span>two</span>", "<span>one</span> <span>three</span>"),
+      '<span>one</span> <span class="cfgb-changed"><del>two</del><ins>three</ins></span>');
+    assert.equal(await diff("<div></div><span>one</span> <span>two</span>", "<div></div><span>one</span><span>two</span>"),
+      '<p class="cfgb-note">Only the space between blocks changed; see the source diff.</p>');
     // Text outside elements stays text.
     assert.equal(await diff("<div>box</div>\nUse &lt;br&gt;<p>a</p>", "<div>box</div>\nUse &lt;br&gt;<p>b</p>"),
       '<p class="cfgb-skip">1 unchanged block</p>\nUse &lt;br&gt;<p class="cfgb-changed"><del>a</del><ins>b</ins></p>');
