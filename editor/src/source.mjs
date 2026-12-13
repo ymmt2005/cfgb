@@ -22,3 +22,17 @@ export function joinArticle(parts) {
   const closing = parts.body ? finishLine(parts.closing) : parts.closing;
   return parts.opening + yaml + closing + parts.body;
 }
+
+// What the review says about a change of line endings, which a diff of lines
+// cannot show, or "" when they stay the same. A text without line breaks has
+// none to change.
+export function lineEndingsNote(before, after) {
+  const endings = (text) => {
+    const crlf = text.includes("\r\n");
+    const lf = /(?<!\r)\n/.test(text);
+    return crlf && lf ? "mixed" : crlf ? "CRLF" : lf ? "LF" : "";
+  };
+  const was = endings(before);
+  const is = endings(after);
+  return was && is && was !== is ? `Line endings change from ${was} to ${is}.` : "";
+}

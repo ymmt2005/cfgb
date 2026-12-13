@@ -4,7 +4,7 @@ import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
 export const eolOf = (text) => text.match(/\r?\n/)?.[0] ?? "\n";
 
 // The front matter as a YAML document, or null when it is not a mapping the
-// editor can read.
+// editor can read. Options, such as the schema, go to the YAML parser.
 export function frontMatter(yaml, options) {
   const doc = parseDocument(yaml, options);
   if (doc.errors.length || !(isMap(doc.contents) || doc.contents === null)) return null;
@@ -178,13 +178,14 @@ export function fieldChanges(beforeYAML, afterYAML) {
   const before = beforeDoc.toJS() ?? {};
   const after = afterDoc.toJS() ?? {};
   const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])];
-  // An alias can make a value that refers to itself, which JSON cannot hold.
+  let json;
   try {
-    for (const key of keys) JSON.stringify([before[key], after[key]]);
+    json = new Map(keys.map((key) => [key, [JSON.stringify(before[key]), JSON.stringify(after[key])]]));
   } catch {
+    // An alias can make a value that refers to itself, which JSON cannot hold.
     return null;
   }
-  return keys.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map((key) => {
+  return keys.filter((key) => json.get(key)[0] !== json.get(key)[1]).map((key) => {
     const looks = (value) => display(value)?.replace(/\s+/g, " ").trim();
     const json = looks(before[key]) === looks(after[key]);
     const shown = (value) => value === undefined ? undefined : json || !looks(value) ? JSON.stringify(value) : display(value);

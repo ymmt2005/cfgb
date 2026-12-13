@@ -12,8 +12,8 @@ import { fieldChanges, now, offset, readFields, setField, splitTime } from "./fr
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, renderPreview } from "./preview.mjs";
 import { bodyDiff, DIFF_CSS } from "./bodydiff.mjs";
-import { sourceDiff } from "./review.mjs";
-import { joinArticle, splitArticle } from "./source.mjs";
+import { sourceDiff } from "./sourcediff.mjs";
+import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
 
@@ -677,30 +677,18 @@ async function drawReview() {
       continue;
     }
     const before = originals.get(path) ?? "";
-    // The source diff compares lines, so it cannot show these.
-    const textNotes = [];
-    if (![endings(before), endings(content)].includes("none") && endings(before) !== endings(content)) textNotes.push(`Line endings change from ${endings(before)} to ${endings(content)}.`);
-    if (before && before.startsWith("\uFEFF") !== content.startsWith("\uFEFF")) {
-      textNotes.push(content.startsWith("\uFEFF") ? "A byte order mark is added." : "The byte order mark is removed.");
-    }
-    for (const text of textNotes) {
-      const note = document.createElement("p");
-      note.className = "note";
-      note.textContent = text;
-      section.append(note);
-    }
+    // The source diff compares lines, so it cannot show their endings.
+    const endingsNote = lineEndingsNote(before, content);
+    if (endingsNote) section.append(note(endingsNote));
     const source = document.createElement("div");
     source.className = markdownFile ? "source" : "source always";
-    // A page the rendered view cannot show still has its source diff, so
-    // the review always opens and can be saved.
+    // A last resort: a page the rendered view cannot show still has its
+    // source diff, so the review always opens and can be saved.
     if (markdownFile) {
       try {
         section.append(await renderedChange(path, before, content));
       } catch (error) {
-        const note = document.createElement("p");
-        note.className = "note rendered";
-        note.textContent = `The rendered view could not show this file (${error.message}); see the source diff.`;
-        section.append(note);
+        section.append(note(`The rendered view could not show this file (${error.message}); see the source diff.`, "note rendered"));
       }
     }
     section.append(source);
@@ -717,12 +705,13 @@ async function drawReview() {
   ].filter(Boolean).join(", ");
 }
 
-// The line endings of a text, as the review names them.
-const endings = (text) => {
-  const crlf = text.includes("\r\n");
-  const lf = /(?<!\r)\n/.test(text);
-  return crlf && lf ? "mixed" : crlf ? "CRLF" : lf ? "LF" : "none";
-};
+// A paragraph noting something about a change.
+function note(text, className = "note") {
+  const paragraph = document.createElement("p");
+  paragraph.className = className;
+  paragraph.textContent = text;
+  return paragraph;
+}
 
 // A language file of a page, rather than the topics file or an image.
 const isLanguageFile = (path) => path.endsWith(".md") && path !== topicsPath();
@@ -736,14 +725,9 @@ async function renderedChange(path, before, after) {
   rendered.className = "rendered";
   const fields = article && (old.opening || edited.opening) ? fieldChanges(old.yaml, edited.yaml) : [];
   const fieldsNote = fields === null ? "The front matter is not YAML the editor can read; see the source diff."
-    : !fields.length && old.yaml !== edited.yaml ? "The front matter changed in its formatting or comments; see the source diff."
+    : !fields.length && (old.yaml ?? "") !== (edited.yaml ?? "") ? "The front matter changed in its formatting or comments; see the source diff."
     : "";
-  if (fieldsNote) {
-    const note = document.createElement("p");
-    note.className = "note";
-    note.textContent = fieldsNote;
-    rendered.append(note);
-  }
+  if (fieldsNote) rendered.append(note(fieldsNote));
   if (fields?.length) {
     const table = document.createElement("table");
     table.className = "fields-diff";

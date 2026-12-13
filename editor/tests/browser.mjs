@@ -766,3 +766,40 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
     await browser.close();
   }
 });
+
+test("the review notes front matter changes that only the source shows", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-review-notes-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const article = "src/content/posts/2026/guide/en.md";
+  const indexPath = path.join(repo, "markdown-index.json");
+  await mkdir(path.join(repo, path.dirname(article)), { recursive: true });
+  await writeFile(path.join(repo, article), "---\ntitle: Guide\n---\n\nBody\n");
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" }, ja: { label: "日本語" } },
+    entries: { [article]: { url: "/en/posts/guide/", media: "/media/2026/guide/" } }, linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^guide/ }).click();
+    await page.locator("#metadata summary").click();
+    await page.getByLabel("Front matter YAML").fill("title: Guide # shown in lists");
+    // A new translation with only the body written has no front matter note.
+    await page.getByRole("button", { name: "日本語 +" }).click();
+    await page.locator(".ProseMirror").click();
+    await page.keyboard.insertText("本文");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const changes = page.getByRole("dialog").locator(".change");
+    await changes.filter({ hasText: "en.md" }).getByText("The front matter changed in its formatting or comments; see the source diff.").waitFor();
+    assert.equal(await changes.filter({ hasText: "ja.md" }).locator(".note").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

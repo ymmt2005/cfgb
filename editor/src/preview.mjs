@@ -16,10 +16,17 @@ export async function drawDiagrams(root) {
   }
 }
 
-// The content source's images as data URLs, by request URL, which names the
-// commit they are read from. A failed request is tried again next time.
+// The content source's images at a commit as data URLs, by request URL. A
+// local checkout has no commit: its files can change, so they are read again
+// each time. A failed request is tried again next time.
 const images = new Map();
-function contentImage(url) {
+let imagesHead;
+function contentImage(url, head) {
+  if (head !== imagesHead) {
+    images.clear();
+    imagesHead = head;
+  }
+  if (!head) images.delete(url);
   if (!images.has(url)) {
     images.set(url, (async () => {
       const response = await fetch(url);
@@ -54,7 +61,7 @@ export async function renderBody(body, { index, source, head, draftAssets }) {
   const replacements = new Map(await Promise.all([...localImages].map(async ([url, path]) => {
     try {
       const added = draftAssets.get(path);
-      return [url, added ? `data:${added.mime};base64,${added.content}` : await contentImage(url)];
+      return [url, added ? `data:${added.mime};base64,${added.content}` : await contentImage(url, head)];
     } catch {
       diagnostics.push(`Could not load ${path} from the content source.`);
       return [url, url];
