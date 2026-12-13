@@ -7,7 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "parse5";
 import sharp from "sharp";
-import { renderSocialImage } from "../src/lib/social-images.mjs";
+import { siteHost } from "../src/lib/load-site.mjs";
+import { renderSiteImage, renderSocialImage } from "../src/lib/social-images.mjs";
 
 const rendererRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -102,9 +103,26 @@ test("built articles publish explicit and fallback PNGs with canonical social me
       const escaped = siteName[locale].replaceAll("&", "&amp;");
       assert.ok(feed.includes(`<title>${escaped}</title>`) && feed.includes(`<description>${escaped}</description>`), feed);
     }
+    // Pages that are not articles share their language's site card.
+    const cards = new Map();
+    for (const [locale, page] of [["ja", "index.html"], ["en", "index.html"], ["ja", "archive/index.html"], ["en", "search/index.html"], ["en", "about/index.html"]]) {
+      const document = parse(readFileSync(path.join(dist, locale, page), "utf8"));
+      const meta = (name) => attribute(document, "meta", name.startsWith("twitter:") ? "name" : "property", name, "content");
+      const url = `https://example.invalid/blog/og/site-${locale}.png`;
+      assert.equal(meta("og:image"), url, page);
+      assert.equal(meta("twitter:image"), url, page);
+      assert.equal(meta("twitter:card"), "summary_large_image", page);
+      assert.equal(meta("og:image:alt"), siteName[locale], page);
+      assert.deepEqual([meta("og:image:width"), meta("og:image:height")], ["1200", "630"], page);
+      const bytes = readFileSync(path.join(dist, "og", `site-${locale}.png`));
+      const info = await sharp(bytes).metadata();
+      assert.deepEqual([info.format, info.width, info.height], ["png", 1200, 630]);
+      const mark = await sharp(bytes).extract({ left: 144, top: 526, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+      assert.deepEqual([...mark], [36, 83, 122], "site image appears on the site card");
+      cards.set(locale, bytes);
+    }
+    assert.notDeepEqual(cards.get("ja"), cards.get("en"), "each language's card has its own title");
     const home = parse(readFileSync(path.join(dist, "ja/index.html"), "utf8"));
-    assert.equal(attribute(home, "meta", "name", "twitter:card", "content"), "summary");
-    assert.equal(find(home, (node) => node.tagName === "meta" && attr(node, "property") === "og:image"), undefined);
     for (const [name, rel, size] of [["favicon", "icon", 32], ["apple-touch-icon", "apple-touch-icon", 180]]) {
       assert.equal(attribute(home, "link", "rel", rel, "href"), `/blog/${name}.png`);
       const icon = readFileSync(path.join(dist, `${name}.png`));
@@ -148,6 +166,17 @@ test("fallbacks fit long multilingual titles and branding with escaped literal m
   assert.notDeepEqual(image.bytes, translated.bytes, "fallbacks use each article's title");
   const named = await renderSocialImage(post, { ...site, locales: { en: { label: "English", title: "English title" } } }, rendererRoot);
   assert.notDeepEqual(image.bytes, named.bytes, "fallback branding uses the language's title");
+});
+
+test("site cards show the host name readers see", async () => {
+  assert.equal(siteHost({ baseUrl: "https://例え.jp:8443/blog/" }), "例え.jp");
+  assert.equal(siteHost({ baseUrl: "https://xn--r8jz45g.jp/" }), "例え.jp");
+  const site = { title: "Example", baseUrl: "https://example.invalid/", locales: { en: { label: "English" } } };
+  const card = async (baseUrl) => (await renderSiteImage({ ...site, baseUrl }, "en", rendererRoot)).bytes;
+  const plain = await card("https://example.invalid/");
+  assert.deepEqual(await card("https://example.invalid:8443/blog/"), plain, "neither the port nor the path is shown");
+  assert.notDeepEqual(await card("https://other.invalid/"), plain, "the host name is shown");
+  assert.deepEqual(await card("https://xn--r8jz45g.jp/"), await card("https://例え.jp/"));
 });
 
 test("explicit JPEG images retain their oriented dimensions", async () => {

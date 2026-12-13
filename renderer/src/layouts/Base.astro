@@ -1,6 +1,7 @@
 ---
 import { alternateMembers } from "../lib/locale-link.mjs";
-import { absolute, basePath, sitePath, copyFor, loadSite, openGraphLocale, siteTitle } from "../lib/load-site.mjs";
+import { siteImageFor } from "../lib/social-images.mjs";
+import { absolute, basePath, sitePath, copyFor, loadSite, openGraphLocale, siteHost, siteTitle } from "../lib/load-site.mjs";
 
 interface Props {
   locale: string;
@@ -16,6 +17,7 @@ interface Props {
   // collapsed table of contents would leave.
   article?: boolean;
   jsonLd?: Record<string, unknown> | null;
+  // The article's card. Other pages share the language's site card.
   socialImage?: { url: string; width: number; height: number; alt: string; type: string };
   publishedAt?: string;
   updatedAt?: string;
@@ -31,13 +33,14 @@ const {
   showAside = false,
   article = false,
   jsonLd = null,
-  socialImage,
+  socialImage: pageImage,
   publishedAt,
   updatedAt,
 } = Astro.props;
 const { site, routes } = loadSite();
 const copy = copyFor(locale);
 const name = siteTitle(site, locale);
+const socialImage = pageImage ?? await siteImageFor(locale);
 const languages = Object.keys(site.locales);
 const members = alternateMembers(counterparts);
 const translations = members.filter((item) => item.locale !== locale);
@@ -86,22 +89,18 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <meta property="og:type" content={article ? "article" : "website"}>
 <meta property="og:locale" content={openGraphLocale(locale)}>
 <meta property="og:site_name" content={name}>
-{socialImage && <>
-  <meta property="og:image" content={socialImage.url} />
-  <meta property="og:image:type" content={socialImage.type} />
-  <meta property="og:image:width" content={String(socialImage.width)} />
-  <meta property="og:image:height" content={String(socialImage.height)} />
-  <meta property="og:image:alt" content={socialImage.alt} />
-</>}
+<meta property="og:image" content={socialImage.url}>
+<meta property="og:image:type" content={socialImage.type}>
+<meta property="og:image:width" content={String(socialImage.width)}>
+<meta property="og:image:height" content={String(socialImage.height)}>
+<meta property="og:image:alt" content={socialImage.alt}>
 {publishedAt && <meta property="article:published_time" content={publishedAt} />}
 {updatedAt && <meta property="article:modified_time" content={updatedAt} />}
-<meta name="twitter:card" content={socialImage ? "summary_large_image" : "summary"}>
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content={title}>
 {description && <meta name="twitter:description" content={description} />}
-{socialImage && <>
-  <meta name="twitter:image" content={socialImage.url} />
-  <meta name="twitter:image:alt" content={socialImage.alt} />
-</>}
+<meta name="twitter:image" content={socialImage.url}>
+<meta name="twitter:image:alt" content={socialImage.alt}>
 {members.filter((item) => item.locale !== locale).map((item) => (
   <link rel="alternate" hreflang={item.locale} href={absolute(site, item.href)} />
 ))}
@@ -196,7 +195,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
     {showAside && <aside class="rail"><slot name="aside" /></aside>}
   </div>
 </main>
-<footer class="site"><div class="wrap"><span>{name} · {new URL(site.baseUrl).host}</span><span><a href={sitePath(site, `/${locale}/feed.xml`)}>{copy.feed}</a></span></div></footer>
+<footer class="site"><div class="wrap"><span>{name} · {siteHost(site)}</span><span><a href={sitePath(site, `/${locale}/feed.xml`)}>{copy.feed}</a></span></div></footer>
 <template id="cfgb-diagram-viewer" data-expand-label={copy.diagramExpand}>
   <dialog class="diagram-viewer" aria-label={copy.diagram} data-pagefind-ignore>
     <div class="diagram-viewer-shell">
