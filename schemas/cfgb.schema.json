@@ -17,7 +17,7 @@
         },
         "image": {
           "type": "string",
-          "description": "Optional local branding image, resolved from the configuration directory. Used in fallback OG cards and generated favicons. Empty or omitted means text-only OG cards and no generated favicons."
+          "description": "Optional local branding image, resolved from the configuration directory. Shown before the site name in page headers and used in fallback OG cards and generated favicons. Empty or omitted means a text-only header, text-only OG cards and no generated favicons."
         },
         "baseUrl": {
           "type": "string",

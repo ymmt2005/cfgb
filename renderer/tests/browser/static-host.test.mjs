@@ -31,6 +31,13 @@ describe("static hosting below a repository path", { timeout: 180_000 }, () => {
         }, pathname);
         assert.deepEqual(dimensions, sizes[index]);
       }
+      // The header shows the icon before the site's name.
+      const icon = page.locator(".brand .brand-icon");
+      await icon.evaluate((image) => image.decode());
+      const box = await icon.boundingBox();
+      assert.deepEqual([box.width, box.height], [24, 24]);
+      assert.equal(await page.locator(".brand").getAttribute("href"), "/cfgb-example/en/");
+      assert.equal((await page.locator(".brand").textContent()).trim(), await page.locator('meta[property="og:site_name"]').getAttribute("content"));
     });
   });
 

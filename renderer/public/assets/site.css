@@ -382,12 +382,17 @@ a:hover { color: var(--accent); }
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
   color: var(--ink);
   text-decoration: none;
   font-weight: 650;
   letter-spacing: 0.04em;
   font-size: 0.95rem;
 }
+
+.brand-icon { width: 1.5rem; height: 1.5rem; flex: none; }
 
 .tools { gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
 

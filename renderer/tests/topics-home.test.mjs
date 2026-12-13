@@ -122,6 +122,7 @@ test(
         assert.equal(existsSync(path.join(dist, icon)), false, "omitted site.image emits no icons");
       }
       assert.equal(home.includes('rel="icon"'), false);
+      assert.equal(home.includes('class="brand-icon"'), false, "the header shows no icon without site.image");
       assert.equal(home.includes('class="language-switch"'), false);
       assert.equal(home.includes('class="language-toggle"'), false);
       assert.ok(home.includes('class="language-single"'));
