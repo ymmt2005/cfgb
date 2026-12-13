@@ -495,7 +495,7 @@ function addAlias() {
 }
 $("alias-add").onclick = addAlias;
 $("alias-new").addEventListener("keydown", (event) => {
-  if (event.key !== "Enter") return;
+  if (event.key !== "Enter" || event.isComposing) return;
   event.preventDefault();
   addAlias();
 });

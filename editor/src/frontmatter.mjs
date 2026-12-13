@@ -75,11 +75,12 @@ function entryText(key, value, eol, written) {
     (plainText(item) && !item.includes(" ") ? item : quoted(item))).join(", ")}]`;
   // Times are quoted, as the writing guide shows them.
   if (!TIMES.has(key) && plainText(value) && (key !== "lead" || value.length <= 74)) return `${key}: ${value}`;
-  // A long lead is folded onto lines, as the writing guide shows it.
-  // Text ending in a space, or that the YAML library would not write as a
-  // block, is quoted on one line instead: its folded quoted form escapes line
-  // breaks in a way cfgb build reads differently.
-  if (key === "lead" && !/\s$/u.test(value)) {
+  // A long lead of one line is folded, as the writing guide shows it. Other
+  // leads, such as a pasted one with line breaks or with a space at either
+  // end, are quoted on one line: cfgb build reads some folded forms of them,
+  // such as a block starting with a tab or a quoted scalar over several
+  // lines, differently from the YAML library.
+  if (key === "lead" && !/^\s|\s$|\n/u.test(value)) {
     const doc = new Document({ lead: value });
     doc.get("lead", true).type = "BLOCK_FOLDED";
     const text = doc.toString({ lineWidth: 80 }).replace(/\n$/, "");

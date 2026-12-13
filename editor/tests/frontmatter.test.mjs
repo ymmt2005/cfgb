@@ -78,6 +78,9 @@ test("leads that a folded block cannot hold are quoted, and blank lines are kept
   const control = "A lead with a control character \u0007 and enough words to need folding across lines. \nNext";
   assert.equal(setField("", "lead", control), `lead: ${JSON.stringify(control)}\n`);
   assert.equal(readFields(setField("", "lead", control)).lead, control);
+  // A pasted lead with a line break is quoted, even when it is long.
+  const pasted = "\tPasted paragraph that is long enough to need folding across more than one line.\nSecond line.";
+  assert.equal(setField("", "lead", pasted), `lead: ${JSON.stringify(pasted)}\n`);
   assert.equal(setField("lead: >-\n  text\n\n# trailing\n", "lead", "New"), "lead: New\n\n# trailing\n");
   assert.equal(setField("aliases:\n  - /a/\n\nslug: s\n", "aliases", []), "\nslug: s\n");
 });
