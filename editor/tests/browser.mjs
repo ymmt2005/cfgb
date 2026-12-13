@@ -783,9 +783,23 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
 
     // Words change in place, inside inline markup and at the end of a block.
     assert.equal(await diff("<p>Hello <strong>bold</strong> world</p>", "<p>Hello <strong>very bold</strong> world</p>"),
-      '<p class="cfgb-changed">Hello <strong><ins>very </ins>bold</strong> world</p>');
+      '<p class="cfgb-changed">Hello <strong><ins class="cfgb-ins">very </ins>bold</strong> world</p>');
     assert.equal(await diff("<p>one two three</p>", "<p>one two</p>"),
-      '<p class="cfgb-changed">one two<del> three</del></p>');
+      '<p class="cfgb-changed">one two<del class="cfgb-del"> three</del></p>');
+    // The page's own <del>, such as ~~strikethrough~~, is not marked as removed.
+    assert.equal(await diff("<p><del>old</del> a</p>", "<p><del>old</del> b</p>"),
+      '<p class="cfgb-changed"><del>old</del> <del class="cfgb-del">a</del><ins class="cfgb-ins">b</ins></p>');
+    assert.deepEqual(await page.evaluate(async () => {
+      const style = document.createElement("style");
+      style.textContent = (await import("/src/bodydiff.mjs")).DIFF_CSS;
+      const paragraph = document.createElement("p");
+      paragraph.innerHTML = '<del>own</del><del class="cfgb-del">removed</del><ins>own</ins><ins class="cfgb-ins">added</ins>';
+      document.body.append(style, paragraph);
+      const colors = [...paragraph.children].map((element) => getComputedStyle(element).color);
+      paragraph.remove();
+      style.remove();
+      return colors;
+    }), ["rgb(0, 0, 0)", "rgb(138, 42, 18)", "rgb(0, 0, 0)", "rgb(20, 83, 45)"]);
     // Images, tables and code show their old and new versions.
     assert.equal(await diff("<pre><code>a</code></pre>", "<pre><code>b</code></pre>"),
       '<pre class="cfgb-removed"><code>a</code></pre><pre class="cfgb-added"><code>b</code></pre>');
@@ -801,22 +815,22 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
     // style sheets still style the page.
     const paragraphs = (last) => ["a", "b", "c", "d", last].map((text) => `<p>${text}</p>`).join("");
     assert.equal(await diff(paragraphs("e"), paragraphs("f")),
-      '<p class="cfgb-skip">3 unchanged blocks</p><p>d</p><p class="cfgb-changed"><del>e</del><ins>f</ins></p>');
+      '<p class="cfgb-skip">3 unchanged blocks</p><p>d</p><p class="cfgb-changed"><del class="cfgb-del">e</del><ins class="cfgb-ins">f</ins></p>');
     const styled = (last) => "<style>p { color: red }</style>" + paragraphs(last);
     assert.equal(await diff(styled("e"), styled("f")),
-      '<p class="cfgb-skip">4 unchanged blocks</p><style>p { color: red }</style><p>d</p><p class="cfgb-changed"><del>e</del><ins>f</ins></p>');
+      '<p class="cfgb-skip">4 unchanged blocks</p><style>p { color: red }</style><p>d</p><p class="cfgb-changed"><del class="cfgb-del">e</del><ins class="cfgb-ins">f</ins></p>');
     // Differences the caller says are not changes are ignored.
     assert.equal(await page.evaluate(async () => (await import("/src/bodydiff.mjs"))
       .bodyDiff('<svg id="old-1"></svg>', '<svg id="new-1"></svg>', (html) => html.replace("old-", "new-"))),
     '<p class="cfgb-note">The text did not change.</p>');
     // The space after a block is kept, and a change of it alone is noted.
     assert.equal(await diff("<span>one</span> <span>two</span>", "<span>one</span> <span>three</span>"),
-      '<span>one</span> <span class="cfgb-changed"><del>two</del><ins>three</ins></span>');
+      '<span>one</span> <span class="cfgb-changed"><del class="cfgb-del">two</del><ins class="cfgb-ins">three</ins></span>');
     assert.equal(await diff("<div></div><span>one</span> <span>two</span>", "<div></div><span>one</span><span>two</span>"),
       '<p class="cfgb-note">Only the space between blocks changed; see the source diff.</p>');
     // Text outside elements stays text.
     assert.equal(await diff("<div>box</div>\nUse &lt;br&gt;<p>a</p>", "<div>box</div>\nUse &lt;br&gt;<p>b</p>"),
-      '<p class="cfgb-skip">1 unchanged block</p>\nUse &lt;br&gt;<p class="cfgb-changed"><del>a</del><ins>b</ins></p>');
+      '<p class="cfgb-skip">1 unchanged block</p>\nUse &lt;br&gt;<p class="cfgb-changed"><del class="cfgb-del">a</del><ins class="cfgb-ins">b</ins></p>');
     // A new page is all added; no change says so.
     assert.equal(await diff("", "<p>new</p>"), '<p class="cfgb-added">new</p>');
     assert.equal(await diff("<p>x</p>", "<p>x</p>"), '<p class="cfgb-note">The text did not change.</p>');

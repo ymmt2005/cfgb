@@ -3,8 +3,8 @@ import { diffArrays, diffWordsWithSpace } from "diff";
 // Marks for the rendered diff, inside the sandboxed frame. Block backgrounds
 // are translucent so that the page's text stays readable in its dark theme.
 export const DIFF_CSS = `
-ins { background: #dcf3e3; color: #14532d; text-decoration: underline 2px #2e8b57; text-underline-offset: 3px; }
-del { background: #fbe3dd; color: #8a2a12; text-decoration: line-through; }
+ins.cfgb-ins { background: #dcf3e3; color: #14532d; text-decoration: underline 2px #2e8b57; text-underline-offset: 3px; }
+del.cfgb-del { background: #fbe3dd; color: #8a2a12; text-decoration: line-through; }
 .cfgb-added { box-shadow: -6px 0 0 #2e8b57; background: rgb(46 139 87 / 10%); }
 .cfgb-removed { box-shadow: -6px 0 0 #c2410c; background: rgb(194 65 12 / 10%); opacity: .75; }
 .cfgb-source { white-space: pre-wrap; font: .85rem ui-monospace, monospace; }
@@ -44,6 +44,8 @@ const outer = (node) => {
 
 // Mark the words of the new block that differ from the old one: <ins> around
 // added text and <del> with removed text, keeping the new block's markup.
+// Their class tells them from the page's own <ins> and <del>, such as
+// Markdown's ~~strikethrough~~.
 function markWords(before, after) {
   const parts = diffWordsWithSpace(before.textContent, after.textContent);
   const doc = after.ownerDocument;
@@ -55,6 +57,7 @@ function markWords(before, after) {
   for (const part of parts) {
     if (part.removed) {
       const removed = doc.createElement("del");
+      removed.className = "cfgb-del";
       removed.textContent = part.value;
       if (index >= texts.length) after.append(removed);
       else {
@@ -84,6 +87,7 @@ function markWords(before, after) {
         }
         if (take < target.data.length) texts.splice(index + 1, 0, target.splitText(take));
         const added = doc.createElement("ins");
+        added.className = "cfgb-ins";
         target.before(added);
         added.append(target);
         index++;
