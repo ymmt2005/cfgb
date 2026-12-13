@@ -16,7 +16,7 @@ test("setting a field rewrites only that entry", () => {
     ["title: T", "slug", "s", "title: T\nslug: s\n"],
     ["", "title", "T", "title: T\n"],
     ["title: T\nogImage: ./a.png # card\nlead: L\n", "ogImage", "", "title: T\nlead: L\n"],
-    ["title: T\naliases:\n  - /a/\nlead: L\n", "aliases", ["/a/", "/b/"], 'title: T\naliases: ["/a/", "/b/"]\nlead: L\n'],
+    ["title: T\naliases:\n  - /a/\nlead: L\n", "aliases", ["/a/", "/b/"], "title: T\naliases: [/a/, /b/]\nlead: L\n"],
     ["title: T\naliases: [/a/]\n", "aliases", [], "title: T\n"],
     ["title: T\n", "ogImage", "", "title: T\n"],
   ]) assert.equal(setField(yaml, key, value), want, `${key} in ${JSON.stringify(yaml)}`);
@@ -58,4 +58,26 @@ test("times split into the pickers' local time and offset", () => {
   assert.match(now(), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/);
   const date = new Date(2026, 11, 14, 9, 5, 7);
   assert.equal(new Date(now(date)).getTime(), date.getTime());
+});
+
+test("paths are written plain and lists keep their written items", () => {
+  assert.equal(setField("", "ogImage", "./assets/card.png"), "ogImage: ./assets/card.png\n");
+  assert.equal(setField("", "ogImage", "./my card.png"), "ogImage: ./my card.png\n");
+  assert.equal(setField("", "ogImage", "./a#b.png"), 'ogImage: "./a#b.png"\n');
+  assert.equal(setField("aliases: ['/a/', \"/b/\"]\n", "aliases", ["/a/", "/b/", "/c,d/"]),
+    "aliases: ['/a/', \"/b/\", \"/c,d/\"]\n");
+  // A long lead in a CRLF file is folded with CRLF line breaks.
+  const long = "A lead that goes on long enough that it does not fit on one line of eighty columns.";
+  assert.equal(setField("title: T\r\n", "lead", long),
+    "title: T\r\nlead: >-\r\n  A lead that goes on long enough that it does not fit on one line of eighty\r\n  columns.\r\n");
+});
+
+test("leads that a folded block cannot hold are quoted, and blank lines are kept", () => {
+  assert.equal(setField("title: T\n", "lead", "Typing a lead that ends with a space while it is still being written "),
+    'title: T\nlead: "Typing a lead that ends with a space while it is still being written "\n');
+  const control = "A lead with a control character \u0007 and enough words to need folding across lines. \nNext";
+  assert.equal(setField("", "lead", control), `lead: ${JSON.stringify(control)}\n`);
+  assert.equal(readFields(setField("", "lead", control)).lead, control);
+  assert.equal(setField("lead: >-\n  text\n\n# trailing\n", "lead", "New"), "lead: New\n\n# trailing\n");
+  assert.equal(setField("aliases:\n  - /a/\n\nslug: s\n", "aliases", []), "\nslug: s\n");
 });

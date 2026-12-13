@@ -75,7 +75,7 @@ button:hover:enabled { border-color: var(--accent); }
 .cm-editor { min-height: 32rem; }
 .cm-scroller { overflow: auto; }
 
-.panel-tabs { display: flex; gap: .2rem; padding: .2rem; background: #ececE8; border-radius: .6rem; margin-bottom: 1rem; }
+.panel-tabs { display: flex; gap: .2rem; padding: .2rem; background: #ecece8; border-radius: .6rem; margin-bottom: 1rem; }
 .panel-tabs button { flex: 1; border: 0; background: transparent; }
 .panel-tabs button[aria-selected="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px #0000001a; }
 #fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; }
@@ -89,7 +89,7 @@ fieldset input[type="datetime-local"] { flex: 1 1 11rem; }
 .prefixed { display: flex; border: 1px solid var(--line); border-radius: .45rem; overflow: hidden; }
 .prefixed span { padding: .4rem .5rem; background: #f4f4f2; color: var(--muted); font: .82rem ui-monospace, monospace; display: flex; align-items: center; }
 .prefixed input { border: 0; border-radius: 0; flex: 1; font: .82rem ui-monospace, monospace; }
-#slug, #og-image, #alias-new { font-family: ui-monospace, monospace; font-size: .85rem; }
+#og-image, #alias-new { font-family: ui-monospace, monospace; font-size: .85rem; }
 .hint { margin: 0; }
 .row { display: flex; gap: .35rem; flex-wrap: wrap; }
 .row select, .row input { flex: 1 1 8rem; min-width: 0; }
@@ -100,7 +100,7 @@ fieldset input[type="datetime-local"] { flex: 1 1 11rem; }
 #alias-list li { display: flex; justify-content: space-between; align-items: center; padding: .2rem .2rem .2rem .6rem; background: #f4f4f2; border-radius: .45rem; font: .82rem ui-monospace, monospace; overflow-wrap: anywhere; }
 #topic-list li.unlisted { box-shadow: inset 0 0 0 1px var(--error); }
 #topic-list button, #alias-list button { padding: 0 .45rem; border: 0; border-radius: 1rem; background: transparent; }
-#topic-note, #topic-error, #fields-note { color: var(--error); }
+#topic-note, #topic-error, #fields-note, #heading-note { color: var(--error); }
 details { margin-top: 1.2rem; }
 summary { cursor: pointer; font-size: .9rem; font-weight: 600; color: var(--accent); }
 #yaml { width: 100%; resize: vertical; min-height: 12rem; margin-top: .5rem; font: .85rem/1.5 ui-monospace, monospace; padding: .6rem; border: 1px solid var(--line); border-radius: .45rem; }

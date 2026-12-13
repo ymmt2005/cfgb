@@ -55,12 +55,18 @@ has the **Draft** menu and **Open draft PR**.
 ### Settings
 
 Each setting rewrites only its own entry of the front matter YAML, keeping the
-rest of the text and its comments. Text that some YAML readers would take as
-something other than text, such as `yes` or a title containing `: `, is
-written in double quotes, as are times. A long lead is written as a folded
-block over several lines. Clearing a setting removes its entry. When an entry
-is written in a form the settings cannot show, such as a list where text
-belongs, the setting is disabled; edit it in the front matter YAML.
+rest of the text and the comments outside that entry. Lists, such as old URLs,
+are written on one line, and comments inside a list are not kept. Text that
+starts with a letter, or a path that starts with `./` or `/`, is written as
+it is unless it contains a character YAML gives a meaning to, such as `:` or
+`#`, or is a word such as `yes` that some YAML readers take as something
+other than text; other text, and times, are written in double quotes. A lead
+too long for one line is written as a folded block, broken at spaces. Clearing
+a setting removes its entry when you leave the field. A time picker writes the
+time once it is complete; without an offset, it takes your browser's offset on
+that date. When an entry is written in a form the settings cannot show, such
+as a list where text belongs, the setting is disabled; edit it in the front
+matter YAML.
 
 ### Topics
 

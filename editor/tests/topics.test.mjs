@@ -10,7 +10,7 @@ test("setting article topics rewrites only the topics entry", () => {
     ["title: T\ntopics:\n  - go\n", "title: T\ntopics: [go, \"a, b\"]\n"],
     ["title: T\ntopics:\n" + lead, "title: T\ntopics: [go, \"a, b\"]\n" + lead],
     ["title: T\r\ntopics: [go]\r\nlead: L\r\n", "title: T\r\ntopics: [go, \"a, b\"]\r\nlead: L\r\n"],
-    ["title: T\n" + lead, "title: T\n" + lead + "topics: [go, \"a, b\"]\n"],
+    ["title: T\n" + lead, "title: T\ntopics: [go, \"a, b\"]\n" + lead],
     ["title: T", "title: T\ntopics: [go, \"a, b\"]\n"],
     ["", "topics: [go, \"a, b\"]\n"],
   ]) {

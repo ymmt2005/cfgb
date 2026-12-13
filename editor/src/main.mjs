@@ -9,7 +9,7 @@ import {
   wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
 import { createPatch } from "diff";
-import { now, readFields, setField, splitTime } from "./frontmatter.mjs";
+import { now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderPreview } from "./preview.mjs";
 import { joinArticle, splitArticle } from "./source.mjs";
@@ -226,6 +226,7 @@ async function open(lang, { remember = true } = {}) {
 // The settings form and the title and lead above the body show the front
 // matter YAML, and each edit rewrites only its field there.
 const hasSettings = () => !sourceMode && Boolean(initial?.opening) && isArticle();
+const TEXT_FIELDS = { title: "title-field", lead: "lead-field", slug: "slug", ogImage: "og-image" };
 const TIME_FIELDS = { publishedAt: "published", updatedAt: "updated" };
 
 function drawFields({ keep } = {}) {
@@ -239,15 +240,15 @@ function drawFields({ keep } = {}) {
   const fields = readFields($("yaml").value);
   const set = (id, value) => { if ($(id) !== keep) $(id).value = value ?? ""; };
   const unreadable = [];
-  for (const [key, id] of [["title", "title-field"], ["lead", "lead-field"], ["slug", "slug"], ["ogImage", "og-image"]]) {
+  for (const [key, id] of Object.entries(TEXT_FIELDS)) {
     const value = fields?.[key];
     $(id).disabled = value === null || value === undefined;
     if (fields && value === null) unreadable.push(key);
     set(id, value);
   }
   for (const [key, id] of Object.entries(TIME_FIELDS)) {
-    const value = fields?.[key];
-    const parts = value ? splitTime(value) : { local: "", offset: "" };
+    const value = fields ? fields[key] : null;
+    const parts = value === null ? null : value ? splitTime(value) : { local: "", offset: "" };
     for (const part of [id, id + "-offset", id + "-now"]) $(part).disabled = !parts;
     if (key === "updatedAt") $("updated-clear").disabled = !parts;
     if (fields && !parts) unreadable.push(key);
@@ -278,8 +279,8 @@ function drawFields({ keep } = {}) {
   countLead();
 }
 
-// Characters for Japanese and Chinese, words otherwise, with the length the
-// writing guide suggests for Japanese and English.
+// Characters for Japanese and Chinese, words otherwise, with the length
+// docs/writing.md suggests for Japanese and English under "The lead".
 function countLead() {
   const text = $("lead-field").value.trim();
   const characters = /^(?:ja|zh)\b/.test(locale);
@@ -301,11 +302,21 @@ function changeField(key, value, { keep } = {}) {
 
 function changeTime(key) {
   const id = TIME_FIELDS[key];
+  // A picker in the middle of an edit, such as one digit of a two-digit day,
+  // has no value yet; wait for a whole time rather than removing the entry.
+  if ($(id).validity.badInput) return;
   const local = $(id).value;
+  if (!local) return changeField(key, "");
   // A picker without seconds still writes them, as the writing guide does.
   const time = local.length === 16 ? local + ":00" : local;
-  const offset = $(id + "-offset").value.trim() || now().slice(19);
-  changeField(key, time ? time + offset : "");
+  // Without an offset, use the browser's on that date.
+  const zone = $(id + "-offset").value.trim() || offset(new Date(time));
+  // The pickers can show only an offset such as +09:00 or Z.
+  if (!splitTime(time + zone)) {
+    $("fields-note").textContent = "Write the time zone offset as +09:00 or Z.";
+    return;
+  }
+  changeField(key, time + zone);
 }
 
 // The topics file text at the loaded head, or null if the editor cannot
@@ -394,8 +405,9 @@ async function showPreview() {
 function pageLabel(path) {
   const root = session.index.contentRoot;
   const relative = root && root !== "." ? path.slice(root.length + 1) : path;
-  const parts = relative.split("/");
-  if (parts[0] === "posts" && parts.length === 3) return { section: parts[1], name: parts[2], relative };
+  // An article's directory is posts/<year>/<name>.
+  const [, year, directory] = relative.split("/");
+  if (groups.get(path).kind === "article") return { section: year, name: directory, relative };
   const name = { home: "Home", aside: "Side column", "pages/about": "About" }[relative];
   return { section: "Site pages", name: name ?? relative, relative };
 }
@@ -455,12 +467,19 @@ $("yaml").addEventListener("input", () => {
   drawTopics().catch((error) => status(error.message));
 });
 $("fields").onsubmit = (event) => event.preventDefault();
-for (const [key, id] of [["title", "title-field"], ["lead", "lead-field"], ["slug", "slug"], ["ogImage", "og-image"]]) {
-  $(id).addEventListener("input", () => changeField(key, $(id).value, { keep: $(id) }));
+// A field emptied while typing keeps its entry until the field is left empty,
+// so retyping a value keeps the entry's place and comment.
+for (const [key, id] of Object.entries(TEXT_FIELDS)) {
+  $(id).addEventListener("input", () => {
+    if ($(id).value) changeField(key, $(id).value, { keep: $(id) });
+    else countLead();
+  });
+  $(id).addEventListener("change", () => { if (!$(id).value) changeField(key, ""); });
 }
-// The title and the lead are one paragraph each.
+// The title and the lead are one paragraph each. Enter still confirms text
+// being composed with an input method.
 for (const id of ["title-field", "lead-field"]) {
-  $(id).addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
+  $(id).addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.isComposing) event.preventDefault(); });
 }
 for (const [key, id] of Object.entries(TIME_FIELDS)) {
   $(id).onchange = $(id + "-offset").onchange = () => changeTime(key);
@@ -491,6 +510,16 @@ $("preview-tab").onclick = () => {
   selectPanel(true);
   if (group) void run(showPreview);
 };
+// Arrow keys move between the tabs of a tab list.
+for (const list of document.querySelectorAll("[role=tablist]")) {
+  list.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const tabs = [...list.querySelectorAll("[role=tab]")];
+    const next = tabs[(tabs.indexOf(document.activeElement) + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+    next.focus();
+    next.click();
+  });
+}
 // Add on an explicit action: arrow keys on a closed select fire change.
 $("topic-pick").onclick = () => run(async () => {
   const id = $("topic-add").value;

@@ -85,7 +85,7 @@ test("article workflow previews and commits edits across languages", async () =>
           if (url.pathname === "/session") result = {
             index, base: "main", head: currentHead, branch: url.searchParams.get("draft"),
             drafts: saved.length ? [draftBranch] : [],
-            files: [...files.keys()].map((path) => ({ path, kind: "article" })),
+            files: [...files.keys()].filter((path) => path.endsWith(".md")).map((path) => ({ path, kind: "article" })),
           };
           else if (url.pathname === "/file") result = { text: files.get(url.searchParams.get("path")) };
           else if (url.pathname === "/save") {
@@ -532,12 +532,16 @@ test("the settings form and the title and lead rewrite only their front matter f
   const indexPath = path.join(repo, "markdown-index.json");
   await mkdir(path.join(repo, "src/content/posts/2026/guide"), { recursive: true });
   await writeFile(path.join(repo, article), [
-    "---", "title: Guide", "slug: guide", "# When it first appeared", 'publishedAt: "2026-09-19T13:12:40+09:00"',
+    "---", "title: Guide # shown in lists", "slug: guide", "# When it first appeared", 'publishedAt: "2026-09-19T13:12:40+09:00"',
     "lead: >-", "  A lead that", "  spans lines.", "---", "", "Body text", "",
   ].join("\n"));
+  await mkdir(path.join(repo, "src/content/posts/2025/old"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/posts/2025/old/en.md"), "---\ntitle: Old\n---\n\nOld text\n");
+  await mkdir(path.join(repo, "src/content/home"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/home/ja.md"), "Home text\n");
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
-    locales: { ja: { label: "日本語" } },
+    locales: { ja: { label: "日本語" }, en: { label: "English" } },
     entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
     linkcards: {},
   }));
@@ -549,7 +553,39 @@ test("the settings form and the title and lead rewrite only their front matter f
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
+    // Articles by year, newest first, then the site's pages, with their languages.
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await pages.getByRole("button", { name: /^Home/ }).waitFor();
+    assert.deepEqual(await pages.locator("h2").allTextContents(), ["2026", "2025", "Site pages"]);
+    assert.deepEqual(await pages.getByRole("button").evaluateAll((buttons) => buttons.map((button) =>
+      [button.firstChild.textContent, button.querySelector(".languages").textContent])), [["guide", "ja"], ["old", "en"], ["Home", "ja"]]);
+    await page.getByPlaceholder("Filter pages").fill("home");
+    assert.deepEqual(await pages.locator("h2").allTextContents(), ["Site pages"]);
+    await page.getByPlaceholder("Filter pages").fill("");
+
+    // A page without front matter has no settings; every toolbar button
+    // formats its text.
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await page.getByText("This page has no settings.").waitFor();
+    assert.equal(await page.locator("#heading").isHidden(), true);
+    const prose = page.locator(".ProseMirror");
+    for (const button of await page.locator(".toolbar [data-format]").all()) {
+      // A new paragraph after the first, which stays a plain paragraph.
+      await prose.getByText("Home text").click();
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText("Formatted");
+      await page.keyboard.press("Shift+Home");
+      const before = await prose.innerHTML();
+      await button.click();
+      await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML !== html, before, { timeout: 5000 })
+        .catch(async (error) => { throw new Error(`${await button.textContent()} changed nothing: ${await prose.innerHTML()}`, { cause: error }); });
+    }
+
     await page.getByRole("button", { name: /^guide/ }).click();
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    await page.getByText("The settings are in the front matter at the top of the Markdown source.").waitFor();
+    await page.getByRole("button", { name: "Markdown source" }).click();
     const title = page.getByRole("textbox", { name: "Title" });
     const lead = page.getByRole("textbox", { name: "Lead" });
     const yaml = page.getByLabel("Front matter YAML");
@@ -559,12 +595,39 @@ test("the settings form and the title and lead rewrite only their front matter f
     assert.equal(await page.getByLabel("Published date and time").inputValue(), "2026-09-19T13:12:40");
     assert.equal(await page.getByLabel("Published time zone offset").inputValue(), "+09:00");
 
+    // Emptying a field while retyping keeps its entry in place, with its comment.
+    await title.fill("");
+    assert.match(await yaml.inputValue(), /^title: Guide # shown in lists\n/);
     await title.fill("ガイドの読み方");
+    // A picker in the middle of an edit leaves the time as it was.
+    const published = page.getByLabel("Published date and time");
+    await published.click({ position: { x: 12, y: 12 } });
+    await page.keyboard.type("0");
+    assert.equal(await published.evaluate((input) => input.validity.badInput), true);
+    assert.match(await yaml.inputValue(), /\npublishedAt: "2026-09-19T13:12:40\+09:00"\n/);
+    await page.keyboard.type("9");
+    assert.match(await yaml.inputValue(), /\npublishedAt: "2026-09-19T13:12:40\+09:00"\n/);
+    // An offset the pickers cannot show is not written.
+    await page.getByLabel("Published time zone offset").fill("+0900");
+    await page.getByLabel("Published time zone offset").dispatchEvent("change");
+    await page.getByText("Write the time zone offset as +09:00 or Z.").waitFor();
+    assert.match(await yaml.inputValue(), /\npublishedAt: "2026-09-19T13:12:40\+09:00"\n/);
     await page.getByLabel("URL slug").fill("reading-guide");
     assert.equal(await page.locator("#address").textContent(), "/ja/posts/reading-guide/");
     await lead.fill("短いリード。");
     assert.match(await page.locator("#lead-count").textContent(), /^6 characters/);
+    // Without an offset, a time takes the browser's.
+    const zone = page.getByLabel("Published time zone offset");
+    await zone.fill("");
     await page.getByLabel("Published date and time").fill("2026-09-20T08:00");
+    const browserZone = await page.evaluate(() => {
+      const minutes = -new Date(2026, 8, 20, 8).getTimezoneOffset();
+      const pad = (n) => String(n).padStart(2, "0");
+      return minutes === 0 ? "Z" : `${minutes > 0 ? "+" : "-"}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
+    });
+    assert.match(await yaml.inputValue(), new RegExp(`\npublishedAt: "2026-09-20T08:00:00${browserZone.replace("+", "\\+")}"\n`));
+    await zone.fill("+09:00");
+    await zone.dispatchEvent("change");
     await page.getByRole("group", { name: "Updated" }).getByRole("button", { name: "Now" }).click();
     const updated = (await yaml.inputValue()).match(/\nupdatedAt: "([^"]+)"\n/)[1];
     assert.match(updated, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/);
@@ -590,9 +653,9 @@ test("the settings form and the title and lead rewrite only their front matter f
     await page.getByRole("button", { name: "Save to checkout" }).click();
     await page.getByText("Saved to the local checkout.").waitFor();
     assert.equal(await readFile(path.join(repo, article), "utf-8"), [
-      "---", "title: ガイドの読み方", "slug: reading-guide", "# When it first appeared",
+      "---", "title: ガイドの読み方 # shown in lists", "slug: reading-guide", "# When it first appeared",
       'publishedAt: "2026-09-20T08:00:00+09:00"', `updatedAt: "${updated}"`, "lead: 短いリード。",
-      'ogImage: "./assets/card.png"', 'aliases: ["/ja/posts/old-guide/"]', "---", "", "> Body text", "",
+      "ogImage: ./assets/card.png", "aliases: [/ja/posts/old-guide/]", "---", "", "> Body text", "",
     ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {

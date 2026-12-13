@@ -1,5 +1,6 @@
 import { Document, isMap, isScalar, isSeq, parseDocument } from "yaml";
 
+// The text's first line break, or a newline.
 export const eolOf = (text) => text.match(/\r?\n/)?.[0] ?? "\n";
 
 // The front matter as a YAML document, or null when it is not a mapping the
@@ -10,21 +11,24 @@ export function frontMatter(yaml) {
   return doc;
 }
 
-// A string as a double-quoted YAML scalar, which every YAML reader takes as
-// the same string.
+// A string as a double-quoted YAML scalar on one line, which every YAML
+// reader takes as the same string. JSON's escapes are YAML's; the characters
+// that YAML 1.1 readers take as line breaks are escaped too.
 export function quoted(value) {
-  const doc = new Document(value);
-  return doc.toString({ lineWidth: 0, defaultStringType: "QUOTE_DOUBLE", defaultKeyType: "QUOTE_DOUBLE" }).trimEnd();
+  return JSON.stringify(value).replace(/[\u0085\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+// Words that some YAML readers take as a boolean or null.
+export const specialWord = (value) => /^(?:y|n|yes|no|on|off|true|false|null)$/i.test(value);
+
 // Text that reads as the same string in plain YAML for this editor and for
-// cfgb build: it starts with a letter and has no YAML indicators, and it is
-// not a word that some readers take as a boolean or null.
-const plainText = (value) => /^\p{L}[^\n\t:#[\]{},&*!|>'"%@`\\]*$/u.test(value) && !/\s$/u.test(value) &&
-  !/^(?:y|n|yes|no|on|off|true|false|null)$/i.test(value);
+// cfgb build: it starts with a letter or a path's ./ or /, has no YAML
+// indicators, and is not a special word.
+const plainText = (value) => /^(?:\p{L}|\.?\/)[^\n\t:#[\]{},&*!|>'"%@`\\]*$/u.test(value) && !/\s$/u.test(value) &&
+  !specialWord(value);
 
 // The settings the editor shows as a form, in the order they are written.
-export const FIELDS = ["title", "slug", "publishedAt", "updatedAt", "topics", "lead", "ogImage", "aliases"];
+const FIELDS = ["title", "slug", "publishedAt", "updatedAt", "topics", "lead", "ogImage", "aliases"];
 const LISTS = new Set(["topics", "aliases"]);
 const TIMES = new Set(["publishedAt", "updatedAt"]);
 
@@ -54,15 +58,32 @@ export function readFields(yaml) {
   return Object.fromEntries(FIELDS.map((key) => [key, valueOf(doc, key)]));
 }
 
-function entryText(key, value, eol) {
-  if (Array.isArray(value)) return `${key}: [${value.map((item) => plainText(item) && !item.includes(" ") ? item : quoted(item)).join(", ")}]`;
+// The written form of each item of a list entry that means the same inside a
+// flow list: a quoted item or a plain word.
+function writtenItems(yaml, pair) {
+  const written = new Map();
+  for (const item of isSeq(pair?.value) ? pair.value.items : []) {
+    const source = yaml.slice(item.range[0], item.range[1]);
+    if (/^(?:"[^"\n]*(?:\\.[^"\n]*)*"|'[^'\n]*(?:''[^'\n]*)*'|[\p{L}\p{N}][\p{L}\p{N}_.-]*)$/u.test(source))
+      written.set(item.value, source);
+  }
+  return written;
+}
+
+function entryText(key, value, eol, written) {
+  if (Array.isArray(value)) return `${key}: [${value.map((item) => written.get(item) ??
+    (plainText(item) && !item.includes(" ") ? item : quoted(item))).join(", ")}]`;
   // Times are quoted, as the writing guide shows them.
   if (!TIMES.has(key) && plainText(value) && (key !== "lead" || value.length <= 74)) return `${key}: ${value}`;
   // A long lead is folded onto lines, as the writing guide shows it.
-  if (key === "lead") {
+  // Text ending in a space, or that the YAML library would not write as a
+  // block, is quoted on one line instead: its folded quoted form escapes line
+  // breaks in a way cfgb build reads differently.
+  if (key === "lead" && !/\s$/u.test(value)) {
     const doc = new Document({ lead: value });
     doc.get("lead", true).type = "BLOCK_FOLDED";
-    return doc.toString({ lineWidth: 80 }).trimEnd().replaceAll("\n", eol);
+    const text = doc.toString({ lineWidth: 80 }).replace(/\n$/, "");
+    if (text.startsWith("lead: >") && frontMatter(text)?.toJS()?.lead === value) return text.replaceAll("\n", eol);
   }
   return `${key}: ${quoted(value)}`;
 }
@@ -71,7 +92,9 @@ const sameData = (a, b) => JSON.stringify(Object.entries(a).sort(([x], [y]) => x
   JSON.stringify(Object.entries(b).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
 
 // Replace one field of the front matter YAML, keeping the rest of the text.
-// An empty string or list removes the field. Throws when the result would not
+// A list is written as a flow list, keeping the written form of the items it
+// had; comments inside the entry are not kept. An empty string, or an empty
+// list other than topics, removes the field. Throws when the result would not
 // be the same front matter with only that field changed.
 export function setField(yaml, key, value) {
   const doc = frontMatter(yaml);
@@ -79,6 +102,7 @@ export function setField(yaml, key, value) {
   const remove = Array.isArray(value) ? !value.length && key !== "topics" : value === "";
   const eol = eolOf(yaml);
   const pair = pairOf(doc, key);
+  const written = writtenItems(yaml, pair);
   let result;
   if (pair) {
     const start = pair.key.range[0];
@@ -89,8 +113,8 @@ export function setField(yaml, key, value) {
       if (!ended) end += yaml.slice(end).match(/^[^\S\r\n]*(?:#[^\r\n]*)?(?:\r?\n|$)/)[0].length;
       result = yaml.slice(0, start) + yaml.slice(end);
     } else {
-      const rest = yaml.slice(end);
-      result = yaml.slice(0, start) + entryText(key, value, eol) + (/^\r?\n/.test(rest) || !ended ? "" : eol) + rest;
+      // A one-line entry keeps the line break after it in the rest.
+      result = yaml.slice(0, start) + entryText(key, value, eol, written) + (ended ? eol : "") + yaml.slice(end);
     }
   } else if (remove) {
     result = yaml;
@@ -98,7 +122,7 @@ export function setField(yaml, key, value) {
     // Insert before the first field that the form writes after this one.
     const later = FIELDS.slice(FIELDS.indexOf(key) + 1).map((other) => pairOf(doc, other)).find(Boolean);
     const at = later && /(?:^|\n)$/.test(yaml.slice(0, later.key.range[0])) ? later.key.range[0] : undefined;
-    const entry = entryText(key, value, eol) + eol;
+    const entry = entryText(key, value, eol, written) + eol;
     result = at === undefined ? yaml + (yaml && !/\r?\n$/.test(yaml) ? eol : "") + entry
       : yaml.slice(0, at) + entry + yaml.slice(at);
   }
@@ -117,11 +141,16 @@ export function splitTime(value) {
   return match ? { local: `${match[1]}T${match[2]}:${match[3] ?? "00"}`, offset: match[4] } : null;
 }
 
+const pad = (n) => String(n).padStart(2, "0");
+
+// The browser's time zone offset at a time, in RFC 3339.
+export function offset(date = new Date()) {
+  const minutes = -date.getTimezoneOffset();
+  return minutes === 0 ? "Z"
+    : `${minutes > 0 ? "+" : "-"}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
+}
+
 // The current time in the browser's time zone, in RFC 3339.
 export function now(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  const minutes = -date.getTimezoneOffset();
-  const offset = minutes === 0 ? "Z"
-    : `${minutes > 0 ? "+" : "-"}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${offset}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${offset(date)}`;
 }
