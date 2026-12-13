@@ -406,12 +406,8 @@ a:hover { color: var(--accent); }
   border-radius: 999px;
   overflow: hidden;
   background: var(--bg-raised);
-  font-size: 0.85rem;
 }
 .language-toggle a {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
   padding: 0.35rem 0.7rem;
   color: var(--muted);
   text-decoration: none;

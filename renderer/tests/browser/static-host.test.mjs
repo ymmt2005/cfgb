@@ -119,7 +119,7 @@ describe("static hosting below a repository path", { timeout: 180_000 }, () => {
     );
   });
 
-  test("all article translations and missing-language home destinations work without JavaScript", async () => {
+  test("all article translations and the header's language top pages work without JavaScript", async () => {
     await withPage(site, { javaScriptEnabled: false }, async (page) => {
       for (const language of ["zh-Hans", "ko"]) {
         await page.goto(`${site.origin}/cfgb-example/en/posts/browser/`);
@@ -151,10 +151,10 @@ describe("static hosting below a repository path", { timeout: 180_000 }, () => {
         false,
       );
       await page.locator(".language-switch summary").click();
-      const missing = page.locator('.language-list a[hreflang="en"]');
-      assert.equal(await missing.getAttribute("href"), "/cfgb-example/en/");
+      const english = page.locator('.language-list a[hreflang="en"]');
+      assert.equal(await english.getAttribute("href"), "/cfgb-example/en/");
       assert.equal(await page.locator(".language-switch .language-top").textContent(), "トップ");
-      await missing.click();
+      await english.click();
       await page.waitForURL("**/cfgb-example/en/");
     });
   });

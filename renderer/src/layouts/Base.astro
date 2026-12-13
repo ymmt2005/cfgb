@@ -51,7 +51,9 @@ const nav = [
   [copy.search, `/${locale}/search/`],
   [copy.about, `/${locale}/about/`],
 ];
-function localeChoice(lang: string, destination: string) {
+// A language choice goes to that language's top page.
+function localeChoice(lang: string) {
+  const destination = `/${lang}/`;
   if (site.static) return sitePath(site, destination);
   return `${sitePath(site, "/__locale")}?lang=${encodeURIComponent(lang)}&next=${encodeURIComponent(destination)}`;
 }
@@ -115,7 +117,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
         {/* The language choice switches the whole site: each language links to its home. */}
         {languages.length > 2 ? (
           <details class="language-switch">
-            <summary aria-label={`${copy.top} (${copy.language}): ${site.locales[locale].label}`}>
+            <summary aria-label={`${copy.language}: ${site.locales[locale].label}`}>
               <span class="language-top">{copy.top}</span>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
               <span lang={locale}>{site.locales[locale].label}</span><span class="language-chevron" aria-hidden="true">⌄</span>
@@ -123,7 +125,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
             <nav aria-label={copy.language}>
               <ul class="language-list">
                 {languages.map((language) => (
-                  <li><a href={localeChoice(language, `/${language}/`)} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
+                  <li><a href={localeChoice(language)} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
                     <span>{site.locales[language].label}</span>
                     {language === locale && <span aria-hidden="true">✓</span>}
                   </a></li>
@@ -136,7 +138,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
             <span class="language-top">{copy.top}</span>
             <span class="language-toggle">
               {languages.map((language) => (
-                <a href={localeChoice(language, `/${language}/`)} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
+                <a href={localeChoice(language)} hreflang={language} lang={language} aria-current={language === locale ? "true" : undefined}>
                   {site.locales[language].label}
                 </a>
               ))}

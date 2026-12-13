@@ -30,10 +30,10 @@ URLs of images in raw HTML include it.
 
 Each language is a Markdown file named after its language: `en.md`, `ja.md`,
 `zh-Hans.md` or `ko.md`. Translations of an article live in the same directory
-and are linked from each other. A Markdown file named after a language that
-`cfgb.yaml` does not configure, or a subdirectory other than `assets/`, fails
-the build with `E_TRANSLATION_GROUP`. A language without a translation links to that
-language's home page instead.
+and are linked from a box above its title. A Markdown file named after a
+language that `cfgb.yaml` does not configure, or a subdirectory other than
+`assets/`, fails the build with `E_TRANSLATION_GROUP`. The language choice in
+the header switches the whole site: it goes to each language's top page.
 
 Every article starts with YAML front matter:
 
