@@ -13,10 +13,13 @@ function json(body, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+// The frontend's pages, by path, as Cloudflare Static Assets serves them.
+const PAGES = new Map([["/", "index.html"], ["/preview", "preview.html"]]);
+
 async function serveAsset(pathname, directory) {
-  const relative = pathname === "/" ? "index.html" : pathname === "/preview" ? "preview.html" : pathname.slice(1);
-  // The frontend build only needs its pages and Vite's generated assets.
-  if (relative !== "index.html" && relative !== "preview.html" && !/^assets\/[\w.-]+$/.test(relative))
+  // Besides its pages, the frontend build only needs Vite's generated assets.
+  const relative = PAGES.get(pathname) ?? pathname.slice(1);
+  if (!PAGES.has(pathname) && !/^assets\/[\w.-]+$/.test(relative))
     return json({ error: "Not found." }, 404);
   const extensions = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript" };
   try {
@@ -37,8 +40,10 @@ async function serveAsset(pathname, directory) {
 
 export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
   try {
-    if (!(await stat(path.join(builtAssets, "index.html"))).isFile())
-      throw new Error("The editor build is missing index.html.");
+    for (const page of PAGES.values()) {
+      if (!(await stat(path.join(builtAssets, page))).isFile())
+        throw new Error(`The editor build is missing ${page}.`);
+    }
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     throw new Error("Build the editor first with npm --prefix editor run build:local.", { cause: error });

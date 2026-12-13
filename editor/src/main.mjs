@@ -12,7 +12,7 @@ import {
 import { fieldChanges, now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument } from "./preview.mjs";
-import { editorPreviewName, previewChannel } from "./preview-channel.mjs";
+import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
 import { bodyDiff, DIFF_CSS } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
@@ -380,9 +380,9 @@ function assetURL(url) {
   return assets.get(path)?.url ?? "/api/asset?" + new URLSearchParams({ path, ...(session.head ? { head: session.head } : {}) });
 }
 
-// The preview windows of this tab. The editor renders the open page, in
-// the language edited or the one a window asks for, and sends it whenever
-// the text changes; windows that open later ask for it.
+// The preview window of this tab. The editor renders the open page, in the
+// language edited or the one the window asks for, and sends it whenever the
+// text changes; a window that opens later, or outlives a reload, asks for it.
 const previewName = editorPreviewName();
 const previews = previewChannel(previewName);
 let previewLanguage = "";
@@ -394,14 +394,21 @@ let previewSent;
 function schedulePreview(delay = 400) {
   if (!previewOpen) return;
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(() => void sendPreview().catch((error) => status(error.message)), delay);
+  previewTimer = setTimeout(() => refreshPreview(), delay);
 }
 
-async function sendPreview({ force = false } = {}) {
+function refreshPreview() {
+  sendPreview().catch((error) => status(error.message));
+}
+
+async function sendPreview() {
+  // An action such as opening a page is changing the editor; it sends the
+  // preview when it is done.
+  if (busy) return schedulePreview();
   const sequence = ++previewSequence;
   if (!group) {
     previewSent = undefined;
-    previews.postMessage({ type: "preview", sequence, page: "", languages: [], notes: [], diagnostics: [], html: "", document: frameDocument("") });
+    previews.postMessage({ type: "preview", sequence, page: "", languages: [], notes: [], diagnostics: [], html: "" });
     return;
   }
   capture();
@@ -409,7 +416,8 @@ async function sendPreview({ force = false } = {}) {
   const lang = languages.includes(previewLanguage) ? previewLanguage : locale;
   const path = file(lang);
   const text = await load(path, groups.get(group).locales.has(lang));
-  if (!force && previewSent?.path === path && previewSent.text === text) return;
+  const key = { path, text, locale, head: session.head };
+  if (previewSent && Object.entries(key).every(([name, value]) => previewSent[name] === value)) return;
   const { body } = splitArticle(text, isArticle());
   const notes = [];
   if (!Object.hasOwn(session.index.entries, path)) notes.push("Draft path missing from the last build index.");
@@ -419,29 +427,25 @@ async function sendPreview({ force = false } = {}) {
   });
   // A later edit started its own rendering; that one is sent instead.
   if (sequence !== previewSequence) return;
-  previewSent = { path, text };
+  previewSent = key;
   previews.postMessage({
     type: "preview", sequence, page: pageLabel(group).name, label: language(lang), editing: language(locale),
-    languages: languages.map((lang) => [lang, language(lang)]), notes, diagnostics, html, document: frameDocument(html),
+    languages: languages.map((lang) => [lang, language(lang)]), notes, diagnostics, html,
   });
 }
 
 previews.onmessage = ({ data }) => {
-  // When a window closes, the ones still open say hello again.
-  if (data.type === "bye") {
-    previewOpen = false;
-    previews.postMessage({ type: "editor" });
-    return;
-  }
-  if (data.type !== "hello" && data.type !== "language") return;
+  if (data.type === "bye") previewOpen = false;
+  if (data.type !== "hello") return;
   previewOpen = true;
   previewLanguage = data.language;
-  void sendPreview({ force: true }).catch((error) => status(error.message));
+  // A window that says hello has not seen the page yet.
+  previewSent = undefined;
+  refreshPreview();
 };
-// A preview window opened before this page was loaded asks for the page.
 previews.postMessage({ type: "editor" });
 addEventListener("pagehide", () => previews.postMessage({ type: "closed" }));
-$("open-preview").onclick = () => window.open(`/preview#${previewName}`, `cfgb-preview-${previewName}`);
+$("open-preview").onclick = () => window.open(`/preview#${previewName}`, previewWindowName(previewName));
 // Any change to the text shown in the editor updates the preview.
 const textChanges = new MutationObserver(() => schedulePreview());
 for (const id of ["milkdown", "source"]) textChanges.observe($(id), { childList: true, subtree: true, characterData: true });

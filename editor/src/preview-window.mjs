@@ -1,10 +1,10 @@
 import "./base.css";
 import "./preview-window.css";
 import { previewChannel } from "./preview-channel.mjs";
+import { frameDocument } from "./preview.mjs";
 
-// The preview of the page open in the editor that opened this window. The
-// editor renders the page and sends it on the channel named in the address;
-// this window shows it and asks for another language when one is chosen.
+// The preview of the page open in the editor tab that opened this window,
+// as preview-channel.mjs describes.
 const $ = (id) => document.getElementById(id);
 const channel = previewChannel(location.hash.slice(1));
 const frame = $("preview");
@@ -23,17 +23,22 @@ function applyTheme() {
 }
 
 // Replace the page's content in place so that the reader's scroll position
-// stays; load the whole document only the first time.
-function show({ html, document: page }) {
+// stays. The frame loads the whole document the first time, and again after
+// a link inside it was followed.
+function show(html) {
   const main = frame.contentDocument?.querySelector("main.prose");
   if (main) main.innerHTML = html;
-  else frame.srcdoc = page;
+  else frame.srcdoc = frameDocument(html);
 }
 
 frame.addEventListener("load", applyTheme);
 
 channel.onmessage = ({ data }) => {
-  if (data.type === "editor") return hello();
+  if (data.type === "editor") {
+    // A reloaded editor counts its previews from the start again.
+    latest = 0;
+    return hello();
+  }
   if (data.type === "closed") {
     $("state").textContent = "The editor was closed or reloaded. This preview updates when it opens the page again.";
     return;
@@ -49,10 +54,10 @@ channel.onmessage = ({ data }) => {
   $("language").value = data.languages.some(([lang]) => lang === chosen) ? chosen : "";
   $("approximation").textContent = data.notes.length ? "Approximate preview. " + data.notes.join(" ") : "";
   $("diagnostics").textContent = data.diagnostics.join(" · ");
-  show(data);
+  show(data.html);
 };
 
-$("language").onchange = () => channel.postMessage({ type: "language", language: $("language").value });
+$("language").onchange = hello;
 
 for (const button of document.querySelectorAll("[data-width]")) {
   button.onclick = () => {

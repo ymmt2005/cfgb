@@ -823,3 +823,47 @@ test("the review notes what the rendered view cannot show", async (t) => {
     await browser.close();
   }
 });
+
+test("the preview window follows the editor across a reload", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-preview-browser-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const indexPath = path.join(repo, "markdown-index.json");
+  for (const [name, text] of [["home", "Home text"], ["pages/about", "About text"]]) {
+    await mkdir(path.join(repo, "src/content", name), { recursive: true });
+    await writeFile(path.join(repo, "src/content", name, "en.md"), text + "\n");
+  }
+  await writeFile(indexPath, JSON.stringify({
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" } }, entries: {}, linkcards: {},
+  }));
+  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    previewPage.on("pageerror", (error) => errors.push(error));
+    await previewPage.getByText("Select a page in the editor.").waitFor();
+    const pages = page.getByRole("navigation", { name: "Pages" });
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    const preview = previewPage.frameLocator("#preview");
+    await preview.getByText("Home text").waitFor();
+    // Several updates, so that the reloaded editor's count starts below them.
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await preview.getByText("About text").waitFor();
+    await pages.getByRole("button", { name: /^Home/ }).click();
+    await preview.getByText("Home text").waitFor();
+
+    await page.reload();
+    await previewPage.getByText("Select a page in the editor.").waitFor();
+    await pages.getByRole("button", { name: /^About/ }).click();
+    await preview.getByText("About text").waitFor();
+    assert.equal(await previewPage.title(), "Preview · About");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

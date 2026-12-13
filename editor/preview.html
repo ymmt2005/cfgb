@@ -26,6 +26,9 @@
   <p id="approximation" class="note"></p>
   <p id="diagnostics" class="note" role="status"></p>
   <main class="stage">
+    <!-- The window updates the frame's content in place, which needs the same
+         origin. Authored HTML must not run scripts with that origin: never add
+         allow-scripts here. -->
     <iframe id="preview" title="Page preview" sandbox="allow-same-origin"></iframe>
   </main>
   <script type="module" src="/src/preview-window.mjs"></script>
