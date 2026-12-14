@@ -15,6 +15,7 @@ import { renderBody, frameDocument, commitCache } from "./preview.mjs";
 import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
 import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
+import { contentFile } from "./content.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
@@ -242,8 +243,8 @@ async function open(lang, { remember = true } = {}) {
   schedulePreview(0);
 }
 
-// The settings form and the title and lead above the body show the front
-// matter YAML, and each edit rewrites only its field there.
+// The settings form and the title above the body show the front matter YAML,
+// and each edit rewrites only its field there.
 const hasSettings = () => !sourceMode && Boolean(initial?.opening) && isArticle();
 const TEXT_FIELDS = { title: "title-field", lead: "lead-field", slug: "slug", ogImage: "og-image" };
 const TIME_FIELDS = { publishedAt: "published", updatedAt: "updated" };
@@ -290,8 +291,7 @@ function drawFields({ keep } = {}) {
   }));
   $("fields-note").textContent = !fields ? "The editor cannot read the front matter; edit it as YAML."
     : unreadable.length ? `Edit ${unreadable.join(", ")} in the front matter YAML.` : "";
-  $("heading-note").textContent = fields && (fields.title === null || fields.lead === null)
-    ? "Edit the title or lead in the front matter YAML." : "";
+  $("heading-note").textContent = fields?.title === null ? "Edit the title in the front matter YAML." : "";
   $("slug-prefix").textContent = `/${locale}/posts/`;
   const slug = fields?.slug;
   $("address").textContent = slug ? postUrl(locale, slug) : session.index.entries[file()]?.url ?? "";
@@ -512,6 +512,10 @@ function pageLabel(path) {
 // author opens or closes others.
 const openYears = new Set([String(new Date().getFullYear())]);
 
+// The languages a page is written in, in the checkout or in this draft.
+const languagesOf = (path) => Object.keys(session.index.locales)
+  .filter((lang) => groups.get(path).locales.has(lang) || changes.has(`${path}/${lang}.md`));
+
 function drawPages() {
   const filter = $("filter").value.toLowerCase();
   const sections = new Map();
@@ -535,7 +539,7 @@ function drawPages() {
       button.title = relative;
       const languages = document.createElement("span");
       languages.className = "languages";
-      languages.textContent = Object.keys(session.index.locales).filter((lang) => groups.get(path).locales.has(lang)).join(" · ");
+      languages.textContent = languagesOf(path).join(" · ");
       // Under its year's heading, an article's name goes without the year.
       button.append(!site && name.startsWith(section + "-") ? name.slice(section.length + 1) : name, languages);
       if (path === group) button.setAttribute("aria-current", "true");
@@ -544,7 +548,8 @@ function drawPages() {
         status("");
         initial = undefined;
         group = path;
-        await open(groups.get(path).locales.has(locale) ? locale : groups.get(path).locales.values().next().value);
+        const written = languagesOf(path);
+        await open(written.includes(locale) ? locale : written[0]);
       }, { message: `Opening ${name}…`, control: button });
       return button;
     });
@@ -569,6 +574,62 @@ function drawPages() {
     };
     return [year];
   }));
+}
+
+// A new article: a folder under posts/<year>/ named after the date, in UTC,
+// and its subject, and one language file with its slug and publication time.
+const today = () => new Date().toISOString().slice(0, 10);
+const articleFolder = () => {
+  const root = session.index.contentRoot;
+  return `${root && root !== "." ? root + "/" : ""}posts/${today().slice(0, 4)}/${$("article-folder").value.trim()}`;
+};
+function showArticlePath() {
+  const path = `${articleFolder()}/${$("article-language").value}.md`;
+  $("article-path").textContent = `Creates ${path}`;
+}
+$("new-article").onclick = () => {
+  $("article-folder").value = today() + "-";
+  $("article-error").textContent = "";
+  $("article-language").replaceChildren(...Object.keys(session.index.locales).map((lang) => new Option(language(lang), lang)));
+  if (locale) $("article-language").value = locale;
+  showArticlePath();
+  $("article-dialog").showModal();
+};
+$("article-folder").oninput = $("article-language").onchange = showArticlePath;
+$("article-cancel").onclick = () => $("article-dialog").close();
+$("article-form").onsubmit = (event) => {
+  event.preventDefault();
+  void run(async () => {
+    try { await newArticle(); }
+    catch (error) {
+      $("article-error").textContent = error.message;
+      throw error;
+    }
+  }, { message: "Creating the article…" })
+    // The writing tools take focus again once the action is over.
+    .then(() => { if (!$("article-dialog").open) $("title-field").focus(); });
+};
+async function newArticle() {
+  const folder = articleFolder();
+  const name = folder.split("/").at(-1);
+  const lang = $("article-language").value;
+  const path = `${folder}/${lang}.md`;
+  if (contentFile(path, session.index)?.group !== folder.split("/").slice(-2).join("/"))
+    throw new Error(`${$("article-folder").value.trim() || "An empty name"} cannot be an article folder.`);
+  if (groups.has(folder)) throw new Error(`${folder} already exists.`);
+  let yaml = setField("", "slug", name.replace(/^\d{4}-\d{2}-\d{2}-/, "") || name);
+  yaml = setField(yaml, "publishedAt", now());
+  capture();
+  groups.set(folder, { kind: "article", locales: new Set() });
+  changes.set(path, { path, content: `---\n${yaml}---\n`, encoding: "utf-8" });
+  openYears.add(folder.split("/").at(-2));
+  $("filter").value = "";
+  $("article-dialog").close();
+  status("");
+  initial = undefined;
+  group = folder;
+  await open(lang, { remember: false });
+  status(`Created ${name}. Give it a title and a lead.`);
 }
 
 async function addImage(image) {
@@ -1031,6 +1092,7 @@ void run(async () => {
     $("save").textContent = "Save to checkout";
   }
   $("review").disabled = false;
+  $("new-article").disabled = false;
   drawPages();
   status(gone ? "That draft branch no longer exists. Select a page to start a new draft." : "Select a page to edit.");
 }, { message: "Loading pages…" });

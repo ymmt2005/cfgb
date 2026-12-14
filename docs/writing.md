@@ -68,9 +68,10 @@ Other keys are errors.
 
 ### The lead
 
-The lead appears under the title in post lists, feeds and search results,
-above the article body, and as the page description for search engines and
-social sharing. Write it to make readers want to open the article: introduce
+The lead appears under the title in post lists and feeds, and as the page
+description for search engines and social sharing. The article page itself
+does not show it: the article starts with its body, right after the title.
+Write it to make readers want to open the article: introduce
 the problem or story in your own voice and say what they will find, without
 giving away every conclusion. About 160–320 characters in Japanese or 50–100
 words in English reads well.

@@ -76,7 +76,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{pageTitle}</title>
-{description && <meta name="description" content={description} />}
+{description && <meta name="description" content={description} data-pagefind-meta={article ? "lead[content]" : undefined} />}
 <link rel="canonical" href={canonical}>
 {site.image && <>
   <link rel="icon" type="image/png" sizes="32x32" href={sitePath(site, "/favicon.png")} />

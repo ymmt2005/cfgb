@@ -743,9 +743,10 @@ test(
           "image-only article title is indexed",
         );
         assert.equal(imageOnly.meta.lead, "Lead inline-raster");
-        assert.ok(
+        assert.equal(
           imageOnly.content.includes("Lead inline-raster"),
-          "lead is indexed",
+          false,
+          "the lead is not part of the article page",
         );
         assert.ok(
           fragments.every((fragment) => !fragment.content.includes("Choice")),

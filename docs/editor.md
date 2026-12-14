@@ -2,8 +2,8 @@
 
 A browser editor for CFGB blogs. Open a page, choose its language, and edit it
 in a rich-text editor (Milkdown) or as Markdown source (CodeMirror). An
-article's title and lead are edited above its text, its other front matter in
-a form beside it, and its preview has a window of its own.
+article's title is edited above its text, its other front matter in a form
+beside it, and its preview has a window of its own.
 
 The editor runs in two ways:
 
@@ -18,31 +18,35 @@ has the **Draft** menu and **Open draft PR**.
 
 ![The editor with an English article open and its settings](images/editor.png)
 
-1. **Pages.** Articles by year, newest first, then the home page, About and the
+1. **New article.** Starts an article in a new folder under `posts/<year>/`.
+   The folder name starts with today's date in UTC; add the subject after it
+   and choose the language. The article opens with its URL slug set to the
+   folder name without the date and its publication time set to now, and is
+   saved with your other changes.
+2. **Pages.** Articles by year, newest first, then the home page, About and the
    side column, each with the languages it is written in. Only the current
    year is open at first; click a year to open or close it. Type in **Filter
    pages** to narrow the list to the pages whose path or name contains the
    text, in every year.
-2. **Languages.** A tab per configured language. A tab marked `+` has no file
+3. **Languages.** A tab per configured language. A tab marked `+` has no file
    yet; open it to start that translation.
-3. **Markdown source.** Switches between the rich-text editor and the Markdown
+4. **Markdown source.** Switches between the rich-text editor and the Markdown
    itself, front matter included.
-4. **Toolbar.** Headings, bold, italic, inline code, lists, quotes and code
+5. **Toolbar.** Headings, bold, italic, inline code, lists, quotes and code
    blocks for the rich-text editor. **Add image** picks an image file; images
    pasted or dropped into the page are added too. Every image goes into the
    page's `assets/` directory.
-5. **Title.** The article's `title`, edited where readers see it. The line
+6. **Title.** The article's `title`, edited where readers see it. The line
    above it is the article's address.
-6. **Lead.** The article's `lead`, with its length in words, or in characters
-   for Japanese and Chinese, and the length the
-   [writing guide](writing.md#the-lead) suggests.
 7. **The page.** The rich-text editor, with images, link cards and diagrams
    shown in place.
 8. **Settings.** The rest of the article's
-   [front matter](writing.md#articles): its URL slug, publication and update
-   times, topics, social image and old URLs. **Now** sets a time to the current
-   time in your time zone. **Front matter YAML** at the bottom shows the YAML
-   itself, for anything the form does not cover.
+   [front matter](writing.md#articles): its lead, with its length in words,
+   or in characters for Japanese and Chinese, and the length the
+   [writing guide](writing.md#the-lead) suggests; its URL slug, publication
+   and update times, topics, social image and old URLs. **Now** sets a time to
+   the current time in your time zone. **Front matter YAML** at the bottom
+   shows the YAML itself, for anything the form does not cover.
 9. **Preview.** Opens the [preview](#preview) of the page in a new window, which
    you can keep beside the editor.
 10. **Review changes.** Every edited language, image and the topics file,
