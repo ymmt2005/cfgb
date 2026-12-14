@@ -272,6 +272,10 @@ func TestCLIHelpVersionAndUsage(t *testing.T) {
 		{[]string{"deploy", "--version"}, 0, "cfgb " + version.Version},
 		{[]string{"deploy", "--from"}, 2, "flag needs an argument"},
 		{[]string{"deploy", "--from="}, 2, "--from DIR is required"},
+		{[]string{"deploy-editor", "--help"}, 0, "--secrets-file"},
+		{[]string{"deploy-editor", "--version"}, 0, "cfgb " + version.Version},
+		{[]string{"deploy-editor", "extra"}, 2, "unknown command"},
+		{[]string{"deploy-editor", "--secrets-file"}, 2, "flag needs an argument"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			var out, err bytes.Buffer

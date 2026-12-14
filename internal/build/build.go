@@ -851,21 +851,21 @@ func editorSite(cfg *config.File) (editorSiteJSON, error) {
 }
 
 func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkcardsDir, metadataFile, siteImage string, static bool) error {
-	editor, err := editorSite(cfg)
+	repository, err := editorSite(cfg)
 	if err != nil {
 		return err
 	}
 	raw, err := json.Marshal(siteJSON{
-		RepositoryContentRoot: editor.ContentRoot,
-		RepositoryTopicsFile:  editor.TopicsFile,
-		RepositoryLinkcards:   editor.LinkcardsDir,
+		RepositoryContentRoot: repository.ContentRoot,
+		RepositoryTopicsFile:  repository.TopicsFile,
+		RepositoryLinkcards:   repository.LinkcardsDir,
 		CFGBVersion:           version.Version,
 		Title:                 cfg.Site.Title,
 		Image:                 siteImage,
 		Static:                static,
 		BaseURL:               cfg.Site.BaseURL,
 		DefaultLocale:         cfg.Site.DefaultLocale,
-		Locales:               editor.Locales,
+		Locales:               repository.Locales,
 		ContentRoot:           contentRoot,
 		TopicsFile:            topicsFile,
 		LinkcardsDir:          linkcardsDir,

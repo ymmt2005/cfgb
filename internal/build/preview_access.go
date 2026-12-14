@@ -23,11 +23,16 @@ type PreviewOptions = DeployOptions
 func Preview(opts PreviewOptions) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	client := &previewClient{ctx: ctx, apiBase: "https://api.cloudflare.com/client/v4", http: &http.Client{
+	return uploadArtifact(opts, command, newCloudflareClient(ctx))
+}
+
+// newCloudflareClient returns a client of the Cloudflare API that does not
+// follow redirects.
+func newCloudflareClient(ctx context.Context) *previewClient {
+	return &previewClient{ctx: ctx, apiBase: "https://api.cloudflare.com/client/v4", http: &http.Client{
 		Timeout:       30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
-	return uploadArtifact(opts, command, client)
 }
 
 type previewClient struct {

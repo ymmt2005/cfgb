@@ -15,16 +15,15 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/ymmt2005/cfgb/internal/config"
 	"github.com/ymmt2005/cfgb/internal/editorbuild"
 	"github.com/ymmt2005/cfgb/internal/version"
 )
 
-// DeployEditorOptions selects the configuration and, for a Worker that has
-// no GitHub App key yet, the secrets file holding it. SecretsFile is relative
-// to Dir.
+// DeployEditorOptions selects the configuration and the secrets file that
+// holds the GitHub App's key, which the first deployment needs and a later one
+// uses to replace the key. SecretsFile is relative to Dir.
 type DeployEditorOptions struct {
 	Dir, Config, SecretsFile string
 	DryRun                   bool
@@ -38,6 +37,9 @@ type editorTools struct {
 	toolchain func(stdout, stderr io.Writer) (cf string, remove func() error, err error)
 	run       toolCommand
 }
+
+// editorSetting is a text setting of the editor's Worker.
+type editorSetting struct{ name, value string }
 
 // workerBinding is one binding in the Cloudflare Workers script settings.
 type workerBinding struct {
@@ -56,13 +58,9 @@ func DeployEditor(opts DeployEditorOptions) error {
 	if err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("read the embedded editor: %w", err)}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	client := &previewClient{ctx: ctx, apiBase: "https://api.cloudflare.com/client/v4", http: &http.Client{
-		Timeout:       30 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
-	return deployEditor(opts, archive, client, editorTools{toolchain: editorToolchain, run: command})
+	// Each request has the client's own timeout; the installs and the upload
+	// between the two reads take as long as they take.
+	return deployEditor(opts, archive, newCloudflareClient(context.Background()), editorTools{toolchain: editorToolchain, run: command})
 }
 
 func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClient, tools editorTools) (err error) {
@@ -94,22 +92,25 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 		return &ExitError{Code: 3, Err: fmt.Errorf("read the editor Worker %s: %w", name, err)}
 	}
 	changed, hasSecret := editorChanges(wanted, current)
-	if deployed && hasSecret && len(changed) == 0 {
+	secrets := opts.SecretsFile
+	if secrets == "" && deployed && hasSecret && len(changed) == 0 {
 		return progress(opts.Stdout, "editor %s is up to date with CFGB %s\n", name, version.Version)
 	}
-	reason := "it is not deployed"
-	if deployed {
-		reason = "these settings differ: " + strings.Join(changed, ", ")
-		if !hasSecret {
-			reason = "it has no " + editorSecret
-		}
+	if secrets == "" && !hasSecret {
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: the editor Worker %s has no %s; pass --secrets-file FILE with the GitHub App's private key", name, editorSecret)}
 	}
-	secrets := ""
-	if !hasSecret {
-		if opts.SecretsFile == "" {
-			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: the editor Worker %s has no %s; pass --secrets-file FILE with the GitHub App's private key", name, editorSecret)}
-		}
-		secrets = opts.SecretsFile
+	var reason string
+	switch {
+	case !deployed:
+		reason = "it is not deployed"
+	case !hasSecret:
+		reason = "it has no " + editorSecret
+	case len(changed) > 0:
+		reason = "these settings differ: " + strings.Join(changed, ", ")
+	default:
+		reason = "a secrets file was given"
+	}
+	if secrets != "" {
 		if !filepath.IsAbs(secrets) {
 			secrets = filepath.Join(opts.Dir, secrets)
 		}
@@ -160,6 +161,8 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	if !deployed || !hasSecret {
 		return &ExitError{Code: 3, Err: fmt.Errorf("E_EDITOR_SECRET: the deployed editor Worker %s has no %s; deploy again with --secrets-file FILE", name, editorSecret)}
 	}
+	// Only the version is checked: the API may leave out the text of a
+	// setting, which the next run then deploys again.
 	for _, binding := range after {
 		if binding.Name == "CFGB_VERSION" && binding.Text != "" && binding.Text != version.Version {
 			return &ExitError{Code: 3, Err: fmt.Errorf("the deployed editor Worker %s runs CFGB %s, not %s", name, binding.Text, version.Version)}
@@ -167,9 +170,6 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	}
 	return progress(opts.Stdout, "deployed editor %s to https://%s/\n", name, cfg.Editor.Hostname)
 }
-
-// cfExtraEnv keeps the pinned cf and its output plain; see uploadArtifact.
-var cfExtraEnv = []string{"CF_SEND_TELEMETRY=false", "CI=true", "CF_DELEGATION=1"}
 
 func progress(w io.Writer, format string, args ...any) error {
 	if _, err := fmt.Fprintf(w, format, args...); err != nil {
@@ -180,7 +180,7 @@ func progress(w io.Writer, format string, args ...any) error {
 
 // editorSettings returns the editor Worker's text settings from cfg, in the
 // order they are reported, or an error naming a missing editor setting.
-func editorSettings(cfg *config.File) ([][2]string, error) {
+func editorSettings(cfg *config.File) ([]editorSetting, error) {
 	editor := cfg.Editor
 	for _, field := range []struct{ name, value string }{
 		{"editor.hostname", editor.Hostname},
@@ -204,7 +204,7 @@ func editorSettings(cfg *config.File) ([][2]string, error) {
 		return nil, &ExitError{Code: 3, Err: fmt.Errorf("encode the editor's site settings: %w", err)}
 	}
 	// The host name is a setting too, so that moving the editor deploys it.
-	return [][2]string{
+	return []editorSetting{
 		{"CFGB_VERSION", version.Version},
 		{"CFGB_EDITOR_HOSTNAME", editor.Hostname},
 		{"CFGB_SITE", string(siteJSON)},
@@ -220,7 +220,7 @@ func editorSettings(cfg *config.File) ([][2]string, error) {
 // editorChanges returns the names of the wanted settings that the deployed
 // bindings lack or hold another value for, and whether they hold the App's
 // key. A value the API does not return counts as different.
-func editorChanges(wanted [][2]string, current []workerBinding) (changed []string, hasSecret bool) {
+func editorChanges(wanted []editorSetting, current []workerBinding) (changed []string, hasSecret bool) {
 	texts := map[string]string{}
 	for _, binding := range current {
 		switch binding.Type {
@@ -231,8 +231,8 @@ func editorChanges(wanted [][2]string, current []workerBinding) (changed []strin
 		}
 	}
 	for _, setting := range wanted {
-		if value, ok := texts[setting[0]]; !ok || value != setting[1] {
-			changed = append(changed, setting[0])
+		if value, ok := texts[setting.name]; !ok || value != setting.value {
+			changed = append(changed, setting.name)
 		}
 	}
 	return changed, hasSecret
@@ -256,7 +256,7 @@ func (c *previewClient) workerBindings(account, name, token string) ([]workerBin
 
 // writeEditorOutput stages the embedded editor as cf Build Output under
 // upload, with the Worker's name, host name and settings from cfg.
-func writeEditorOutput(archive []byte, upload string, cfg *config.File, account string, wanted [][2]string) error {
+func writeEditorOutput(archive []byte, upload string, cfg *config.File, account string, wanted []editorSetting) error {
 	dir := filepath.Join(upload, filepath.FromSlash(buildOutputDir), "workers", "default")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("create Build Output: %w", err)}
@@ -278,8 +278,8 @@ func writeEditorOutput(archive []byte, upload string, cfg *config.File, account 
 	}
 	values := map[string]string{}
 	for _, setting := range wanted {
-		values[setting[0]] = setting[1]
-		env[setting[0]] = map[string]string{"type": "text", "value": setting[1]}
+		values[setting.name] = setting.value
+		env[setting.name] = map[string]string{"type": "text", "value": setting.value}
 	}
 	// Every text setting of the editor's build must come from cfgb.yaml.
 	for name, binding := range env {
@@ -301,11 +301,7 @@ func writeEditorOutput(archive []byte, upload string, cfg *config.File, account 
 	if err := writeJSON(filepath.Join(dir, "worker.config.json"), settings); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(upload, filepath.FromSlash(buildOutputDir), "config.json"), map[string]any{
-		"producer":     map[string]string{"name": "cfgb", "version": version.Version},
-		"settings":     map[string]string{"accountId": account},
-		"buildContext": map[string]bool{"isPreview": false},
-	})
+	return writeBuildOutputConfig(upload, account, false)
 }
 
 // extractEditor writes the regular files and directories of the gzipped tar
@@ -363,40 +359,24 @@ func writeEntry(target string, r io.Reader) (err error) {
 
 // editorToolchain installs the renderer's pinned dependencies in a new
 // workspace and returns its cf, checked against the release pins.
-func editorToolchain(stdout, stderr io.Writer) (cf string, remove func() error, err error) {
-	pins, _, err := usableToolchain()
+func editorToolchain(stdout, stderr io.Writer) (string, func() error, error) {
+	pins, err := loadToolchain()
+	if err != nil {
+		return "", nil, &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: %w", err)}
+	}
+	renderer, err := PrepareRenderer(stdout, stderr)
 	if err != nil {
 		return "", nil, err
 	}
-	workspace, err := newWorkspace()
-	if err != nil {
-		return "", nil, &ExitError{Code: 3, Err: fmt.Errorf("create toolchain workspace: %w", err)}
-	}
-	remove = func() error {
-		if err := os.RemoveAll(workspace); err != nil {
-			return &ExitError{Code: 3, Err: fmt.Errorf("remove toolchain workspace %s: %w", workspace, err)}
+	remove := func() error {
+		if err := renderer.Remove(); err != nil {
+			return &ExitError{Code: 3, Err: err}
 		}
 		return nil
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, remove())
-		}
-	}()
-	renderer := filepath.Join(workspace, "renderer")
-	if err := extractRenderer(renderer); err != nil {
-		return "", nil, &ExitError{Code: 3, Err: fmt.Errorf("extract renderer: %w", err)}
-	}
-	if err := installDependencies(renderer, stdout, stderr); err != nil {
-		return "", nil, err
-	}
-	cf = filepath.Join(renderer, "node_modules", "cf", "bin", "cf")
-	var versionOut bytes.Buffer
-	if err := command(renderer, &versionOut, stderr, cfExtraEnv, "node", cf, "--version"); err != nil {
-		return "", nil, &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: probe installed cf: %w", err)}
-	}
-	if found := strings.TrimSpace(versionOut.String()); found != pins.CfVersion {
-		return "", nil, &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: installed cf must be %s, found %q", pins.CfVersion, found)}
+	cf := filepath.Join(renderer.Dir, "node_modules", "cf", "bin", "cf")
+	if err := checkCf(command, renderer.Dir, cf, stderr, pins.CfVersion); err != nil {
+		return "", nil, errors.Join(err, remove())
 	}
 	return cf, remove, nil
 }

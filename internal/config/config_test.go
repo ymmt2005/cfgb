@@ -95,6 +95,34 @@ locales:
 	}
 }
 
+// The editor's Worker name has a default; its IDs keep the text written,
+// quoted or not.
+func TestLoadEditor(t *testing.T) {
+	t.Parallel()
+	const site = `
+schemaVersion: 1
+site:
+  title: CFGB Example
+locales:
+  ja:
+    label: 日本語
+`
+	for _, tc := range []struct{ editor, worker, app, installation string }{
+		{"", "cfgb-editor", "", ""},
+		{"editor:\n  workerName: blog-editor\n  github:\n    appId: 123456\n    installationId: \"0789\"\n", "blog-editor", "123456", "0789"},
+	} {
+		dir := t.TempDir()
+		writeConfig(t, dir, site+tc.editor)
+		cfg, err := Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Editor.WorkerName != tc.worker || cfg.Editor.GitHub.AppID != tc.app || cfg.Editor.GitHub.InstallationID != tc.installation {
+			t.Fatalf("editor = %+v", cfg.Editor)
+		}
+	}
+}
+
 func TestLoadRejectsUnknownField(t *testing.T) {
 	t.Parallel()
 	// ai configured lead generation in earlier releases.

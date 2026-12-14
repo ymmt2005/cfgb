@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -333,7 +334,7 @@ func TestDeployPrefixMountAndRuntimeConfig(t *testing.T) {
 		}
 		out := readBuildOutput(t, upload)
 		w := out.Worker
-		if w.Name != "test-worker" || w.CompatibilityDate != worker.CompatibilityDate || w.WorkersDev == nil || *w.WorkersDev || w.PreviewURLs == nil || *w.PreviewURLs != preview || !slices.Equal(w.Assets.RunWorkerFirst, []string{"/blog/", "/blog/__locale", "/blog"}) || w.Assets.HTMLHandling != "auto-trailing-slash" || w.Assets.NotFoundHandling != "404-page" || w.Env["ASSETS"]["type"] != "assets" || w.Manifest.MainModule != "index.js" {
+		if w.Name != "test-worker" || w.CompatibilityDate != worker.CompatibilityDate || w.WorkersDev == nil || *w.WorkersDev || w.PreviewURLs == nil || *w.PreviewURLs != preview || !reflect.DeepEqual(w.Assets.RunWorkerFirst, []any{"/blog/", "/blog/__locale", "/blog"}) || w.Assets.HTMLHandling != "auto-trailing-slash" || w.Assets.NotFoundHandling != "404-page" || w.Env["ASSETS"]["type"] != "assets" || w.Manifest.MainModule != "index.js" {
 			t.Fatalf("runtime config (preview %t): %+v", preview, w)
 		}
 		// A preview never attaches the production custom domain.
@@ -377,9 +378,10 @@ type stagedBuildOutput struct {
 		PreviewURLs       *bool    `json:"previewUrls"`
 		Domains           []string `json:"domains"`
 		Assets            struct {
-			HTMLHandling     string   `json:"htmlHandling"`
-			NotFoundHandling string   `json:"notFoundHandling"`
-			RunWorkerFirst   []string `json:"runWorkerFirst"`
+			HTMLHandling     string `json:"htmlHandling"`
+			NotFoundHandling string `json:"notFoundHandling"`
+			// RunWorkerFirst is true or a list of paths.
+			RunWorkerFirst any `json:"runWorkerFirst"`
 		} `json:"assets"`
 		Env      map[string]map[string]string `json:"env"`
 		Manifest struct {

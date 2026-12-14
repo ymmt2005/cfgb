@@ -1,10 +1,11 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build the browser editor and pack its Cloudflare Build Output into
 # internal/editorbuild/files/editor.tar.gz, which the CLI embeds for
-# cfgb deploy-editor. Run it from the repository root after `npm ci --prefix
-# editor`. The settings here are placeholders; deploy-editor replaces every one
-# with the values from the site's cfgb.yaml.
+# cfgb deploy-editor. Run it after `npm ci --prefix editor`. The settings here
+# are placeholders; deploy-editor replaces every one with the values from the
+# site's cfgb.yaml.
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
 out=internal/editorbuild/files/editor.tar.gz
 build=editor/.cloudflare/output/v1/workers/default

@@ -89,9 +89,11 @@ type editorHarness struct {
 	bindings []workerBinding // nil: no such Worker
 	requests []string
 	runs     [][]string
-	staged   map[string]any
-	deploy   func(h *editorHarness)
+	staged   stagedBuildOutput
+	deploy   func(h *editorHarness) error
 	removed  int
+	// temp is TMPDIR, where deployEditor makes its upload workspace.
+	temp string
 }
 
 func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHarness, *previewClient, editorTools) {
@@ -102,7 +104,8 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 	}
 	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "test-account")
 	t.Setenv("CLOUDFLARE_API_TOKEN", "test-token")
-	h := &editorHarness{}
+	h := &editorHarness{temp: t.TempDir()}
+	t.Setenv("TMPDIR", h.temp)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -135,20 +138,14 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 				t.Errorf("cf ran as %s with %v", name, extra)
 			}
 			h.runs = append(h.runs, args)
-			raw, err := os.ReadFile(filepath.Join(dir, ".cloudflare/output/v1/workers/default/worker.config.json"))
-			if err != nil {
-				return err
-			}
-			if err := json.Unmarshal(raw, &h.staged); err != nil {
-				return err
-			}
+			h.staged = readBuildOutput(t, dir)
 			for _, file := range []string{"bundle/index.js", "assets/index.html", "assets/assets/app.js"} {
-				if _, err := os.Stat(filepath.Join(dir, ".cloudflare/output/v1/workers/default", file)); err != nil {
+				if _, err := os.Stat(filepath.Join(h.staged.Dir, file)); err != nil {
 					t.Errorf("staged editor lacks %s: %v", file, err)
 				}
 			}
 			if h.deploy != nil {
-				h.deploy(h)
+				return h.deploy(h)
 			}
 			return nil
 		},
@@ -169,7 +166,7 @@ func deployedAs(t *testing.T, opts DeployEditorOptions, secret bool) []workerBin
 	}
 	var bindings []workerBinding
 	for _, setting := range wanted {
-		bindings = append(bindings, workerBinding{Name: setting[0], Type: "plain_text", Text: setting[1]})
+		bindings = append(bindings, workerBinding{Name: setting.name, Type: "plain_text", Text: setting.value})
 	}
 	if secret {
 		bindings = append(bindings, workerBinding{Name: editorSecret, Type: "secret_text"})
@@ -183,6 +180,40 @@ func exitCode(t *testing.T, err error, code int, contains string) {
 	if !errors.As(err, &exit) || exit.Code != code || !strings.Contains(err.Error(), contains) {
 		t.Fatalf("error = %v, want exit %d with %q", err, code, contains)
 	}
+}
+
+// cleanedUp fails unless deployEditor removed its upload workspace and the
+// toolchain it installed.
+func (h *editorHarness) cleanedUp(t *testing.T) {
+	t.Helper()
+	entries, err := os.ReadDir(h.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("left %v in TMPDIR", entries)
+	}
+	if want := min(len(h.runs), 1); h.removed != want {
+		t.Errorf("toolchain removed %d times, want %d", h.removed, want)
+	}
+}
+
+// deployed is a cf deployment that leaves the Worker with this CFGB's settings.
+func deployed(t *testing.T, opts DeployEditorOptions, secret bool) func(h *editorHarness) error {
+	return func(h *editorHarness) error {
+		h.bindings = deployedAs(t, opts, secret)
+		return nil
+	}
+}
+
+func writeSecrets(t *testing.T, opts *DeployEditorOptions) string {
+	t.Helper()
+	secrets := filepath.Join(opts.Dir, "secrets.json")
+	if err := os.WriteFile(secrets, []byte(`{"CFGB_APP_PRIVATE_KEY":"key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts.SecretsFile = "secrets.json"
+	return secrets
 }
 
 func TestDeployEditorSkipsAnUpToDateEditor(t *testing.T) {
@@ -207,12 +238,8 @@ func TestDeployEditorFirstDeploymentNeedsTheKey(t *testing.T) {
 	if len(h.runs) != 0 {
 		t.Fatal("deployed without the App's key")
 	}
-	secrets := filepath.Join(opts.Dir, "secrets.json")
-	if err := os.WriteFile(secrets, []byte(`{"CFGB_APP_PRIVATE_KEY":"key"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	opts.SecretsFile = "secrets.json"
-	h.deploy = func(h *editorHarness) { h.bindings = deployedAs(t, opts, true) }
+	secrets := writeSecrets(t, &opts)
+	h.deploy = deployed(t, opts, true)
 	var out bytes.Buffer
 	opts.Stdout = &out
 	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
@@ -221,47 +248,112 @@ func TestDeployEditorFirstDeploymentNeedsTheKey(t *testing.T) {
 	if want := []string{"/toolchain/cf", "deploy", "--prebuilt", "--force", "--secrets-file", secrets}; !slices.Equal(h.runs[0], want) {
 		t.Fatalf("cf ran with %v, want %v", h.runs[0], want)
 	}
-	if h.removed != 1 {
-		t.Fatalf("toolchain removed %d times", h.removed)
-	}
+	h.cleanedUp(t)
 	staged := h.staged
-	if staged["name"] != "cfgb-editor" || !slices.Equal(anyStrings(staged["domains"]), []string{"edit.example.invalid"}) ||
-		staged["workersDev"] != false || staged["previewUrls"] != false || staged["compatibilityDate"] != "2026-09-22" {
-		t.Fatalf("staged Worker settings = %v", staged)
+	if staged.Root.Settings.AccountID != "test-account" || staged.Root.BuildContext.IsPreview {
+		t.Fatalf("staged Build Output = %+v", staged.Root)
 	}
-	env := staged["env"].(map[string]any)
-	text := func(name string) any { return env[name].(map[string]any)["value"] }
+	worker := staged.Worker
+	if worker.Name != "cfgb-editor" || !slices.Equal(worker.Domains, []string{"edit.example.invalid"}) ||
+		worker.WorkersDev == nil || *worker.WorkersDev || worker.PreviewURLs == nil || *worker.PreviewURLs || worker.CompatibilityDate != "2026-09-22" {
+		t.Fatalf("staged Worker settings = %+v", worker)
+	}
 	for name, want := range map[string]string{
 		"CFGB_VERSION": version.Version, "CFGB_EDITOR_HOSTNAME": "edit.example.invalid",
 		"CFGB_ACCESS_ISSUER": "https://team.example.invalid", "CFGB_ACCESS_AUD": "audience-tag",
 		"CFGB_REPOSITORY": "example/blog", "CFGB_BASE_BRANCH": "main", "CFGB_APP_ID": "123", "CFGB_INSTALLATION_ID": "456",
 	} {
-		if text(name) != want {
-			t.Errorf("%s = %v, want %q", name, text(name), want)
+		if worker.Env[name]["type"] != "text" || worker.Env[name]["value"] != want {
+			t.Errorf("%s = %v, want %q", name, worker.Env[name], want)
 		}
 	}
 	var site map[string]any
-	if err := json.Unmarshal([]byte(text("CFGB_SITE").(string)), &site); err != nil {
+	if err := json.Unmarshal([]byte(worker.Env["CFGB_SITE"]["value"]), &site); err != nil {
 		t.Fatal(err)
 	}
 	if site["schemaVersion"] != float64(1) || site["contentRoot"] != "src/content" || site["topicsFile"] != "src/data/topics.yaml" ||
 		site["linkcardsDir"] != "src/data/linkcards" || site["baseUrl"] != "https://example.invalid" || site["cfgbVersion"] != version.Version {
 		t.Fatalf("CFGB_SITE = %v", site)
 	}
-	if env[editorSecret].(map[string]any)["type"] != "secret" || env["ASSETS"].(map[string]any)["type"] != "assets" {
-		t.Fatalf("staged bindings = %v", env)
+	if worker.Env[editorSecret]["type"] != "secret" || worker.Env["ASSETS"]["type"] != "assets" {
+		t.Fatalf("staged bindings = %v", worker.Env)
 	}
 	if !strings.Contains(out.String(), "as it is not deployed") || !strings.HasSuffix(out.String(), "deployed editor cfgb-editor to https://edit.example.invalid/\n") {
 		t.Fatalf("output = %q", out.String())
 	}
 }
 
-func anyStrings(value any) []string {
-	var result []string
-	for _, item := range value.([]any) {
-		result = append(result, item.(string))
+// A secrets file replaces the key even when the editor is up to date.
+func TestDeployEditorReplacesTheKey(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, editorConfig)
+	h.bindings = deployedAs(t, opts, true)
+	secrets := writeSecrets(t, &opts)
+	h.deploy = deployed(t, opts, true)
+	var out bytes.Buffer
+	opts.Stdout = &out
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
 	}
-	return result
+	if len(h.runs) != 1 || !slices.Contains(h.runs[0], secrets) || !strings.Contains(out.String(), "as a secrets file was given") {
+		t.Fatalf("runs = %v, output = %q", h.runs, out.String())
+	}
+}
+
+func TestDeployEditorAddsTheKeyToAWorkerWithout(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, editorConfig)
+	h.bindings = deployedAs(t, opts, false)
+	writeSecrets(t, &opts)
+	h.deploy = deployed(t, opts, true)
+	var out bytes.Buffer
+	opts.Stdout = &out
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "as it has no CFGB_APP_PRIVATE_KEY") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func TestDeployEditorFailures(t *testing.T) {
+	t.Run("missing secrets file", func(t *testing.T) {
+		opts, h, client, tools := editorFixture(t, editorConfig)
+		opts.SecretsFile = "missing.json"
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "missing.json")
+		if len(h.runs) != 0 {
+			t.Fatal("deployed without the secrets file")
+		}
+	})
+	t.Run("API error", func(t *testing.T) {
+		opts, h, client, tools := editorFixture(t, editorConfig)
+		t.Setenv("CLOUDFLARE_API_TOKEN", "other-token")
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "read the editor Worker cfgb-editor")
+		if len(h.runs) != 0 {
+			t.Fatal("deployed after an API error")
+		}
+	})
+	t.Run("cf fails", func(t *testing.T) {
+		opts, h, client, tools := editorFixture(t, editorConfig)
+		writeSecrets(t, &opts)
+		cause := errors.New("upload refused")
+		h.deploy = func(*editorHarness) error { return cause }
+		err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools)
+		exitCode(t, err, 3, "cloudflare deploy-editor")
+		if !errors.Is(err, cause) {
+			t.Fatalf("error = %v, want %v", err, cause)
+		}
+		h.cleanedUp(t)
+	})
+	t.Run("another version after deploying", func(t *testing.T) {
+		opts, h, client, tools := editorFixture(t, editorConfig)
+		writeSecrets(t, &opts)
+		h.deploy = func(h *editorHarness) error {
+			h.bindings = deployedAs(t, opts, true)
+			h.bindings[0].Text = "v0.0.1"
+			return nil
+		}
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "runs CFGB v0.0.1")
+		h.cleanedUp(t)
+	})
 }
 
 func TestDeployEditorKeepsTheKeyWhenTheVersionOrSettingsChange(t *testing.T) {
@@ -276,12 +368,13 @@ func TestDeployEditorKeepsTheKeyWhenTheVersionOrSettingsChange(t *testing.T) {
 			h.bindings[i].Text = ""
 		}
 	}
-	h.deploy = func(h *editorHarness) { h.bindings = deployedAs(t, opts, true) }
+	h.deploy = deployed(t, opts, true)
 	var out bytes.Buffer
 	opts.Stdout = &out
 	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
 		t.Fatal(err)
 	}
+	h.cleanedUp(t)
 	if want := []string{"/toolchain/cf", "deploy", "--prebuilt", "--force"}; len(h.runs) != 1 || !slices.Equal(h.runs[0], want) {
 		t.Fatalf("cf ran with %v, want %v", h.runs, want)
 	}
@@ -293,11 +386,12 @@ func TestDeployEditorKeepsTheKeyWhenTheVersionOrSettingsChange(t *testing.T) {
 func TestDeployEditorReportsADeploymentThatLostTheKey(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
 	h.bindings = []workerBinding{{Name: editorSecret, Type: "secret_text"}}
-	h.deploy = func(h *editorHarness) { h.bindings = deployedAs(t, opts, false) }
+	h.deploy = deployed(t, opts, false)
 	exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "E_EDITOR_SECRET")
-	if len(h.runs) != 1 || h.removed != 1 {
-		t.Fatalf("runs = %v, removed = %d", h.runs, h.removed)
+	if len(h.runs) != 1 {
+		t.Fatalf("runs = %v", h.runs)
 	}
+	h.cleanedUp(t)
 }
 
 func TestDeployEditorDryRun(t *testing.T) {
@@ -411,30 +505,38 @@ func TestDeployEditorStagesTheEmbeddedEditor(t *testing.T) {
 	if err := writeEditorOutput(archive, upload, cfg, "test-account", wanted); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(upload, ".cloudflare/output/v1/workers/default")
+	staged := readBuildOutput(t, upload)
 	for _, file := range []string{"bundle/index.js", "assets/index.html", "assets/preview.html"} {
-		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+		if _, err := os.Stat(filepath.Join(staged.Dir, file)); err != nil {
 			t.Error(err)
 		}
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "worker.config.json"))
+	if staged.Worker.Name != "cfgb-editor" || !slices.Equal(staged.Worker.Domains, []string{"edit.example.invalid"}) {
+		t.Fatalf("staged %s for %v", staged.Worker.Name, staged.Worker.Domains)
+	}
+	for _, setting := range wanted {
+		if staged.Worker.Env[setting.name]["value"] != setting.value {
+			t.Errorf("%s = %q, want %q", setting.name, staged.Worker.Env[setting.name]["value"], setting.value)
+		}
+	}
+}
+
+// A failed install reports its cause and removes the toolchain workspace. The
+// stub npm refuses every install.
+func TestEditorToolchainRemovesWorkspaceAfterFailure(t *testing.T) {
+	stubBuildProbes(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	cf, remove, err := editorToolchain(io.Discard, io.Discard)
+	var exit *ExitError
+	if cf != "" || remove != nil || !errors.As(err, &exit) || exit.Code != 3 || !strings.Contains(err.Error(), "npm") {
+		t.Fatalf("editorToolchain = %q, %v", cf, err)
+	}
+	left, err := os.ReadDir(tmp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var staged struct {
-		Name    string                       `json:"name"`
-		Domains []string                     `json:"domains"`
-		Env     map[string]map[string]string `json:"env"`
-	}
-	if err := json.Unmarshal(raw, &staged); err != nil {
-		t.Fatal(err)
-	}
-	if staged.Name != "cfgb-editor" || !slices.Equal(staged.Domains, []string{"edit.example.invalid"}) {
-		t.Fatalf("staged %s for %v", staged.Name, staged.Domains)
-	}
-	for _, setting := range wanted {
-		if staged.Env[setting[0]]["value"] != setting[1] {
-			t.Errorf("%s = %q, want %q", setting[0], staged.Env[setting[0]]["value"], setting[1])
-		}
+	if len(left) != 0 {
+		t.Fatalf("workspace left behind: %v", left)
 	}
 }

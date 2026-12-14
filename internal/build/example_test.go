@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -91,6 +92,23 @@ func TestExampleCorpus(t *testing.T) {
 	// The editor reads the link cards at this repository path.
 	if markdownIndex.Linkcards != "src/data/linkcards" {
 		t.Errorf("site index link-card directory = %q, want src/data/linkcards", markdownIndex.Linkcards)
+	}
+	// cfgb deploy-editor gives the deployed editor the site settings that the
+	// local editor reads from the Markdown index.
+	var indexSite editorSiteJSON
+	if err := json.Unmarshal(indexBytes, &indexSite); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployedSite, err := editorSite(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(indexSite, deployedSite) {
+		t.Errorf("deploy-editor site settings = %+v, Markdown index has %+v", deployedSite, indexSite)
 	}
 	entry := markdownIndex.ContentRoot + "/posts/2026/2026-09-20-markdown-showcase/ja.md"
 	if markdownIndex.Entries[entry].URL != "/ja/posts/markdown-showcase/" {

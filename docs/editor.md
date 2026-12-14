@@ -215,11 +215,11 @@ read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN
 cfgb deploy-editor --secrets-file ~/.config/cfgb/editor-secrets.json
 ```
 
-Later deploys keep the key, so they need no secrets file. Pass the secrets file
-again to replace the key; the command asks for it when the Worker has none.
-After deploying, the command reads the settings back and fails if the Worker
-lacks the key. `--dry-run` checks the upload with the Cloudflare CLI without
-publishing.
+Later deploys keep the key, so they need no secrets file; the command asks for
+one when the Worker has no key. Passing the secrets file deploys even an
+up-to-date editor and replaces the key. After deploying, the command reads the
+settings back and fails if the Worker lacks the key. `--dry-run` checks the
+upload with the Cloudflare CLI without publishing.
 
 To update the editor with each release, run the command after `cfgb deploy` in
 the [production deploy job](github-actions.md#cloudflare-workers):
@@ -229,5 +229,11 @@ cfgb build --force --out dist && cfgb deploy --from dist && cfgb deploy-editor
 ```
 
 The command deploys again when the release or a setting changed: the editor's
-host name, Worker name, Access application, repository, App, production branch,
-content locations, languages or base URL.
+host name, Access application, repository, App, production branch, content
+locations, languages or base URL. A new `editor.workerName` is a new Worker,
+which needs the secrets file; delete the old Worker in the Cloudflare
+dashboard.
+
+The Cloudflare CLI moves `editor.hostname` to the editor's Worker even when
+another Worker, such as the blog's, serves that host name, so give the editor a
+host name of its own.
