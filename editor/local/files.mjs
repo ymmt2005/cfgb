@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { contentPath, readText, validPath, writeText } from "../src/content.mjs";
-import { linkcardFile } from "../src/site-index.mjs";
+import { linkcardFile, linkcardPrefix } from "../src/site-index.mjs";
 
 export class LocalError extends Error {
   constructor(status, message) {
@@ -98,10 +98,11 @@ export async function localFiles(directory, index) {
   // The link-card files, as cfgb build reads them: regular JSON files directly
   // in the link-card directory, which may be missing.
   async function linkcards() {
-    if (!validPath(index.linkcardsDir)) return [];
+    const prefix = linkcardPrefix(index);
+    if (prefix === undefined) return [];
     let dir;
     try {
-      dir = await entry(index.linkcardsDir, { directory: true });
+      dir = await entry(prefix.slice(0, -1), { directory: true });
     } catch (error) {
       if (error instanceof LocalError) return [];
       throw error;
@@ -109,7 +110,7 @@ export async function localFiles(directory, index) {
     if (!dir.info) return [];
     return (await readdir(dir.file, { withFileTypes: true }))
       .filter((item) => item.isFile())
-      .map((item) => index.linkcardsDir + "/" + item.name)
+      .map((item) => prefix + item.name)
       .filter((name) => linkcardFile(name, index));
   }
 

@@ -26,6 +26,10 @@ test("link cards are JSON files directly in their directory", () => {
   assert.equal(linkcardFile("src/data/linkcards.json", settings), false);
   assert.equal(linkcardFile("src/data/linkcards/a.json", { ...settings, linkcardsDir: "../cards" }), false);
   assert.equal(linkcardFile("src/data/linkcards/a.json", { ...settings, linkcardsDir: undefined }), false);
+  // The repository root, as cfgb.yaml's "." gives it.
+  assert.equal(linkcardFile("a.json", { ...settings, linkcardsDir: "." }), true);
+  assert.equal(linkcardFile("./a.json", { ...settings, linkcardsDir: "." }), false);
+  assert.equal(linkcardFile("src/a.json", { ...settings, linkcardsDir: "." }), false);
 });
 
 test("the index gives each article its URL from its slug, as cfgb build does", async () => {
