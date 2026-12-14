@@ -669,7 +669,12 @@ test("the settings form and the title and lead rewrite only their front matter f
     const title = page.getByRole("textbox", { name: "Title" });
     const lead = page.getByRole("textbox", { name: "Lead" });
     const yaml = page.getByLabel("Front matter YAML");
-    assert.equal(await title.inputValue(), "Guide");
+    assert.equal(await title.textContent(), "Guide");
+    // The title is the article's heading, edited in place: it has no box
+    // that could scroll, whatever the font.
+    assert.deepEqual(await title.evaluate((element) => [element.tagName, getComputedStyle(element).overflowY]), ["H1", "visible"]);
+    await title.focus();
+    assert.notEqual(await title.evaluate((element) => getComputedStyle(element).outlineStyle), "none", "the focused title shows where typing goes");
     assert.equal(await lead.inputValue(), "A lead that spans lines.");
     assert.equal(await page.locator("#address").textContent(), "/ja/posts/guide/");
     assert.equal(await page.getByLabel("Published date and time").inputValue(), "2026-09-19T13:12:40");
