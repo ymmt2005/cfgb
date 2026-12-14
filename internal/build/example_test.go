@@ -60,41 +60,23 @@ func TestExampleCorpus(t *testing.T) {
 		"site/_redirects",
 		"worker/index.js",
 		"build-manifest.json",
-		"markdown-index.json",
 	} {
 		if _, err := os.Stat(filepath.Join(out, rel)); err != nil {
 			t.Errorf("missing %s", rel)
 		}
 	}
-	indexBytes, err := os.ReadFile(filepath.Join(out, "markdown-index.json"))
+	// The editor edits the content, the topics file and the link cards at
+	// these repository paths.
+	cfg, err := LoadConfig(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var markdownIndex struct {
-		ContentRoot  string                          `json:"contentRoot"`
-		TopicsFile   string                          `json:"topicsFile"`
-		LinkcardsDir string                          `json:"linkcardsDir"`
-		Entries      map[string]struct{ URL string } `json:"entries"`
-	}
-	if err := json.Unmarshal(indexBytes, &markdownIndex); err != nil {
+	editor, err := editorSite(cfg)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for path := range markdownIndex.Entries {
-		if !filepath.IsLocal(path) || !strings.HasPrefix(path, markdownIndex.ContentRoot+"/") {
-			t.Errorf("site index path is not relative to repository content: %q", path)
-		}
-	}
-	// The editor edits the topics file at this repository path.
-	if markdownIndex.TopicsFile != "src/data/topics.yaml" {
-		t.Errorf("site index topics file = %q, want src/data/topics.yaml", markdownIndex.TopicsFile)
-	}
-	// The editor reads the link cards at this repository path.
-	if markdownIndex.LinkcardsDir != "src/data/linkcards" {
-		t.Errorf("site index link-card directory = %q, want src/data/linkcards", markdownIndex.LinkcardsDir)
-	}
-	entry := markdownIndex.ContentRoot + "/posts/2026/2026-09-20-markdown-showcase/ja.md"
-	if markdownIndex.Entries[entry].URL != "/ja/posts/markdown-showcase/" {
-		t.Errorf("site index is missing the showcase route for %q", entry)
+	if editor.ContentRoot != "src/content" || editor.TopicsFile != "src/data/topics.yaml" || editor.LinkcardsDir != "src/data/linkcards" {
+		t.Errorf("editor settings = %+v", editor)
 	}
 	raw, err := os.ReadFile(filepath.Join(out, "site", "_redirects"))
 	if err != nil {
