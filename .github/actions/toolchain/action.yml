@@ -48,8 +48,37 @@ runs:
       shell: bash
       working-directory: renderer/tests/browser
       run: npm ci
+    # Chromium's system packages come from the Ubuntu mirror, which can serve
+    # them at tens of kB/s. The cache keeps them for each runner image and
+    # Playwright version; apt downloads only what the cache lacks.
+    - name: Name the runner image
+      if: inputs.browser == 'true'
+      id: runner-image
+      shell: bash
+      run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+    - name: Cache Chromium's system packages
+      if: inputs.browser == 'true'
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ~/.cache/cfgb-chromium-debs
+        key: chromium-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.image }}-${{ hashFiles('renderer/tests/browser/package-lock.json', '.github/actions/toolchain/action.yml') }}
     - name: Install Chromium
       if: inputs.browser == 'true'
       shell: bash
       working-directory: renderer/tests/browser
-      run: npx --no-install playwright install --with-deps chromium
+      run: |
+        debs=~/.cache/cfgb-chromium-debs
+        mkdir -p "$debs"
+        echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99cfgb-keep-debs > /dev/null
+        shopt -s nullglob
+        cached=("$debs"/*.deb)
+        echo "${#cached[@]} cached packages"
+        if ((${#cached[@]})); then
+          sudo cp -- "${cached[@]}" /var/cache/apt/archives/
+        fi
+        npx --no-install playwright install --with-deps chromium
+        downloaded=(/var/cache/apt/archives/*.deb)
+        echo "${#downloaded[@]} packages to cache"
+        if ((${#downloaded[@]})); then
+          cp -- "${downloaded[@]}" "$debs"/
+        fi
