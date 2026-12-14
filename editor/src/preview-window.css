@@ -1,4 +1,13 @@
-.widths { display: flex; gap: .2rem; }
-#state, #approximation, #diagnostics { margin: 0; padding: .4rem 1rem; }
-.stage { flex: 1; display: flex; justify-content: center; padding: 1rem; }
-#preview { width: 100%; min-height: calc(100vh - 8rem); border: 1px solid var(--line); border-radius: .45rem; background: white; }
+/* A dark bar above the page, so that the preview stands apart from it. */
+body { background: #e9e9e5; }
+.top { background: #1c1c1a; color: #f4f4f2; border-bottom: 0; }
+.top select { min-height: 2rem; border: 0; background: #f4f4f2; color: var(--ink); }
+.top label { display: inline-flex; align-items: center; gap: .5rem; font-size: .93rem; color: #cfe3da; }
+#preview-title { font-size: 1rem; }
+.segmented.widths { background: #33332f; }
+.segmented.widths button { color: #e8e8e4; }
+.segmented.widths button:not([aria-pressed="true"]):hover:enabled { background: rgb(255 255 255 / 10%); }
+.segmented.widths button[aria-pressed="true"] { background: #f4f4f2; color: var(--ink); }
+#state, #approximation, #diagnostics { margin: 0; padding: .5rem 1.25rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.stage { flex: 1; display: flex; justify-content: center; padding: 1.5rem; }
+#preview { width: 100%; min-height: calc(100vh - 7rem); border: 0; border-radius: 10px; background: white; box-shadow: 0 6px 24px rgb(0 0 0 / 12%); }

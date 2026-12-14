@@ -7,7 +7,7 @@
 </head>
 <body>
   <header class="top">
-    <strong>CFGB Editor</strong>
+    <strong class="brand">CFGB Editor</strong>
     <label id="draft-picker" hidden>Draft <select id="drafts"></select></label>
     <span id="branch"></span>
     <div class="actions">
@@ -20,6 +20,7 @@
   </header>
   <main class="workspace">
     <nav class="sidebar" aria-label="Pages">
+      <button id="new-article" class="new-article" type="button" disabled>+ New article</button>
       <label for="filter">Pages</label>
       <input id="filter" type="search" placeholder="Filter pages">
       <div id="pages"></div>
@@ -29,19 +30,22 @@
       <div id="writing-tools" hidden>
         <div class="bar">
           <div class="bar-row">
-            <div id="languages" class="tabs" role="group" aria-label="Languages"></div>
+            <div id="languages" class="segmented" role="group" aria-label="Languages"></div>
             <button id="source-toggle" class="mode" aria-pressed="false">Markdown source</button>
           </div>
           <div class="toolbar" role="toolbar" aria-label="Formatting">
             <button data-format="heading2" title="Heading">H2</button>
             <button data-format="heading3" title="Subheading">H3</button>
-            <button data-format="bold" aria-label="Bold"><b>B</b></button>
-            <button data-format="italic" aria-label="Italic"><i>I</i></button>
+            <span class="separator" aria-hidden="true"></span>
+            <button data-format="bold" aria-label="Bold">B</button>
+            <button data-format="italic" aria-label="Italic">I</button>
             <button data-format="code" aria-label="Inline code"><code>&lt;/&gt;</code></button>
+            <span class="separator" aria-hidden="true"></span>
             <button data-format="list">List</button>
             <button data-format="ordered">Numbered list</button>
             <button data-format="quote">Quote</button>
             <button data-format="codeBlock">Code block</button>
+            <span class="separator" aria-hidden="true"></span>
             <button id="add-image" type="button">Add image</button>
             <input id="image" type="file" accept="image/*" hidden>
           </div>
@@ -50,11 +54,6 @@
           <div id="heading" hidden>
             <p id="address"></p>
             <textarea id="title-field" rows="1" aria-label="Title" placeholder="Title" spellcheck="true"></textarea>
-            <div class="lead">
-              <label for="lead-field">Lead</label>
-              <span id="lead-count"></span>
-              <textarea id="lead-field" rows="2" placeholder="One paragraph that makes readers want to open the article"></textarea>
-            </div>
             <p id="heading-note" class="note"></p>
           </div>
           <div id="milkdown"></div>
@@ -67,6 +66,12 @@
         <h2>Settings</h2>
         <p id="settings-note" class="note">Select a page to see its settings.</p>
         <form id="fields" hidden>
+          <div class="lead">
+            <label for="lead-field">Lead</label>
+            <span id="lead-count"></span>
+            <textarea id="lead-field" rows="4" placeholder="One paragraph that makes readers want to open the article"></textarea>
+            <p class="hint">Shown in post lists and feeds, and to search engines; not on the article page.</p>
+          </div>
           <label for="slug">URL slug</label>
           <div class="prefixed"><span id="slug-prefix"></span><input id="slug" autocomplete="off" spellcheck="false"></div>
           <fieldset>
@@ -120,7 +125,7 @@
       <header class="review-head">
         <h2 id="diff-title">Review changes</h2>
         <span id="review-summary" class="note"></span>
-        <div class="panel-tabs" role="tablist" aria-label="Diff view">
+        <div class="segmented" role="tablist" aria-label="Diff view">
           <button id="rendered-tab" type="button" role="tab" aria-selected="true" aria-controls="diff">Rendered</button>
           <button id="source-tab" type="button" role="tab" aria-selected="false" aria-controls="diff">Source</button>
         </div>
@@ -148,6 +153,19 @@
       <div class="actions">
         <button id="topic-cancel" type="button">Cancel</button>
         <button type="submit" class="primary">Add topic</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="article-dialog" aria-labelledby="article-title">
+    <form id="article-form" class="form">
+      <h2 id="article-title">New article</h2>
+      <label>Folder <input id="article-folder" required autocomplete="off" spellcheck="false"></label>
+      <label>Language <select id="article-language"></select></label>
+      <p id="article-path" class="hint"></p>
+      <p id="article-error" role="alert"></p>
+      <div class="actions">
+        <button id="article-cancel" type="button">Cancel</button>
+        <button type="submit" class="primary">Create</button>
       </div>
     </form>
   </dialog>

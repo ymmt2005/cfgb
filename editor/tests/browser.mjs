@@ -637,7 +637,7 @@ test("the settings form and the title and lead rewrite only their front matter f
     const pages = page.getByRole("navigation", { name: "Pages" });
     await pages.getByRole("button", { name: /^Home/ }).waitFor();
     assert.deepEqual(await pages.locator("summary, h2").allTextContents(), ["2026", "2025", "Site pages"]);
-    assert.deepEqual(await pages.locator("button").evaluateAll((buttons) => buttons.map((button) =>
+    assert.deepEqual(await page.locator("#pages button").evaluateAll((buttons) => buttons.map((button) =>
       [button.firstChild.textContent, button.querySelector(".languages").textContent])), [["guide", "ja"], ["old", "en"], ["Home", "ja"]]);
     await page.getByPlaceholder("Filter pages").fill("home");
     assert.deepEqual(await pages.locator("h2").allTextContents(), ["Site pages"]);
@@ -1093,6 +1093,69 @@ test("the page list folds years, shows articles newest first and the site pages 
     await page.getByPlaceholder("Filter pages").fill("");
     await page.getByRole("button", { name: /^Home/ }).waitFor();
     assert.deepEqual((await list()).filter((item) => /^[▾▸]/.test(item)), ["▾ 2026", "▸ 2025"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("New article starts an article in a folder named after today and saves it", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-new-article-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await mkdir(path.join(repo, "src/content/posts/2026/2026-09-19-autumn"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/posts/2026/2026-09-19-autumn/en.md"), "---\ntitle: Autumn\n---\nText\n");
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" }, ja: { label: "日本語" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser, { timezoneId: "Asia/Tokyo" });
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    await page.getByRole("textbox", { name: "Title" }).waitFor();
+    await page.getByRole("button", { name: "+ New article" }).click();
+    const dialog = page.getByRole("dialog", { name: "New article" });
+    const folder = dialog.getByRole("textbox", { name: "Folder" });
+    // The folder starts with today's date in UTC, and the language is the
+    // one being edited.
+    assert.equal(await folder.inputValue(), "2026-12-15-");
+    assert.equal(await dialog.getByRole("combobox", { name: "Language" }).inputValue(), "en");
+    await folder.fill("2026-09-19-autumn");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await dialog.getByText("src/content/posts/2026/2026-09-19-autumn already exists.").waitFor();
+    await folder.fill("a/b");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await dialog.getByText("a/b cannot be an article folder.").waitFor();
+    await folder.fill("2026-12-15-hello");
+    await dialog.getByRole("combobox", { name: "Language" }).selectOption("ja");
+    assert.equal(await dialog.locator("#article-path").textContent(), "Creates src/content/posts/2026/2026-12-15-hello/ja.md");
+    await dialog.getByRole("button", { name: "Create" }).click();
+
+    // The article opens with its slug and publication time set, and is listed
+    // under its year with the language being written.
+    const title = page.getByRole("textbox", { name: "Title" });
+    await page.waitForFunction(() => document.activeElement?.id === "title-field");
+    assert.equal(await dialog.isVisible(), false);
+    assert.equal(await page.getByRole("button", { name: "日本語 +" }).getAttribute("aria-current"), "true");
+    const listed = page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /^12-15-hello/ });
+    assert.equal(await listed.getAttribute("aria-current"), "true");
+    assert.equal(await listed.locator(".languages").textContent(), "ja");
+    assert.equal(await page.getByLabel("URL slug").inputValue(), "hello");
+    assert.match(await page.getByLabel("Published date and time").inputValue(), /^2026-12-15T18:00(?::\d\d)?$/);
+    assert.equal(await page.getByLabel("Published time zone offset").inputValue(), "+09:00");
+    await title.fill("こんにちは");
+    await page.getByRole("textbox", { name: "Lead" }).fill("新しい記事です。");
+    await page.locator("#milkdown .ProseMirror").click();
+    await page.keyboard.type("本文。");
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await review.waitFor({ state: "hidden" });
+    const saved = await readFile(path.join(repo, "src/content/posts/2026/2026-12-15-hello/ja.md"), "utf8");
+    assert.match(saved, /^---\ntitle: こんにちは\nslug: hello\npublishedAt: "2026-12-15T18:00:\d\d\+09:00"\nlead: 新しい記事です。\n---\n本文。\n$/);
   } finally {
     await browser.close();
   }

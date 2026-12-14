@@ -1,29 +1,60 @@
-/* Shared by the editor and its preview window. */
+/* Shared by the editor and its preview window. The editor's policy loads no
+   fonts from elsewhere, so each family falls back to the system's. */
 :root {
-  font-family: system-ui, sans-serif;
-  font-size: 15px;
-  color: #1c1f1d;
-  background: #f4f4f2;
-  --line: #dedfda;
-  --muted: #555b57;
-  --surface: white;
-  --accent: #2b5d47;
-  --accent-soft: #e5efea;
-  --error: #a4372e;
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
   --serif: "Source Serif 4", "Noto Serif JP", Georgia, "Hiragino Mincho ProN", serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bg: #f4f4f2;
+  --surface: #fff;
+  --sunken: #fafaf8;
+  --track: #e8e8e4;
+  --hover: #efefeb;
+  --line: #e2e2de;
+  --line-strong: #d4d4cf;
+  --ink: #1c1c1a;
+  --muted: #5f5f5a;
+  --faint: #8c8c86;
+  --accent: #1f5c4a;
+  --accent-hover: #174536;
+  --accent-soft: #e6f0ec;
+  --accent-line: #b8d3c8;
+  --error: #a4372e;
+  --radius: 8px;
+  --raised: 0 1px 2px rgb(0 0 0 / 12%);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
-button, input, textarea, select { font: inherit; }
-button { cursor: pointer; }
-button:disabled { cursor: default; opacity: .55; }
-button, input, select { padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); color: inherit; }
-button:hover:enabled { border-color: var(--accent); }
-button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: white; font-weight: 600; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button, input, select { min-height: 2.3rem; padding: 0 .75rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+button { cursor: pointer; font-weight: 500; }
+button:hover:enabled { background: var(--hover); }
+button:disabled { cursor: default; opacity: .5; }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+input:focus, select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgb(31 92 74 / 16%); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); }
+a:hover { color: var(--accent-hover); }
+.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.primary:hover:enabled { background: var(--accent-hover); }
 [hidden] { display: none !important; }
-.note { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
+.note { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .note:empty { display: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.top { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; padding: .55rem 1.25rem; background: var(--surface); border-bottom: 1px solid var(--line); }
 .actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .top .actions { margin-inline-start: auto; }
+.brand { display: inline-flex; align-items: center; gap: .55rem; font-weight: 700; font-size: 1.05rem; }
+.brand::before { content: ""; width: 1.15rem; height: 1.15rem; border-radius: 5px; background: linear-gradient(135deg, #2e7a60, var(--accent)); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%); }
+
+/* Choices side by side on a track, the chosen one raised. */
+.segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--track); border-radius: 10px; }
+.segmented button { min-height: 2rem; border: 0; border-radius: 7px; background: transparent; color: #3a3a36; padding: 0 .8rem; }
+.segmented button:not([aria-current], [aria-pressed="true"], [aria-selected="true"]):hover:enabled { background: rgb(255 255 255 / 55%); }
+.segmented button:is([aria-current], [aria-pressed="true"], [aria-selected="true"]) { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--raised); }
