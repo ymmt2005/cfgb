@@ -95,6 +95,7 @@ jobs:
           npm test
           npm run build:local
           node --test tests/browser.mjs
+          node --test tests/preview-corpus.mjs
       - name: Editor for cfgb deploy-editor
         env:
           CFGB_REQUIRE_EDITOR: "1"

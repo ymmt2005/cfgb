@@ -13,7 +13,7 @@ import { fieldChanges, now, offset, readFields, setField, splitTime } from "./fr
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, commitCache } from "./preview.mjs";
 import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
-import { bodyDiff, DIFF_CSS } from "./bodydiff.mjs";
+import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
@@ -92,13 +92,21 @@ function showDraft() {
   $("draft-picker").hidden = false;
 }
 
-async function run(action) {
+// Run one action at a time. One that takes longer than a moment shows a
+// spinner beside its message in the status bar, and on the control that
+// started it.
+async function run(action, { message = "Working…", control } = {}) {
   if (busy) return;
   busy = true;
   // The page's text and settings stay unchanged while an action runs.
   const tools = [$("writing-tools"), $("inspector")];
   const focused = document.activeElement;
   for (const element of tools) element.inert = true;
+  const indicator = setTimeout(() => {
+    status(message);
+    $("status").dataset.busy = "";
+    if (control) control.dataset.busy = "";
+  }, 200);
   try { await action(); }
   catch (error) {
     if (error.status === 409) {
@@ -108,6 +116,11 @@ async function run(action) {
     status(error.message);
   }
   finally {
+    clearTimeout(indicator);
+    // A message the action left, or an error, stays.
+    if ("busy" in $("status").dataset && $("status").textContent === message) status("");
+    delete $("status").dataset.busy;
+    if (control) delete control.dataset.busy;
     busy = false;
     // The preview waited for the action; send the page as the action left it.
     schedulePreview(0);
@@ -220,7 +233,7 @@ async function open(lang, { remember = true } = {}) {
     const button = document.createElement("button");
     button.textContent = language(lang) + (kind.locales.has(lang) ? "" : " +");
     if (locale === lang) button.setAttribute("aria-current", "true");
-    button.onclick = () => run(() => open(lang));
+    button.onclick = () => run(() => open(lang), { message: `Opening ${language(lang)}…`, control: button });
     return button;
   }));
   drawPages();
@@ -495,28 +508,36 @@ function pageLabel(path) {
   return { section: "Site pages", name: name ?? relative, relative };
 }
 
+// The years whose articles the page list shows: the current year until the
+// author opens or closes others.
+const openYears = new Set([String(new Date().getFullYear())]);
+
 function drawPages() {
   const filter = $("filter").value.toLowerCase();
   const sections = new Map();
   const pages = [...groups.keys()].map((path) => ({ path, ...pageLabel(path) }))
     .filter(({ name, relative }) => `${relative}\n${name}`.toLowerCase().includes(filter))
-    // Newest year first, then by name; site pages last.
-    .sort((a, b) => (a.section === "Site pages") - (b.section === "Site pages") ||
-      b.section.localeCompare(a.section) || a.name.localeCompare(b.name));
+    // Articles newest first, by year and then by name, which starts with the
+    // date; site pages last, by name.
+    .sort((a, b) => {
+      const site = (a.section === "Site pages") - (b.section === "Site pages");
+      if (site || a.section !== b.section) return site || b.section.localeCompare(a.section);
+      return a.section === "Site pages" ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
+    });
   for (const page of pages) {
     if (!sections.has(page.section)) sections.set(page.section, []);
     sections.get(page.section).push(page);
   }
   $("pages").replaceChildren(...[...sections].flatMap(([section, items]) => {
-    const heading = document.createElement("h2");
-    heading.textContent = section;
-    return [heading, ...items.map(({ path, name, relative }) => {
+    const site = section === "Site pages";
+    const buttons = items.map(({ path, name, relative }) => {
       const button = document.createElement("button");
       button.title = relative;
       const languages = document.createElement("span");
       languages.className = "languages";
       languages.textContent = Object.keys(session.index.locales).filter((lang) => groups.get(path).locales.has(lang)).join(" · ");
-      button.append(name, languages);
+      // Under its year's heading, an article's name goes without the year.
+      button.append(!site && name.startsWith(section + "-") ? name.slice(section.length + 1) : name, languages);
       if (path === group) button.setAttribute("aria-current", "true");
       button.onclick = () => run(async () => {
         capture();
@@ -524,9 +545,29 @@ function drawPages() {
         initial = undefined;
         group = path;
         await open(groups.get(path).locales.has(locale) ? locale : groups.get(path).locales.values().next().value);
-      });
+      }, { message: `Opening ${name}…`, control: button });
       return button;
-    })];
+    });
+    if (site) {
+      const heading = document.createElement("h2");
+      heading.textContent = section;
+      return [heading, ...buttons];
+    }
+    // A year folds. While filtering, every year with a match is open, and
+    // opening or closing one is not remembered. The author's choice is noted
+    // on the click that makes it, from the mouse or the keyboard: the toggle
+    // event comes later, after the list may have been drawn again.
+    const year = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = section;
+    year.append(summary, ...buttons);
+    year.open = Boolean(filter) || openYears.has(section);
+    summary.onclick = () => {
+      if (filter) return;
+      if (year.open) openYears.delete(section);
+      else openYears.add(section);
+    };
+    return [year];
   }));
 }
 
@@ -659,18 +700,18 @@ $("image").onchange = () => run(async () => {
   const [image] = $("image").files;
   if (image) await addImage(image);
   $("image").value = "";
-});
+}, { message: "Adding the image…" });
 $("milkdown").addEventListener("paste", (event) => {
   const image = [...event.clipboardData.files].find((file) => file.type.startsWith("image/"));
   if (!image) return;
   event.preventDefault();
-  void run(() => addImage(image));
+  void run(() => addImage(image), { message: "Adding the image…" });
 }, true);
 $("milkdown").addEventListener("drop", (event) => {
   const image = [...event.dataTransfer.files].find((file) => file.type.startsWith("image/"));
   if (!image) return;
   event.preventDefault();
-  void run(() => addImage(image));
+  void run(() => addImage(image), { message: "Adding the image…" });
 }, true);
 for (const button of document.querySelectorAll("[data-format]")) {
   button.onmousedown = (event) => event.preventDefault();
@@ -712,7 +753,7 @@ $("review").onclick = () => run(async () => {
   if (!reviewed.length) return status("There are no changes on this page.");
   await drawReview();
   $("diff-dialog").showModal();
-});
+}, { message: "Preparing the review…", control: $("review") });
 
 let reviewViews = [];
 function closeReviewViews() {
@@ -832,8 +873,7 @@ async function renderedChange(path, before, after) {
   // differences that are not edits.
   const diagnostics = [...new Set([...oldDiagnostics, ...newDiagnostics])];
   if (diagnostics.length) rendered.append(note(diagnostics.join(" · ")));
-  // The versions' diagram IDs differ only in their prefixes.
-  const html = bodyDiff(oldHTML, newHTML, (block) => block.replaceAll("review-old-diagram-", "review-new-diagram-"));
+  const html = bodyDiff(oldHTML, newHTML, reviewedBlock);
   const frame = document.createElement("iframe");
   frame.title = `Rendered changes in ${path}`;
   frame.sandbox = "";
@@ -895,7 +935,7 @@ $("save-form").onsubmit = (event) => {
     previewSent = undefined;
     status(local ? "Saved to the local checkout." : `Committed to ${session.branch}.`);
     if (locale) await open(locale, { remember: false });
-  });
+  }, { message: isLocal() ? "Saving…" : "Committing…", control: $("save") });
 };
 $("pull").onclick = () => run(async () => {
   const { url } = await api("pull-request", { draft: session.branch, title: $("message").value });
@@ -903,7 +943,7 @@ $("pull").onclick = () => run(async () => {
   $("pr-link").href = url;
   $("pr-link").hidden = false;
   status("Draft pull request ready.");
-});
+}, { message: "Opening the draft pull request…", control: $("pull") });
 // Whether a new topic still waits to be saved: an article in the editor uses
 // it, and the loaded topics file does not list it yet.
 function unsavedTopics() {
@@ -976,7 +1016,7 @@ $("reload").onclick = () => run(async () => {
     : gone
       ? "That draft branch no longer exists. Your edits start a new draft; review the diff before committing."
       : "Updated the draft base. Review the diff before committing your edits.");
-});
+}, { message: "Reloading…", control: $("reload") });
 
 void run(async () => {
   const loaded = await loadSession();
@@ -993,4 +1033,4 @@ void run(async () => {
   $("review").disabled = false;
   drawPages();
   status(gone ? "That draft branch no longer exists. Select a page to start a new draft." : "Select a page to edit.");
-});
+}, { message: "Loading pages…" });

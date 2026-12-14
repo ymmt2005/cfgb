@@ -22,6 +22,14 @@ process.stdout.write(${output});
 }
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+
+// A page whose clock starts in 2026, the year of the fixtures' articles: the
+// page list opens only the current year's.
+async function editorPage(target, options) {
+  const page = await target.newPage(options);
+  await page.clock.install({ time: new Date("2026-12-15T09:00:00Z") });
+  return page;
+}
 const example = process.env.CFGB_EXAMPLE;
 test("pinned Milkdown preserves CFGB articles and edits targeted syntax", async () => {
   const server = await createServer({ root, mode: "checkout", server: { host: "127.0.0.1", port: 0 } });
@@ -29,7 +37,7 @@ test("pinned Milkdown preserves CFGB articles and edits targeted syntax", async 
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
-    const page = await browser.newPage();
+    const page = await editorPage(browser);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.resolvedUrls.local[0] + "tests/roundtrip.html");
@@ -136,7 +144,7 @@ test("article workflow previews and commits edits across languages", async () =>
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
-    const page = await browser.newPage();
+    const page = await editorPage(browser);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.resolvedUrls.local[0]);
@@ -336,6 +344,10 @@ test("the built local editor saves to a checkout without provider credentials", 
     "",
     "<https://example.org/>",
     "",
+    "```go",
+    "func main() {}",
+    "```",
+    "",
   ].join("\n");
   const articleText = (body) => "---\ntitle: Guide\n---\n\n" + images + body + "\n" + tail;
   const assets = path.join(path.dirname(source), "assets");
@@ -369,7 +381,7 @@ test("the built local editor saves to a checkout without provider credentials", 
   assert.equal(unauthorized.status, 403);
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
-    const page = await browser.newPage();
+    const page = await editorPage(browser);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
@@ -397,6 +409,8 @@ test("the built local editor saves to a checkout without provider credentials", 
     assert.equal(await long.getAttribute("src"), asset("a.svg.png"));
     assert.equal(await long.getAttribute("srcset"), `${asset("a.svg")} 1x, ${asset("a.svg.png")} 2x`);
     await long.evaluate((image) => image.decode());
+    // Code is highlighted as in the build, under the editor's CSP.
+    await preview.locator(".expressive-code .ec-line span", { hasText: "func" }).waitFor();
     await prose.getByText("Example card", { exact: true }).first().waitFor();
     assert.equal(await prose.getByText("Example card", { exact: true }).count(), 1);
     await page.locator(".ProseMirror").getByText("Local text").click();
@@ -459,7 +473,7 @@ test("the topic picker edits article topics and adds new topics to the topics fi
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
-    const page = await browser.newPage();
+    const page = await editorPage(browser);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
@@ -615,15 +629,15 @@ test("the settings form and the title and lead rewrite only their front matter f
   try {
     // A zone with daylight saving time, so that a date's offset can differ
     // from today's.
-    const page = await browser.newPage({ timezoneId: "America/New_York" });
+    const page = await editorPage(browser, { timezoneId: "America/New_York" });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
     // Articles by year, newest first, then the site's pages, with their languages.
     const pages = page.getByRole("navigation", { name: "Pages" });
     await pages.getByRole("button", { name: /^Home/ }).waitFor();
-    assert.deepEqual(await pages.locator("h2").allTextContents(), ["2026", "2025", "Site pages"]);
-    assert.deepEqual(await pages.getByRole("button").evaluateAll((buttons) => buttons.map((button) =>
+    assert.deepEqual(await pages.locator("summary, h2").allTextContents(), ["2026", "2025", "Site pages"]);
+    assert.deepEqual(await pages.locator("button").evaluateAll((buttons) => buttons.map((button) =>
       [button.firstChild.textContent, button.querySelector(".languages").textContent])), [["guide", "ja"], ["old", "en"], ["Home", "ja"]]);
     await page.getByPlaceholder("Filter pages").fill("home");
     assert.deepEqual(await pages.locator("h2").allTextContents(), ["Site pages"]);
@@ -785,7 +799,7 @@ test("the settings form and the title and lead rewrite only their front matter f
 test("the rendered review marks words, whole blocks and folds unchanged runs", async () => {
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
-    const page = await browser.newPage();
+    const page = await editorPage(browser);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     // Serve the module and its one dependency, without the editor around it.
@@ -822,6 +836,15 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
     // Images, tables and code show their old and new versions.
     assert.equal(await diff("<pre><code>a</code></pre>", "<pre><code>b</code></pre>"),
       '<pre class="cfgb-removed"><code>a</code></pre><pre class="cfgb-added"><code>b</code></pre>');
+    // A code block added above the first one leaves that one unchanged, though
+    // the code-block styles move to the new first block.
+    const code = (text, style = "") => `<div class="expressive-code">${style}<figure class="frame"><pre><code>${text}</code></pre></figure></div>`;
+    const styles = "<style>.expressive-code{}</style>";
+    assert.equal(await page.evaluate(async ([before, after]) => {
+      const { bodyDiff, reviewedBlock } = await import("/src/bodydiff.mjs");
+      return bodyDiff(before, after, reviewedBlock);
+    }, [code("a", styles), code("b", styles) + code("a")]),
+    `<div class="expressive-code cfgb-added">${styles}<figure class="frame"><pre><code>b</code></pre></figure></div>${code("a")}`);
     // A removed style sheet shows its source rather than styling the page.
     assert.equal(await diff("<style>p { color: red }</style><p>x</p>", "<p>x</p>"),
       '<pre class="cfgb-source cfgb-removed">&lt;style&gt;p { color: red }&lt;/style&gt;</pre><p>x</p>');
@@ -874,7 +897,7 @@ test("the review notes what the rendered view cannot show", async (t) => {
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
-    const page = await browser.newPage();
+    const page = await editorPage(browser);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
@@ -918,7 +941,7 @@ test("the preview window follows the editor across a reload", async (t) => {
   try {
     // Pages in one context share session storage copies and channels.
     const context = await browser.newContext();
-    const page = await context.newPage();
+    const page = await editorPage(context);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
@@ -941,7 +964,7 @@ test("the preview window follows the editor across a reload", async (t) => {
     // A duplicated tab starts with a copy of this tab's session storage; its
     // preview is its own, and this tab keeps its window.
     const name = await page.evaluate(() => sessionStorage.getItem("cfgb-preview"));
-    const duplicate = await context.newPage();
+    const duplicate = await editorPage(context);
     await duplicate.addInitScript((name) => sessionStorage.setItem("cfgb-preview", name), name);
     duplicate.on("pageerror", (error) => errors.push(error));
     await duplicate.goto(server.origin);
@@ -1018,4 +1041,125 @@ test("the local editor reports why it has no site settings", async (t) => {
     /cfgb editor-settings failed: cfgb\.yaml not found/);
   const cfgb = await fakeCfgb(repo, { schemaVersion: 2 });
   await assert.rejects(startLocalEditor({ repo, cfgb, port: 0 }), /cannot read; use the CFGB release of this editor/);
+});
+
+test("the page list folds years, shows articles newest first and the site pages last", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-page-order-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const pages = [
+    "posts/2025/2025-12-01-winter", "posts/2026/2026-03-24-spring", "posts/2026/2026-09-19-autumn",
+    "posts/2026/2026-06-18-summer", "posts/2025/2025-01-05-new-year", "home", "pages/about", "aside",
+  ];
+  for (const page of pages) {
+    await mkdir(path.join(repo, "src/content", page), { recursive: true });
+    await writeFile(path.join(repo, "src/content", page, "ja.md"), page.startsWith("posts/") ? "---\ntitle: T\n---\n" : "Text\n");
+  }
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid", locales: { ja: { label: "日本語" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^Home/ }).waitFor();
+    // Each year folds, without its year in its articles' names; only the
+    // current year is open.
+    const list = () => page.locator("#pages").evaluate((element) => [...element.children].flatMap((child) =>
+      child.tagName === "H2" ? ["# " + child.textContent]
+        : child.tagName === "DETAILS" ? [`${child.open ? "▾" : "▸"} ${child.querySelector("summary").textContent}`,
+          ...[...child.querySelectorAll("button")].map((button) => button.firstChild.textContent)]
+          : [child.firstChild.textContent]));
+    assert.deepEqual(await list(), [
+      "▾ 2026", "09-19-autumn", "06-18-summer", "03-24-spring",
+      "▸ 2025", "12-01-winter", "01-05-new-year",
+      "# Site pages", "About", "Home", "Side column",
+    ]);
+    assert.equal(await page.getByRole("button", { name: /^12-01-winter/ }).isVisible(), false);
+    // A year opened stays open as the list is drawn again.
+    await page.getByText("2025", { exact: true }).click();
+    await page.getByRole("button", { name: /^12-01-winter/ }).click();
+    await page.getByRole("button", { name: /^12-01-winter/ }).and(page.locator("[aria-current]")).waitFor();
+    assert.equal(await page.locator("#pages details").nth(1).evaluate((year) => year.open), true);
+    // The keyboard folds it again.
+    await page.locator("#pages summary", { hasText: "2025" }).focus();
+    await page.keyboard.press("Enter");
+    // Filtering opens every year with a match, by the article's whole name,
+    // and the years fold as before when the filter is cleared.
+    await page.getByPlaceholder("Filter pages").fill("2025-01");
+    await page.getByRole("button", { name: /^01-05-new-year/ }).waitFor();
+    assert.deepEqual(await list(), ["▾ 2025", "01-05-new-year"]);
+    await page.getByPlaceholder("Filter pages").fill("");
+    await page.getByRole("button", { name: /^Home/ }).waitFor();
+    assert.deepEqual((await list()).filter((item) => /^[▾▸]/.test(item)), ["▾ 2026", "▸ 2025"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("slow loads show a spinner and what the editor is doing", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-busy-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await mkdir(path.join(repo, "src/content/posts/2026/2026-03-24-agent"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/posts/2026/2026-03-24-agent/ja.md"), "---\ntitle: T\n---\n\nBody text\n");
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid", locales: { ja: { label: "日本語" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    // Hold the editor's reads until the test lets them go.
+    const held = (pattern) => {
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      return page.route(pattern, async (route) => { await gate; await route.continue(); }).then(() => release);
+    };
+    const footer = page.locator("#status");
+    const spinning = (locator) => locator.evaluate((element) => "busy" in element.dataset &&
+      getComputedStyle(element, "::before").animationName === "busy-spin");
+
+    let release = await held("**/api/session");
+    await page.goto(server.origin);
+    await page.getByText("Loading pages…").waitFor();
+    assert.ok(await spinning(footer));
+    release();
+    await page.getByText("Select a page to edit.").waitFor();
+    assert.equal(await spinning(footer), false);
+    await page.unroute("**/api/session");
+
+    release = await held("**/api/file?*");
+    const button = page.getByRole("button", { name: /^03-24-agent/ });
+    await button.click();
+    await page.getByText("Opening 2026-03-24-agent…").waitFor();
+    assert.ok(await spinning(footer));
+    assert.ok(await spinning(button));
+    release();
+    await page.locator(".ProseMirror").getByText("Body text").waitFor();
+    assert.equal(await footer.textContent(), "");
+    assert.equal(await spinning(footer), false);
+    assert.equal(await spinning(page.getByRole("button", { name: /^03-24-agent/ })), false);
+    await page.unroute("**/api/file?*");
+
+    // The message an action ends with stays.
+    await page.locator(".ProseMirror p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" edited");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    release = await held("**/api/save");
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saving…").waitFor();
+    assert.ok(await spinning(footer));
+    release();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    await page.waitForFunction(() => !("busy" in document.getElementById("status").dataset));
+    assert.equal(await footer.textContent(), "Saved to the local checkout.");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
 });

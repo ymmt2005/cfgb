@@ -18,9 +18,11 @@ has the **Draft** menu and **Open draft PR**.
 
 ![The editor with an English article open and its settings](images/editor.png)
 
-1. **Pages.** Articles by year, then the home page, About and the side column,
-   each with the languages it is written in. Type in **Filter pages** to narrow
-   the list.
+1. **Pages.** Articles by year, newest first, then the home page, About and the
+   side column, each with the languages it is written in. Only the current
+   year is open at first; click a year to open or close it. Type in **Filter
+   pages** to narrow the list to the pages whose path or name contains the
+   text, in every year.
 2. **Languages.** A tab per configured language. A tab marked `+` has no file
    yet; open it to start that translation.
 3. **Markdown source.** Switches between the rich-text editor and the Markdown
@@ -102,8 +104,8 @@ type, switch languages or open another page, keeping your place on the page.
 The preview stays connected when you reload the editor, in the same browser
 tab. It keeps the images it has loaded; after replacing an image file in a
 local checkout, reload the preview window to see it. The editor previews Markdown with the same processor as `cfgb build`,
-including link cards and Mermaid diagrams. Page layout, image processing and code
-highlighting differ from the published site; the draft's
+including link cards, code highlighting and Mermaid diagrams. Page layout and
+image processing differ from the published site; the draft's
 [private preview](cloudflare.md#private-previews) shows the exact result.
 
 Links to other pages use the URLs of the commit the editor loaded: a page you

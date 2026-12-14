@@ -77,7 +77,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
         const response = new Response(asset.body, asset);
         response.headers.set("Cache-Control", "private, no-store");
         response.headers.set("X-Content-Type-Options", "nosniff");
-        response.headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
+        response.headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
         return response;
       }
       if (!["GET", "POST"].includes(request.method)) return reply({ error: "Method not allowed." }, 405);
