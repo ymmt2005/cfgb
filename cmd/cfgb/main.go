@@ -174,7 +174,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 			return build.EditorSettings(dir, configPath, cmd.OutOrStdout())
 		},
 	})
-	var secretsFile string
+	var privateKey string
 	var editorDryRun bool
 	editorCmd := &cobra.Command{
 		Use: "deploy-editor", Short: "Deploy the browser editor to Cloudflare unless it is up to date",
@@ -185,12 +185,12 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 				return &build.ExitError{Code: 3, Err: err}
 			}
 			return build.DeployEditor(build.DeployEditorOptions{
-				Dir: dir, Config: configPath, SecretsFile: secretsFile, DryRun: editorDryRun,
+				Dir: dir, Config: configPath, PrivateKey: privateKey, DryRun: editorDryRun,
 				Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
 			})
 		},
 	}
-	editorCmd.Flags().StringVar(&secretsFile, "secrets-file", "", "JSON file with CFGB_APP_PRIVATE_KEY, to deploy with that key")
+	editorCmd.Flags().StringVar(&privateKey, "private-key", "", "the GitHub App's private key, the .pem file GitHub downloads, to deploy with that key")
 	editorCmd.Flags().BoolVar(&editorDryRun, "dry-run", false, "check the upload with cf without publishing")
 	root.AddCommand(editorCmd)
 	root.AddCommand(newImportCommand(&configPath))
