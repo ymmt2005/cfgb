@@ -88,7 +88,9 @@ disabled; edit it in the front matter YAML.
 **Suggest a lead** asks Cloudflare Workers AI to write a lead for the open
 article, in its language and in your voice. It sends Workers AI the article's
 title and Markdown, with the leads of up to four other articles in the same
-language, the newest first, as examples of how you write them. The
+language as examples of how you write them. These come from the last article
+folders in name order, as the page list shows them, so a folder named for its
+creation date counts by that date, not by its publication time. The
 suggestion appears under the field: **Use it** replaces the lead, **Try again**
 asks for another and **Dismiss** keeps your lead. Nothing changes until you
 use a suggestion; edit it like any lead before saving.
