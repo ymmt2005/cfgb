@@ -336,6 +336,10 @@ test("the built local editor saves to a checkout without provider credentials", 
     "",
     "<https://example.org/>",
     "",
+    "```go",
+    "func main() {}",
+    "```",
+    "",
   ].join("\n");
   const articleText = (body) => "---\ntitle: Guide\n---\n\n" + images + body + "\n" + tail;
   const assets = path.join(path.dirname(source), "assets");
@@ -397,6 +401,8 @@ test("the built local editor saves to a checkout without provider credentials", 
     assert.equal(await long.getAttribute("src"), asset("a.svg.png"));
     assert.equal(await long.getAttribute("srcset"), `${asset("a.svg")} 1x, ${asset("a.svg.png")} 2x`);
     await long.evaluate((image) => image.decode());
+    // Code is highlighted as in the build, under the editor's CSP.
+    await preview.locator(".expressive-code .ec-line span", { hasText: "func" }).waitFor();
     await prose.getByText("Example card", { exact: true }).first().waitFor();
     assert.equal(await prose.getByText("Example card", { exact: true }).count(), 1);
     await page.locator(".ProseMirror").getByText("Local text").click();
@@ -822,6 +828,15 @@ test("the rendered review marks words, whole blocks and folds unchanged runs", a
     // Images, tables and code show their old and new versions.
     assert.equal(await diff("<pre><code>a</code></pre>", "<pre><code>b</code></pre>"),
       '<pre class="cfgb-removed"><code>a</code></pre><pre class="cfgb-added"><code>b</code></pre>');
+    // A code block added above the first one leaves that one unchanged, though
+    // the code-block styles move to the new first block.
+    const code = (text, style = "") => `<div class="expressive-code">${style}<figure class="frame"><pre><code>${text}</code></pre></figure></div>`;
+    const styles = "<style>.expressive-code{}</style>";
+    assert.equal(await page.evaluate(async ([before, after]) => {
+      const { bodyDiff, reviewedBlock } = await import("/src/bodydiff.mjs");
+      return bodyDiff(before, after, reviewedBlock);
+    }, [code("a", styles), code("b", styles) + code("a")]),
+    `<div class="expressive-code cfgb-added">${styles}<figure class="frame"><pre><code>b</code></pre></figure></div>${code("a")}`);
     // A removed style sheet shows its source rather than styling the page.
     assert.equal(await diff("<style>p { color: red }</style><p>x</p>", "<p>x</p>"),
       '<pre class="cfgb-source cfgb-removed">&lt;style&gt;p { color: red }&lt;/style&gt;</pre><p>x</p>');

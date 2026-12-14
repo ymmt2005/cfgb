@@ -122,6 +122,14 @@ function marked(node, className) {
   return wrapper;
 }
 
+// A rendered block as the review compares it, without what differs between
+// two renderings of the same text: the prefixes of the versions' diagram IDs,
+// and the code-block styles, which lead whichever code block comes first.
+export function reviewedBlock(block) {
+  return block.replaceAll("review-old-diagram-", "review-new-diagram-")
+    .replace(/^<div class="expressive-code"><style>[^]*?<\/style>/, '<div class="expressive-code">');
+}
+
 // The new body's rendered HTML with the changes from the old one marked, and
 // long runs of unchanged blocks folded to keep the changes in view. Blocks
 // are compared as HTML after same, which can remove differences that are not

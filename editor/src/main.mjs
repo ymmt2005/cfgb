@@ -13,7 +13,7 @@ import { fieldChanges, now, offset, readFields, setField, splitTime } from "./fr
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, commitCache } from "./preview.mjs";
 import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
-import { bodyDiff, DIFF_CSS } from "./bodydiff.mjs";
+import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
@@ -836,8 +836,7 @@ async function renderedChange(path, before, after) {
   // differences that are not edits.
   const diagnostics = [...new Set([...oldDiagnostics, ...newDiagnostics])];
   if (diagnostics.length) rendered.append(note(diagnostics.join(" · ")));
-  // The versions' diagram IDs differ only in their prefixes.
-  const html = bodyDiff(oldHTML, newHTML, (block) => block.replaceAll("review-old-diagram-", "review-new-diagram-"));
+  const html = bodyDiff(oldHTML, newHTML, reviewedBlock);
   const frame = document.createElement("iframe");
   frame.title = `Rendered changes in ${path}`;
   frame.sandbox = "";

@@ -102,8 +102,8 @@ type, switch languages or open another page, keeping your place on the page.
 The preview stays connected when you reload the editor, in the same browser
 tab. It keeps the images it has loaded; after replacing an image file in a
 local checkout, reload the preview window to see it. The editor previews Markdown with the same processor as `cfgb build`,
-including link cards and Mermaid diagrams. Page layout, image processing and code
-highlighting differ from the published site; the draft's
+including link cards, code highlighting and Mermaid diagrams. Page layout and
+image processing differ from the published site; the draft's
 [private preview](cloudflare.md#private-previews) shows the exact result.
 
 Links to other pages use the URLs of the commit the editor loaded: a page you

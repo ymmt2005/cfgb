@@ -94,7 +94,15 @@ Playwright installation above:
 npm --prefix editor test
 npm --prefix editor run build:local
 CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/browser.mjs
+CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/preview-corpus.mjs
 ```
+
+`preview-corpus.mjs` builds CFGB with Go and the example with `cfgb build`,
+then shows every page of the example in the preview's frame, in the light,
+dark and system themes. Each body must match the built page's, apart from
+image processing and how code-block styles are delivered, with the same
+computed styles; images must load at the build's sizes, and diagrams must be
+drawn.
 
 Release binaries embed the editor's Cloudflare build for `cfgb deploy-editor`.
 `scripts/editor-archive.sh` builds it with placeholder settings into
