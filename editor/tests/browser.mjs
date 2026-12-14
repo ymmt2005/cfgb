@@ -9,6 +9,18 @@ import { createServer } from "vite";
 import { startLocalEditor } from "../local/server.mjs";
 import { chromium } from "../../renderer/tests/browser/node_modules/playwright/index.mjs";
 
+// A cfgb that prints the given site settings for editor-settings, as cfgb
+// does from cfgb.yaml.
+async function fakeCfgb(repo, settings) {
+  const file = path.join(repo, "fake-cfgb");
+  const output = JSON.stringify(JSON.stringify(settings) + "\n");
+  await writeFile(file, `#!/usr/bin/env node
+if (process.argv.slice(2).join(" ") !== "editor-settings") process.exit(2);
+process.stdout.write(${output});
+`, { mode: 0o755 });
+  return file;
+}
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 const example = process.env.CFGB_EXAMPLE;
 test("pinned Milkdown preserves CFGB articles and edits targeted syntax", async () => {
@@ -309,7 +321,6 @@ test("the built local editor saves to a checkout without provider credentials", 
   t.after(() => rm(repo, { recursive: true, force: true }));
   const article = "src/content/posts/2026/guide/ja.md";
   const source = path.join(repo, article);
-  const indexPath = path.join(repo, "markdown-index.json");
   // The images come next to the edited text, so the review shows them.
   const images = [
     '![Short](./assets/a.svg)',
@@ -332,14 +343,24 @@ test("the built local editor saves to a checkout without provider credentials", 
   await writeFile(path.join(assets, "a.svg.png"), Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=", "base64",
   ));
-  await writeFile(indexPath, JSON.stringify({
+  // cfgb gives the site settings; the editor reads the pages' URLs and the
+  // link cards from the checkout.
+  const cfgb = await fakeCfgb(repo, {
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
-    locales: { ja: { label: "日本語" } },
-    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
-    linkcards: { "https://example.org/": { title: "Example card" } },
-  }));
-  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+    linkcardsDir: "src/data/linkcards", locales: { ja: { label: "日本語" } },
+  });
+  await mkdir(path.join(repo, "src/data/linkcards"), { recursive: true });
+  await writeFile(path.join(repo, "src/data/linkcards/example.json"),
+    JSON.stringify({ url: "https://example.org/", title: "Example card" }));
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
   t.after(() => server.close());
+  // A page written after the editor started has its URL in the next session.
+  const later = "src/content/posts/2026/later/ja.md";
+  await mkdir(path.join(repo, path.dirname(later)), { recursive: true });
+  await writeFile(path.join(repo, later), "---\nslug: later-post\n---\n");
+  const { index } = await (await fetch(server.origin + "/api/session")).json();
+  assert.deepEqual(index.entries[later], { url: "/ja/posts/later-post/", media: "/media/2026/later/" });
+  assert.equal(index.linkcards["https://example.org/"].title, "Example card");
   const unauthorized = await fetch(server.origin + "/api/save", {
     method: "POST", headers: { Origin: "https://elsewhere.invalid", "Content-Type": "application/json" }, body: "{}",
   });
@@ -421,7 +442,6 @@ test("the topic picker edits article topics and adds new topics to the topics fi
   t.after(() => rm(repo, { recursive: true, force: true }));
   const article = "src/content/posts/2026/guide/ja.md";
   const topicsFile = "src/data/topics.yaml";
-  const indexPath = path.join(repo, "markdown-index.json");
   const articleText = (topics) => "---\ntitle: Guide\n" + topics + "lead: >-\n  A lead that\n  spans lines.\n---\n\nBody\n";
   // The build reads the names 2024 and true as strings.
   const topicsText = "# Topic names\ngo:\n  ja: Go言語\n  en: Go\nprotobuf:\n  ja: プロトコルバッファ\ny2024:\n  ja: 2024\nflag:\n  ja: true\n";
@@ -429,13 +449,11 @@ test("the topic picker edits article topics and adds new topics to the topics fi
   await mkdir(path.join(repo, "src/data"), { recursive: true });
   await writeFile(path.join(repo, article), articleText("topics:\n- go\n"));
   await writeFile(path.join(repo, topicsFile), topicsText);
-  await writeFile(indexPath, JSON.stringify({
+  const cfgb = await fakeCfgb(repo, {
     schemaVersion: 1, contentRoot: "src/content", topicsFile, baseUrl: "https://example.invalid",
     locales: { ja: { label: "日本語" }, en: { label: "English" } },
-    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
-    linkcards: {},
-  }));
-  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
@@ -443,9 +461,11 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
+    const guide = page.getByRole("button", { name: /^guide/ });
+    await guide.waitFor();
     // The topics file is not a page.
     assert.equal(await page.locator("#pages button").count(), 1);
-    await page.getByRole("button", { name: /^guide/ }).click();
+    await guide.click();
     const topics = page.getByRole("group", { name: "Topics" });
     const chips = topics.getByRole("listitem");
     await chips.filter({ hasText: "Go言語" }).waitFor();
@@ -574,7 +594,6 @@ test("the settings form and the title and lead rewrite only their front matter f
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-fields-browser-"));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const article = "src/content/posts/2026/guide/ja.md";
-  const indexPath = path.join(repo, "markdown-index.json");
   await mkdir(path.join(repo, "src/content/posts/2026/guide"), { recursive: true });
   await writeFile(path.join(repo, article), [
     "---", "title: Guide # shown in lists", "slug: guide", "# When it first appeared", 'publishedAt: "2026-09-19T13:12:40+09:00"',
@@ -584,13 +603,11 @@ test("the settings form and the title and lead rewrite only their front matter f
   await writeFile(path.join(repo, "src/content/posts/2025/old/en.md"), "---\ntitle: Old\n---\n\nOld text\n");
   await mkdir(path.join(repo, "src/content/home"), { recursive: true });
   await writeFile(path.join(repo, "src/content/home/ja.md"), "Home text\n");
-  await writeFile(indexPath, JSON.stringify({
+  const cfgb = await fakeCfgb(repo, {
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
     locales: { ja: { label: "日本語" }, en: { label: "English" } },
-    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
-    linkcards: {},
-  }));
-  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
@@ -845,15 +862,13 @@ test("the review notes what the rendered view cannot show", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-review-notes-browser-"));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const article = "src/content/posts/2026/guide/en.md";
-  const indexPath = path.join(repo, "markdown-index.json");
   await mkdir(path.join(repo, path.dirname(article)), { recursive: true });
   await writeFile(path.join(repo, article), "---\ntitle: Guide\n---\n\nBody\n\n![Missing](./assets/missing.png)\n\n```mermaid\nflowchart LR\n  accTitle: Steps\n  A --> B\n```\n");
-  await writeFile(indexPath, JSON.stringify({
+  const cfgb = await fakeCfgb(repo, {
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
     locales: { en: { label: "English" }, ja: { label: "日本語" } },
-    entries: { [article]: { url: "/en/posts/guide/", media: "/media/2026/guide/" } }, linkcards: {},
-  }));
-  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
@@ -887,16 +902,15 @@ test("the review notes what the rendered view cannot show", async (t) => {
 test("the preview window follows the editor across a reload", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-preview-browser-"));
   t.after(() => rm(repo, { recursive: true, force: true }));
-  const indexPath = path.join(repo, "markdown-index.json");
   for (const [file, text] of [["home/en.md", "Home text"], ["home/ja.md", "ホーム"], ["pages/about/en.md", "About text"]]) {
     await mkdir(path.dirname(path.join(repo, "src/content", file)), { recursive: true });
     await writeFile(path.join(repo, "src/content", file), text + "\n");
   }
-  await writeFile(indexPath, JSON.stringify({
+  const cfgb = await fakeCfgb(repo, {
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
-    locales: { en: { label: "English" }, ja: { label: "日本語" } }, entries: {}, linkcards: {},
-  }));
-  const server = await startLocalEditor({ repo, indexPath, port: 0 });
+    locales: { en: { label: "English" }, ja: { label: "日本語" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
   try {
@@ -989,4 +1003,17 @@ test("the preview window follows the editor across a reload", async (t) => {
   } finally {
     await browser.close();
   }
+});
+
+test("the local editor reports why it has no site settings", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-settings-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await assert.rejects(startLocalEditor({ repo, cfgb: path.join(repo, "missing"), port: 0 }),
+    /missing not found\. Install cfgb or pass --cfgb PATH\./);
+  const failing = path.join(repo, "failing-cfgb");
+  await writeFile(failing, "#!/usr/bin/env node\nprocess.stderr.write('cfgb.yaml not found\\n');\nprocess.exit(2);\n", { mode: 0o755 });
+  await assert.rejects(startLocalEditor({ repo, cfgb: failing, port: 0 }),
+    /cfgb editor-settings failed: cfgb\.yaml not found/);
+  const cfgb = await fakeCfgb(repo, { schemaVersion: 2 });
+  await assert.rejects(startLocalEditor({ repo, cfgb, port: 0 }), /cannot read; use the CFGB release of this editor/);
 });

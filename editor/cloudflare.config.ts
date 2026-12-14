@@ -27,6 +27,8 @@ export default defineConfig({
       CFGB_BASE_BRANCH: bindings.text(process.env.CFGB_BASE_BRANCH || "main"),
       CFGB_APP_ID: bindings.text(setting("CFGB_APP_ID")),
       CFGB_INSTALLATION_ID: bindings.text(setting("CFGB_INSTALLATION_ID")),
+      // The site settings from cfgb.yaml, as JSON.
+      CFGB_SITE: bindings.text(setting("CFGB_SITE")),
       CFGB_APP_PRIVATE_KEY: bindings.secret(),
     },
   },

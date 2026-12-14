@@ -185,6 +185,28 @@ export function now(date = new Date()) {
 const display = (value) => value === undefined ? undefined : typeof value === "string" ? value
   : Array.isArray(value) && value.every((item) => typeof item === "string") ? value.join(", ") : JSON.stringify(value);
 
+// The front matter with its scalars as text, as cfgb build reads the settings:
+// a plain null, such as `lead: ~`, is empty text. Null when it is not YAML the
+// editor can read.
+function textDocument(yaml) {
+  const doc = frontMatter(yaml ?? "", { schema: "failsafe" });
+  if (!doc) return null;
+  visit(doc, {
+    Scalar(place, node) {
+      if (place !== "key" && node.type === "PLAIN" && /^(?:~|null|Null|NULL)$/.test(node.source)) node.value = "";
+    },
+  });
+  return doc;
+}
+
+// The article's slug as cfgb build reads it, or "" when the front matter has
+// no slug the editor can read.
+export function readSlug(yaml) {
+  const doc = textDocument(yaml);
+  const slug = doc && isMap(doc.contents) ? doc.contents.get("slug") : undefined;
+  return typeof slug === "string" ? slug : "";
+}
+
 // The front matter entries that differ, by key in their new order, then the
 // removed ones. Null when either side is not YAML the editor can read.
 // Scalars are compared as text, as cfgb build reads the settings, so
@@ -192,16 +214,9 @@ const display = (value) => value === undefined ? undefined : typeof value === "s
 // a plain null, such as `lead: ~`, is empty text, unlike `lead: "null"`.
 // Values that would look the same in a table, or empty, are shown as JSON.
 export function fieldChanges(beforeYAML, afterYAML) {
-  const beforeDoc = frontMatter(beforeYAML ?? "", { schema: "failsafe" });
-  const afterDoc = frontMatter(afterYAML ?? "", { schema: "failsafe" });
+  const beforeDoc = textDocument(beforeYAML);
+  const afterDoc = textDocument(afterYAML);
   if (!beforeDoc || !afterDoc) return null;
-  for (const doc of [beforeDoc, afterDoc]) {
-    visit(doc, {
-      Scalar(place, node) {
-        if (place !== "key" && node.type === "PLAIN" && /^(?:~|null|Null|NULL)$/.test(node.source)) node.value = "";
-      },
-    });
-  }
   const before = beforeDoc.toJS() ?? {};
   const after = afterDoc.toJS() ?? {};
   const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])];

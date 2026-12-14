@@ -46,14 +46,16 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
   const ja = "src/content/posts/2026/Guide/ja.md";
   const en = "src/content/posts/2026/Guide/en.md";
   const image = "src/content/posts/2026/Guide/assets/a.png";
-  const index = {
-    schemaVersion: 1, contentRoot: "src/content", locales: { ja: {}, en: {} },
-    entries: { [ja]: { url: "/ja/posts/guide/" } },
+  const card = "src/data/linkcards/example.json";
+  const site = {
+    schemaVersion: 1, cfgbVersion: "v1.2.3", baseUrl: "https://example.invalid/", contentRoot: "src/content",
+    linkcardsDir: "src/data/linkcards", locales: { ja: {}, en: {} },
   };
   const env = {
-    CFGB_BASE_BRANCH: "release",
-    ASSETS: { fetch: (url) => String(url).endsWith("/markdown-index.json") ? Response.json(index) : new Response("editor") },
+    CFGB_BASE_BRANCH: "release", CFGB_SITE: JSON.stringify(site),
+    ASSETS: { fetch: () => new Response("editor") },
   };
+  const texts = new Map([["article-sha", "---\nslug: guide\n---\nこんにちは"], ["card-sha", '{"url":"https://example.org/","title":"Example"}']]);
   const refs = new Map([["release", head], ["edit/20260101-000000-Older", head]]);
   const saves = [];
   const pulls = [];
@@ -71,8 +73,14 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
           assert.equal(prefix, "edit/");
           return [...refs.keys()].filter((name) => name.startsWith(prefix));
         },
-        async tree() { return new Map([[ja, { path: ja, type: "blob", mode: "100755", sha: "article-sha" }]]); },
+        async tree() {
+          return new Map([
+            [ja, { path: ja, type: "blob", mode: "100755", sha: "article-sha" }],
+            [card, { path: card, type: "blob", mode: "100644", sha: "card-sha" }],
+          ]);
+        },
         async blob() { return { content: Buffer.from("こんにちは").toString("base64") }; },
+        async texts(shas) { return shas.map((sha) => texts.get(sha)); },
         async save(branch, expected, changes, message, create) {
           if (create ? refs.has(branch) : expected !== refs.get(branch)) throw new GitHubError(409, "moved");
           saves.push({ branch, expected, changes, message, create });
@@ -101,6 +109,10 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
   assert.equal(session.branch, null);
   assert.deepEqual(session.drafts, ["edit/20260101-000000-Older"]);
   assert.deepEqual(session.files, [{ path: ja, kind: "article" }]);
+  // The index comes from the commit: the article's slug and the link cards.
+  assert.deepEqual({ ...session.index.entries }, { [ja]: { url: "/ja/posts/guide/", media: "/media/2026/Guide/" } });
+  assert.deepEqual(Object.keys(session.index.linkcards), ["https://example.org/"]);
+  assert.equal(session.index.cfgbVersion, "v1.2.3");
   for (const name of ["release", "main", "edit/", "edit/missing"])
     assert.equal((await request("/api/session?" + new URLSearchParams({ draft: name }))).status, 404);
   assert.equal((await (await request("/api/file?" + new URLSearchParams({ head, path: ja }))).json()).text, "こんにちは");
@@ -299,10 +311,8 @@ test("Worker lists and saves the topics file but no other data file", async () =
   const head = "a".repeat(40);
   const ja = "src/content/posts/2026/Guide/ja.md";
   const topics = "src/data/topics.yaml";
-  const index = {
-    schemaVersion: 1, contentRoot: "src/content", topicsFile: topics, locales: { ja: {} }, entries: {},
-  };
-  const env = { ASSETS: { fetch: () => Response.json(index) } };
+  const site = { schemaVersion: 1, contentRoot: "src/content", topicsFile: topics, locales: { ja: {} } };
+  const env = { CFGB_SITE: JSON.stringify(site) };
   const saves = [];
   const blob = (path) => ({ path, type: "blob", mode: "100644", sha: path });
   let tree = new Map([ja, topics, "src/data/linkcards/a.json"].map((path) => [path, blob(path)]));
@@ -314,6 +324,7 @@ test("Worker lists and saves the topics file but no other data file", async () =
         async branches() { return []; },
         async tree() { return tree; },
         async blob(sha) { return { content: Buffer.from(sha === topics ? "go:\n  ja: Go\n" : "x").toString("base64") }; },
+        async texts(shas) { return shas.map(() => "---\nslug: guide\n---\n"); },
         async save(branch, expected, changes) { saves.push({ branch, changes }); return "b".repeat(40); },
       };
     },
@@ -344,4 +355,39 @@ test("Worker lists and saves the topics file but no other data file", async () =
     assert.equal((await save([change(link === "src/content/posts" ? ja : topics)])).status, 400, link);
   }
   assert.equal(saves.length, 2);
+});
+
+test("blob texts come from GraphQL a hundred at a time", async () => {
+  const { connectRepository } = await import("../src/github.mjs");
+  const shas = Array.from({ length: 150 }, (_, i) => i.toString(16).padStart(40, "c"));
+  const queries = [];
+  const send = async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === tokenPath) return Response.json({ token: "scoped-installation-token" });
+    assert.equal(path, "/graphql");
+    const { query, variables } = JSON.parse(options.body);
+    assert.deepEqual(variables, { owner: "example", name: "texts-blog" });
+    const asked = [...query.matchAll(/(b\d+): object\(oid: "([0-9a-f]+)"\)/g)];
+    queries.push(asked.length);
+    return Response.json({ data: { repository: Object.fromEntries(asked.map(([, alias, sha]) =>
+      [alias, sha === shas[1] ? { text: null, isTruncated: false } : { text: "text " + sha, isTruncated: sha === shas[2] }])) } });
+  };
+  const repo = await connectRepository(appEnv("example/texts-blog"), send);
+  const texts = await repo.texts([...shas, shas[0]]);
+  assert.deepEqual(queries, [100, 50]);
+  assert.equal(texts[0], "text " + shas[0]);
+  assert.equal(texts.at(-1), texts[0]);
+  // Binary and truncated blobs have no text.
+  assert.equal(texts[1], undefined);
+  assert.equal(texts[2], undefined);
+  await assert.rejects(repo.texts(['x") { id } evil: object(oid: "y']));
+});
+
+test("a GraphQL error fails the read", async () => {
+  const { connectRepository, GitHubError } = await import("../src/github.mjs");
+  const send = async (url) => new URL(url).pathname === tokenPath
+    ? Response.json({ token: "scoped-installation-token" })
+    : Response.json({ data: { repository: null }, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED" }] });
+  const repo = await connectRepository(appEnv("example/texts-blog"), send);
+  await assert.rejects(repo.texts(["c".repeat(40)]), (error) => error instanceof GitHubError && error.status === 502);
 });

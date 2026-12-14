@@ -18,6 +18,7 @@ import { sourceDiff } from "./sourcediff.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
+import { postUrl } from "../../renderer/src/markdown/site-index.mjs";
 
 const $ = (id) => document.getElementById(id);
 let session, groups, group, locale, editing, code, initial, originalBody, originalSource, newTranslationTemplate, sourceMode = false;
@@ -280,7 +281,7 @@ function drawFields({ keep } = {}) {
     ? "Edit the title or lead in the front matter YAML." : "";
   $("slug-prefix").textContent = `/${locale}/posts/`;
   const slug = fields?.slug;
-  $("address").textContent = slug ? `/${locale}/posts/${slug}/` : session.index.entries[file()]?.url ?? "";
+  $("address").textContent = slug ? postUrl(locale, slug) : session.index.entries[file()]?.url ?? "";
   countLead();
 }
 
@@ -437,7 +438,7 @@ async function sendPreview() {
   if (previewSent && Object.entries(key).every(([name, value]) => previewSent[name] === value)) return;
   const { body } = splitArticle(text, isArticle());
   const notes = [];
-  if (!Object.hasOwn(session.index.entries, path)) notes.push("Draft path missing from the last build index.");
+  if (!Object.hasOwn(session.index.entries, path)) notes.push("This page has no URL in the loaded commit. Links to it resolve after it is saved, with a slug for an article, and changed files are reloaded.");
   if (__CFGB_PIPELINE_VERSION__ !== session.index.cfgbVersion) notes.push("Editor and build use different CFGB versions.");
   const { html, diagnostics } = await renderBody(body, {
     index: session.index, source: path, head: session.head, draftAssets: assets,

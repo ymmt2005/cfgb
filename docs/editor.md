@@ -106,35 +106,42 @@ including link cards and Mermaid diagrams. Page layout, image processing and cod
 highlighting differ from the published site; the draft's
 [private preview](cloudflare.md#private-previews) shows the exact result.
 
+Links to other pages use the URLs of the commit the editor loaded: a page you
+create gets one after you save it and reload changed files. The editor reads a
+slug as written, while the build reads an unquoted slug that YAML takes for a
+number, such as `007` or `1.0`, as that number (`7`, `1`), so quote such a
+slug. Articles and link cards behind symlinks have no URL or card in the
+preview.
+
 ## Running locally
 
 Use the Node.js and npm versions that
 [`cfgb build`](building.md#running-a-build) needs, and CFGB built from the same
-revision as the editor. The editor reads the routes, link cards and
-topics file location from a build of your blog. From a CFGB checkout:
+revision as the editor. The editor gets the site settings from your blog's
+`cfgb.yaml`, such as the languages and the content and topics file locations,
+by running `cfgb editor-settings` in the checkout. From a CFGB checkout:
 
 ```sh
 go build -o /tmp/cfgb ./cmd/cfgb
-(cd /path/to/blog && /tmp/cfgb build --out dist)
 npm --prefix renderer ci
 npm --prefix editor ci
 npm --prefix editor run build:local
-npm --prefix editor run local -- --repo /path/to/blog
+npm --prefix editor run local -- --repo /path/to/blog --cfgb /tmp/cfgb
 ```
 
-Open <http://127.0.0.1:5173/>. `--port PORT` chooses another port. The server
-listens only on the local machine.
+Open <http://127.0.0.1:5173/>. Without `--cfgb PATH`, the editor runs the
+`cfgb` on your `PATH`. `--config FILE`, relative to the checkout, selects
+another configuration file, and `--port PORT` another port. The server listens
+only on the local machine.
 
 Choose a page, edit it, then select **Review changes** and **Save to checkout**.
 The editor writes the Markdown and images into the checkout; review them with
 Git and commit when ready. If a file changed on disk meanwhile, the editor asks
 you to reload the comparison base and review again.
 
-The editor reads `dist/markdown-index.json` in the checkout.
-`--index /absolute/path/to/markdown-index.json` names another file. Rebuild the
-blog and restart the editor after changing slugs, languages or other settings.
-An index built by an older CFGB has no topics file location, and the editor then
-hides the topic picker.
+Restart the editor after changing `cfgb.yaml`. The pages' URLs and the link
+cards are read from the checkout each time the editor loads, so new articles
+and slugs need no restart.
 
 ## Drafts on Cloudflare
 
@@ -165,8 +172,15 @@ You need:
   every request. Its `workers.dev` and preview URLs are disabled.
 - A GitHub App with **Contents** and **Pull requests** read and write
   permissions, installed on the blog repository only.
-- `markdown-index.json` from a build of the blog, by CFGB from the same
-  revision as the editor. Redeploy with a fresh copy when routes change.
+- CFGB from the same revision as the editor, whose `cfgb editor-settings`
+  gives the site settings from the blog's `cfgb.yaml`. Redeploy after changing
+  `cfgb.yaml`. The editor reads the pages' URLs and the link cards from the
+  repository at the commit it edits, so new articles need no redeploy.
+
+To list the URLs, the Worker reads the front matter of every article it has
+not read since it started. On the Workers Free plan, which allows 10 ms of CPU
+time a request, loading a blog of more than about a hundred articles can fail;
+use the Paid plan for such a blog.
 
 Keep the deployment settings outside the CFGB checkout, for example as
 `NAME=value` lines in `~/.config/cfgb/editor.env`:
@@ -195,9 +209,9 @@ the CFGB checkout with the editor's pinned Cloudflare CLI:
 ```sh
 npm --prefix renderer ci
 npm --prefix editor ci
-mkdir -p editor/public
-cp /path/to/blog/dist/markdown-index.json editor/public/
 set -a; . ~/.config/cfgb/editor.env; set +a
+CFGB_SITE="$(cd /path/to/blog && /tmp/cfgb editor-settings)"
+export CFGB_SITE
 cd editor
 npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.json
 ```

@@ -74,7 +74,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview, import hatena inventory)")
+			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview, editor-settings, import hatena inventory)")
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
@@ -163,6 +163,17 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 	previewCmd.Flags().StringVar(&previewFrom, "from", "", "existing build artifact, relative to the working directory")
 	previewCmd.Flags().BoolVar(&previewDryRun, "dry-run", false, "inspect Access and validate locally without changing Cloudflare")
 	root.AddCommand(previewCmd)
+	root.AddCommand(&cobra.Command{
+		Use: "editor-settings", Short: "Print the site settings that the browser editor reads, as JSON",
+		Version: version.Version, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := os.Getwd()
+			if err != nil {
+				return &build.ExitError{Code: 3, Err: err}
+			}
+			return build.EditorSettings(dir, configPath, cmd.OutOrStdout())
+		},
+	})
 	root.AddCommand(newImportCommand(&configPath))
 	return root
 }

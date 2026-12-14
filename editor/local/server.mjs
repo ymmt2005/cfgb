@@ -1,9 +1,11 @@
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetResponse, contentPath, readText } from "../src/content.mjs";
+import { factsFromTexts, siteIndex, siteSettings } from "../src/site-index.mjs";
 import { LocalError, localFiles } from "./files.mjs";
 
 const host = "127.0.0.1";
@@ -38,7 +40,20 @@ async function serveAsset(pathname, directory) {
   }
 }
 
-export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
+// The site settings from the checkout's cfgb.yaml, by cfgb editor-settings.
+function editorSettings(cfgb, repo, config) {
+  const args = ["editor-settings", ...(config ? ["--config", config] : [])];
+  return new Promise((resolve, reject) => {
+    execFile(cfgb, args, { cwd: repo, encoding: "utf8" }, (error, stdout, stderr) => {
+      if (error?.code === "ENOENT")
+        reject(new Error(`${cfgb} not found. Install cfgb or pass --cfgb PATH.`, { cause: error }));
+      else if (error) reject(new Error(`cfgb editor-settings failed: ${stderr.trim() || error.message}`, { cause: error }));
+      else resolve(stdout);
+    });
+  });
+}
+
+export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 5173 }) {
   try {
     for (const page of PAGES.values()) {
       if (!(await stat(path.join(builtAssets, page))).isFile())
@@ -49,16 +64,16 @@ export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
     throw new Error("Build the editor first with npm --prefix editor run build:local.", { cause: error });
   }
 
-  let index;
+  // The site settings come from cfgb.yaml; the pages' URLs and the link cards
+  // are read from the checkout for each session.
+  const settingsText = await editorSettings(cfgb, repo, config);
+  let site;
   try {
-    index = JSON.parse(await readFile(indexPath, "utf8"));
+    site = siteSettings(settingsText);
   } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    throw new Error(`Markdown index missing at ${indexPath}. Build the blog or pass --index FILE.`, { cause: error });
+    throw new Error("cfgb editor-settings printed settings that this editor cannot read; use the CFGB release of this editor.", { cause: error });
   }
-  if (index?.schemaVersion !== 1 || !index.entries || !index.locales)
-    throw new Error("Use markdown-index.json from a compatible CFGB build.");
-  const files = await localFiles(repo, index);
+  const files = await localFiles(repo, site);
   await files.list();
 
   let origin;
@@ -67,12 +82,15 @@ export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
       return json({ error: "Use the editor's loopback URL." }, 403);
     const url = new URL(origin + request.url);
     if (request.method === "GET") {
-      if (url.pathname === "/api/session") return json({
-        mode: "local", branch: "Local checkout", index, files: await files.list(),
-      });
+      if (url.pathname === "/api/session") {
+        const list = await files.list();
+        const pages = list.filter(({ kind }) => kind === "article" || kind === "prose");
+        const index = await siteIndex(site, pages, await files.linkcards(), factsFromTexts(site, files.texts));
+        return json({ mode: "local", branch: "Local checkout", index, files: list });
+      }
       if (url.pathname === "/api/file" || url.pathname === "/api/asset") {
         const relative = url.searchParams.get("path");
-        const kind = contentPath(relative, index);
+        const kind = contentPath(relative, site);
         const asset = url.pathname === "/api/asset";
         if (!kind || (kind === "asset") !== asset) return json({ error: "File not found." }, 404);
         const { bytes, revision } = await files.read(relative);
@@ -134,13 +152,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const { values } = parseArgs({ options: {
       repo: { type: "string" },
-      index: { type: "string" },
+      cfgb: { type: "string", default: "cfgb" },
+      config: { type: "string" },
       port: { type: "string", default: "5173" },
     } });
     if (!values.repo || !/^\d+$/.test(values.port) || Number(values.port) > 65535)
-      throw new Error("Usage: npm run local -- --repo DIR [--index FILE] [--port PORT]");
-    const indexPath = values.index ?? path.join(values.repo, "dist", "markdown-index.json");
-    const { origin } = await startLocalEditor({ repo: values.repo, indexPath, port: Number(values.port) });
+      throw new Error("Usage: npm run local -- --repo DIR [--cfgb PATH] [--config FILE] [--port PORT]");
+    const { origin } = await startLocalEditor({
+      repo: values.repo, cfgb: values.cfgb, config: values.config, port: Number(values.port),
+    });
     console.log(`CFGB Editor is listening at ${origin}/`);
   } catch (error) {
     console.error(error.message);

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { domainToUnicode } from "node:url";
 import catalog from "./locales.json" with { type: "json" };
-import { cardKey, createSiteIndex } from "../markdown/site-index.mjs";
+import { cardKey, createSiteIndex, postUrl } from "../markdown/site-index.mjs";
 import { localeEntry } from "./dates.mjs";
 export { absolute, basePath, sitePath } from "../markdown/site-path.mjs";
 export { formatDate } from "./dates.mjs";
@@ -55,7 +55,7 @@ function normalizePost(post) {
     lead: data.lead || "",
     ogImage: data.ogImage || "",
     aliases: data.aliases || [],
-    url: `/${post.locale}/posts/${data.slug}/`,
+    url: postUrl(post.locale, data.slug),
   };
 }
 

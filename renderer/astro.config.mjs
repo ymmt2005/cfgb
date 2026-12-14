@@ -155,12 +155,6 @@ function fallbackPages(corpus) {
             JSON.stringify([...corpus.routes].sort(), null, 2),
           );
         }
-        if (process.env.CFGB_MARKDOWN_INDEX_OUT) {
-          writeFileSync(
-            process.env.CFGB_MARKDOWN_INDEX_OUT,
-            JSON.stringify(corpus.markdownIndex, null, 2) + "\n",
-          );
-        }
         writeFileSync(path.join(root, "_headers"), headers());
         writeFileSync(
           path.join(root, "_redirects"),

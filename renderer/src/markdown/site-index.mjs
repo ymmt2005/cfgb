@@ -1,6 +1,11 @@
 import { assetPath, encodePath, resolveSource, splitUrl } from "./paths.mjs";
 import { sitePath } from "./site-path.mjs";
 
+// The site path of an article's page in one language.
+export function postUrl(locale, slug) {
+  return `/${locale}/posts/${slug}/`;
+}
+
 export function cardKey(url) {
   return url.trim().split("#")[0];
 }
@@ -70,7 +75,7 @@ export function contentUrls(index, mapAsset = ({ route }) => route, onUnresolved
       const target = entryFor(decoded.startsWith("/") ? decoded : resolveSource(source, decoded));
       // Prose did not participate in relative Markdown article resolution.
       if (target?.url && !target.kind) return sitePath(index, target.url) + suffix;
-      onUnresolvedLink?.({ source, url, message: `Approximate link: ${url} is missing from the last build index.` });
+      onUnresolvedLink?.({ source, url, message: `Approximate link: ${url} is not a page with a URL in the loaded commit.` });
       return url;
     },
   };

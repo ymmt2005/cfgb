@@ -189,8 +189,7 @@ func Run(opts Options) (err error) {
 	if err := installDependencies(rendererDir, opts.Stdout, opts.Stderr); err != nil {
 		return err
 	}
-	markdownIndexPath := filepath.Join(workspace, "markdown-index.json")
-	env := []string{"CFGB_SITE_JSON=" + sitePath, "CFGB_ROUTES_OUT=" + routesPath, "CFGB_MARKDOWN_INDEX_OUT=" + markdownIndexPath}
+	env := []string{"CFGB_SITE_JSON=" + sitePath, "CFGB_ROUTES_OUT=" + routesPath}
 	if _, err := fmt.Fprintln(opts.Stdout, "rendering"); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("write build progress: %w", err)}
 	}
@@ -214,7 +213,7 @@ func Run(opts Options) (err error) {
 	if err != nil {
 		return &ExitError{Code: 3, Err: err}
 	}
-	if err := deliver(out, filepath.Join(rendererDir, "dist"), source, manifest, markdownIndexPath); err != nil {
+	if err := deliver(out, filepath.Join(rendererDir, "dist"), source, manifest); err != nil {
 		return &ExitError{Code: 3, Err: err}
 	}
 	built = true
@@ -814,29 +813,56 @@ func readRootDir(root *os.Root, name string) (entries []fs.DirEntry, err error) 
 	return file.ReadDir(-1)
 }
 
-func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkcardsDir, metadataFile, siteImage string, static bool) error {
-	locales := map[string]localeJSON{}
+// editorSiteJSON is the part of the site settings that the browser editor
+// reads, as cfgb editor-settings prints it.
+type editorSiteJSON struct {
+	SchemaVersion int                   `json:"schemaVersion"`
+	CFGBVersion   string                `json:"cfgbVersion"`
+	BaseURL       string                `json:"baseUrl"`
+	ContentRoot   string                `json:"contentRoot"`
+	TopicsFile    string                `json:"topicsFile"`
+	LinkcardsDir  string                `json:"linkcardsDir"`
+	Locales       map[string]localeJSON `json:"locales"`
+}
+
+// editorSite returns the browser editor's site settings from cfg: the
+// repository paths of the content, topics file and link cards, the languages
+// and the site's address.
+func editorSite(cfg *config.File) (editorSiteJSON, error) {
+	site := editorSiteJSON{SchemaVersion: 1, CFGBVersion: version.Version, BaseURL: cfg.Site.BaseURL, Locales: map[string]localeJSON{}}
 	for locale, item := range cfg.Locales {
-		locales[locale] = localeJSON{Label: item.Label, Title: item.Title}
+		site.Locales[locale] = localeJSON{Label: item.Label, Title: item.Title}
 	}
-	repositoryContentRoot, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Root)
-	if err != nil {
-		return err
+	for _, path := range []struct {
+		dest  *string
+		value string
+	}{
+		{&site.ContentRoot, cfg.Content.Root}, {&site.TopicsFile, cfg.Content.Topics}, {&site.LinkcardsDir, cfg.Content.Linkcards},
+	} {
+		rel, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), path.value)
+		if err != nil {
+			return site, err
+		}
+		*path.dest = rel
 	}
-	repositoryTopicsFile, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Topics)
+	return site, nil
+}
+
+func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkcardsDir, metadataFile, siteImage string, static bool) error {
+	repository, err := editorSite(cfg)
 	if err != nil {
 		return err
 	}
 	raw, err := json.Marshal(siteJSON{
-		RepositoryContentRoot: repositoryContentRoot,
-		RepositoryTopicsFile:  repositoryTopicsFile,
+		RepositoryContentRoot: repository.ContentRoot,
+		RepositoryTopicsFile:  repository.TopicsFile,
 		CFGBVersion:           version.Version,
 		Title:                 cfg.Site.Title,
 		Image:                 siteImage,
 		Static:                static,
 		BaseURL:               cfg.Site.BaseURL,
 		DefaultLocale:         cfg.Site.DefaultLocale,
-		Locales:               locales,
+		Locales:               repository.Locales,
 		ContentRoot:           contentRoot,
 		TopicsFile:            topicsFile,
 		LinkcardsDir:          linkcardsDir,
@@ -917,11 +943,11 @@ func resetOutput(out string) error {
 // deliver writes the complete artifact under the staging directory created by
 // resetOutput, then promotes the site, Worker and build metadata. It does
 // not remove <out> and does not touch a sibling <out>.tmp.
-func deliver(out, dist string, workerSource, manifest []byte, markdownIndexPath string) error {
-	return stageOutput(out, dist, workerSource, manifest, markdownIndexPath)
+func deliver(out, dist string, workerSource, manifest []byte) error {
+	return stageOutput(out, dist, workerSource, manifest)
 }
 
-func stageOutput(out, dist string, workerSource, manifest []byte, markdownIndexPath string) (err error) {
+func stageOutput(out, dist string, workerSource, manifest []byte) (err error) {
 	root, err := os.OpenRoot(out)
 	if err != nil {
 		return err
@@ -940,13 +966,6 @@ func stageOutput(out, dist string, workerSource, manifest []byte, markdownIndexP
 		return err
 	}
 	writeErr := writeStaged(staging, dist, workerSource, manifest)
-	if writeErr == nil {
-		var data []byte
-		data, writeErr = os.ReadFile(markdownIndexPath)
-		if writeErr == nil {
-			writeErr = staging.WriteFile("markdown-index.json", data, 0o644)
-		}
-	}
 	writeErr = errors.Join(writeErr, staging.Close())
 	if writeErr != nil {
 		return writeErr
@@ -955,9 +974,6 @@ func stageOutput(out, dist string, workerSource, manifest []byte, markdownIndexP
 		return err
 	}
 	if err := root.Rename(".tmp/worker", "worker"); err != nil {
-		return err
-	}
-	if err := root.Rename(".tmp/markdown-index.json", "markdown-index.json"); err != nil {
 		return err
 	}
 	if err := root.Rename(".tmp/build-manifest.json", "build-manifest.json"); err != nil {
