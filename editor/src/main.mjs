@@ -247,6 +247,20 @@ async function open(lang, { remember = true } = {}) {
 // and each edit rewrites only its field there.
 const hasSettings = () => !sourceMode && Boolean(initial?.opening) && isArticle();
 const TEXT_FIELDS = { title: "title-field", lead: "lead-field", slug: "slug", ogImage: "og-image" };
+// The title is a heading edited in place; the other text fields are inputs.
+const inPlace = (element) => element.hasAttribute("contenteditable");
+const textOf = (element) => inPlace(element) ? element.textContent : element.value;
+function setText(element, text) {
+  if (inPlace(element)) element.textContent = text;
+  else element.value = text;
+}
+function enable(element, enabled) {
+  if (!inPlace(element)) element.disabled = !enabled;
+  else {
+    element.contentEditable = enabled ? "plaintext-only" : "false";
+    element.setAttribute("aria-disabled", String(!enabled));
+  }
+}
 const TIME_FIELDS = { publishedAt: "published", updatedAt: "updated" };
 
 function drawFields({ keep } = {}) {
@@ -258,11 +272,11 @@ function drawFields({ keep } = {}) {
         : !initial?.opening ? "This article has no front matter." : "";
   if (!shown) return;
   const fields = readFields($("yaml").value);
-  const set = (id, value) => { if ($(id) !== keep) $(id).value = value ?? ""; };
+  const set = (id, value) => { if ($(id) !== keep) setText($(id), value ?? ""); };
   const unreadable = [];
   for (const [key, id] of Object.entries(TEXT_FIELDS)) {
     const value = fields?.[key];
-    $(id).disabled = value === null || value === undefined;
+    enable($(id), value !== null && value !== undefined);
     if (fields && value === null) unreadable.push(key);
     set(id, value);
   }
@@ -659,11 +673,14 @@ for (const [key, id] of Object.entries(TEXT_FIELDS)) {
   let typed = false;
   $(id).addEventListener("input", () => {
     typed = true;
-    if ($(id).value) changeField(key, $(id).value, { keep: $(id) });
+    const text = textOf($(id));
+    // An emptied title holds no stray line break, so its placeholder shows.
+    if (!text && inPlace($(id))) $(id).replaceChildren();
+    if (text) changeField(key, text, { keep: $(id) });
     else countLead();
   });
   $(id).addEventListener("blur", () => {
-    if (typed && !$(id).value) changeField(key, "");
+    if (typed && !textOf($(id))) changeField(key, "");
     typed = false;
   });
 }
