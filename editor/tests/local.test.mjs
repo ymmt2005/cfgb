@@ -47,3 +47,14 @@ test("local saves preserve external edits and keep writes inside the content che
   await assert.rejects(files.save([{ path: linked, content: "", encoding: "base64", revision: null }]), { status: 400 });
   assert.equal(await readFile(path.join(repo, outsideScope), "utf-8"), "keep");
 });
+
+test("local link cards may be at the repository root", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-local-cards-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await mkdir(path.join(repo, "src"), { recursive: true });
+  await writeFile(path.join(repo, "card.json"), '{"url":"https://example.org/"}');
+  await writeFile(path.join(repo, "src/other.json"), "{}");
+  const files = await localFiles(repo, { contentRoot: "src", linkcardsDir: ".", locales: { ja: {} } });
+  assert.deepEqual(await files.linkcards(), ["card.json"]);
+  assert.deepEqual(await files.texts(["card.json"]), ['{"url":"https://example.org/"}']);
+});

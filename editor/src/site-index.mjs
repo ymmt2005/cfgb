@@ -16,11 +16,19 @@ export function siteSettings(json) {
 }
 
 // The link-card files: JSON files directly in the link-card directory, as
-// cfgb build reads them.
+// cfgb build reads them. The directory "." is the repository root.
 export function linkcardFile(path, settings) {
+  const prefix = linkcardPrefix(settings);
+  return prefix !== undefined && validPath(path) && path.startsWith(prefix) &&
+    path.endsWith(".json") && !path.slice(prefix.length).includes("/");
+}
+
+// The repository path prefix of the link-card files, or undefined without a
+// usable link-card directory.
+export function linkcardPrefix(settings) {
   const dir = settings.linkcardsDir;
-  return validPath(dir) && validPath(path) && path.startsWith(dir + "/") &&
-    path.endsWith(".json") && !path.slice(dir.length + 1).includes("/");
+  if (dir === ".") return "";
+  return validPath(dir) ? dir + "/" : undefined;
 }
 
 // What the index needs from one file's text: an article's slug, or a link
