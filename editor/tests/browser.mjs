@@ -1019,3 +1019,36 @@ test("the local editor reports why it has no site settings", async (t) => {
   const cfgb = await fakeCfgb(repo, { schemaVersion: 2 });
   await assert.rejects(startLocalEditor({ repo, cfgb, port: 0 }), /cannot read; use the CFGB release of this editor/);
 });
+
+test("the page list shows articles newest first and the site pages last", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-page-order-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const pages = [
+    "posts/2025/2025-12-01-winter", "posts/2026/2026-03-24-spring", "posts/2026/2026-09-19-autumn",
+    "posts/2026/2026-06-18-summer", "posts/2025/2025-01-05-new-year", "home", "pages/about", "aside",
+  ];
+  for (const page of pages) {
+    await mkdir(path.join(repo, "src/content", page), { recursive: true });
+    await writeFile(path.join(repo, "src/content", page, "ja.md"), page.startsWith("posts/") ? "---\ntitle: T\n---\n" : "Text\n");
+  }
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid", locales: { ja: { label: "日本語" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^Home/ }).waitFor();
+    const list = await page.locator("#pages").evaluate((element) =>
+      [...element.children].map((child) => child.tagName === "H2" ? "# " + child.textContent : child.firstChild.textContent));
+    assert.deepEqual(list, [
+      "# 2026", "2026-09-19-autumn", "2026-06-18-summer", "2026-03-24-spring",
+      "# 2025", "2025-12-01-winter", "2025-01-05-new-year",
+      "# Site pages", "About", "Home", "Side column",
+    ]);
+  } finally {
+    await browser.close();
+  }
+});

@@ -500,9 +500,13 @@ function drawPages() {
   const sections = new Map();
   const pages = [...groups.keys()].map((path) => ({ path, ...pageLabel(path) }))
     .filter(({ name, relative }) => `${relative}\n${name}`.toLowerCase().includes(filter))
-    // Newest year first, then by name; site pages last.
-    .sort((a, b) => (a.section === "Site pages") - (b.section === "Site pages") ||
-      b.section.localeCompare(a.section) || a.name.localeCompare(b.name));
+    // Articles newest first, by year and then by name, which starts with the
+    // date; site pages last, by name.
+    .sort((a, b) => {
+      const site = (a.section === "Site pages") - (b.section === "Site pages");
+      if (site || a.section !== b.section) return site || b.section.localeCompare(a.section);
+      return a.section === "Site pages" ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
+    });
   for (const page of pages) {
     if (!sections.has(page.section)) sections.set(page.section, []);
     sections.get(page.section).push(page);
