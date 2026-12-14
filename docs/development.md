@@ -99,12 +99,14 @@ CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/browser.mjs
 Release binaries embed the editor's Cloudflare build for `cfgb deploy-editor`.
 `scripts/editor-archive.sh` builds it with placeholder settings into
 `internal/editorbuild/files/editor.tar.gz`, which is not committed; a CLI built
-without it reports that it has no editor. Build it and check that
-`deploy-editor` stages it with every setting:
+without it reports that it has no editor. Build it, run the built Worker in
+workerd, the Workers runtime, with Access and GitHub answered by fakes, and
+check that `deploy-editor` stages it with every setting:
 
 ```sh
 npm --prefix editor ci
 bash scripts/editor-archive.sh
+node --test editor/tests/runtime.mjs
 CFGB_REQUIRE_EDITOR=1 go test ./internal/build -run '^TestDeployEditor'
 ```
 
