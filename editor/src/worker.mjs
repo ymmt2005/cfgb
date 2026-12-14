@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
 import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
-import { leadProblem, suggestLead } from "./ai.mjs";
+import { leadReply } from "./ai.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -83,22 +83,17 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       }
       if (!["GET", "POST"].includes(request.method)) return reply({ error: "Method not allowed." }, 405);
       if (request.method === "POST" && request.headers.get("Origin") !== url.origin)
-        return reply({ error: "Save requests must come from this editor." }, 403);
+        return reply({ error: "Requests must come from this editor." }, 403);
       try {
         // cfgb deploy-editor sets CFGB_SITE from cfgb.yaml.
         const site = siteSettings(env.CFGB_SITE);
         const base = env.CFGB_BASE_BRANCH || "main";
         if (request.method === "POST" && url.pathname === "/api/lead") {
           if (!env.AI) return reply({ error: "This editor has no Workers AI binding." }, 404);
-          const lead = await request.json().catch(() => undefined);
-          const problem = lead === undefined ? "Provide a JSON request." : leadProblem(lead, site.locales);
-          if (problem) return reply({ error: problem }, 400);
-          try {
-            return reply({ lead: await suggestLead((model, input) => env.AI.run(model, input), lead, site.locales[lead.language].label ?? lead.language) });
-          } catch (error) {
-            console.error(error.message);
-            return reply({ error: `Workers AI could not suggest a lead: ${error.message}` }, 502);
-          }
+          const data = await request.json().catch(() => undefined);
+          if (data === undefined) return reply({ error: "Provide a JSON request." }, 400);
+          const { status, body } = await leadReply(env.AI, data, site.locales);
+          return reply(body, status);
         }
         const repo = await connect(env);
         if (request.method === "GET" && url.pathname === "/api/session") {

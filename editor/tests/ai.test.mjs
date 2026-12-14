@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LEAD_EXAMPLES, leadInput, leadOutput, leadProblem, MODEL, suggestLead, workersAI } from "../src/ai.mjs";
+import { LEAD_EXAMPLES, leadInput, leadOutput, leadProblem, leadReply, MODEL, workersAI } from "../src/ai.mjs";
 
 const locales = { ja: { label: "日本語" }, en: { label: "English" }, ko: { label: "한국어" } };
 const request = { language: "ja", title: "題", article: "本文。", examples: [] };
@@ -42,6 +42,25 @@ test("the lead is the answer's text, and an empty or cut-off answer is an error"
   assert.throws(() => leadOutput({}), /no lead/);
 });
 
+test("a lead reply carries the lead, or why there is none", async () => {
+  const calls = [];
+  const ai = (answer) => ({ run: async (model, input) => {
+    calls.push({ model, input });
+    if (answer instanceof Error) throw answer;
+    return { choices: [{ message: { content: answer }, finish_reason: "stop" }] };
+  } });
+  assert.deepEqual(await leadReply(ai(" 提案。 "), request, locales), { status: 200, body: { lead: "提案。" } });
+  assert.equal(calls[0].model, MODEL);
+  assert.match(calls[0].input.messages[0].content, /in 日本語 \(ja\)/);
+  assert.deepEqual(await leadReply(ai(new Error("3040: Capacity temporarily exceeded")), request, locales),
+    { status: 502, body: { error: "Workers AI could not suggest a lead: 3040: Capacity temporarily exceeded" } });
+  assert.deepEqual(await leadReply(ai(""), request, locales),
+    { status: 502, body: { error: "Workers AI could not suggest a lead: The model returned no lead. Try again." } });
+  assert.deepEqual(await leadReply(ai("x"), { ...request, language: "fr" }, locales),
+    { status: 400, body: { error: "Choose a configured language." } });
+  assert.equal(calls.length, 3);
+});
+
 test("the REST API runs the model with the token, and its errors reach the author", async () => {
   const sent = [];
   const reply = (status, body) => async (url, init) => {
@@ -49,17 +68,17 @@ test("the REST API runs the model with the token, and its errors reach the autho
     return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
   };
   const result = { choices: [{ message: { content: "リード。" }, finish_reason: "stop" }] };
-  assert.equal(await suggestLead(workersAI("acc/1", "secret", reply(200, { success: true, result })), request, "日本語"), "リード。");
+  assert.deepEqual(await workersAI("acc/1", "secret", reply(200, { success: true, result })).run(MODEL, leadInput(request, "日本語")), result);
   const [{ url, init }] = sent;
   assert.equal(url, `https://api.cloudflare.com/client/v4/accounts/acc%2F1/ai/run/${MODEL}`);
   assert.equal(init.method, "POST");
   assert.equal(init.headers.Authorization, "Bearer secret");
   assert.equal(JSON.parse(init.body).reasoning_effort, "low");
 
-  await assert.rejects(workersAI("a", "t", reply(400, { success: false, errors: [{ message: "3046: Request timeout" }] }))(MODEL, {}),
+  await assert.rejects(workersAI("a", "t", reply(400, { success: false, errors: [{ message: "3046: Request timeout" }] })).run(MODEL, {}),
     { message: "3046: Request timeout" });
-  await assert.rejects(workersAI("a", "t", reply(403, { success: false, errors: [] }))(MODEL, {}),
+  await assert.rejects(workersAI("a", "t", reply(403, { success: false, errors: [] })).run(MODEL, {}),
     { message: "Workers AI answered 403." });
-  await assert.rejects(workersAI("a", "t", reply(502, "<html>"))(MODEL, {}),
+  await assert.rejects(workersAI("a", "t", reply(502, "<html>")).run(MODEL, {}),
     { message: "Workers AI answered 502 with a response that is not JSON." });
 });

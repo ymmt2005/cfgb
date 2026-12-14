@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetResponse, contentPath, readText } from "../src/content.mjs";
 import { factsFromTexts, siteIndex, siteSettings } from "../src/site-index.mjs";
 import { LocalError, localFiles } from "./files.mjs";
-import { leadProblem, suggestLead, workersAI } from "../src/ai.mjs";
+import { leadReply, workersAI } from "../src/ai.mjs";
 
 const host = "127.0.0.1";
 const builtAssets = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -54,8 +54,8 @@ function editorSettings(cfgb, repo, config) {
   });
 }
 
-// ai runs a Workers AI model as the AI binding's run does, as workersAI
-// returns; without it, the editor offers no writing aids.
+// ai is Workers AI, as workersAI returns; without it, the editor offers no
+// writing aids.
 export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 5173, ai }) {
   try {
     for (const page of PAGES.values()) {
@@ -116,14 +116,8 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
       }
       if (url.pathname === "/api/save") return json({ revisions: await files.save(data?.changes) });
       if (!ai) return json({ error: "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to use Workers AI." }, 404);
-      const problem = leadProblem(data, site.locales);
-      if (problem) return json({ error: problem }, 400);
-      try {
-        return json({ lead: await suggestLead(ai, data, site.locales[data.language].label ?? data.language) });
-      } catch (error) {
-        console.error(error.message);
-        return json({ error: `Workers AI could not suggest a lead: ${error.message}` }, 502);
-      }
+      const { status, body } = await leadReply(ai, data, site.locales);
+      return json(body, status);
     }
     return json({ error: "Not found." }, 404);
   }

@@ -16,7 +16,7 @@ import { editorPreviewName, previewChannel, previewWindowName } from "./preview-
 import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { contentFile } from "./content.mjs";
-import { LEAD_EXAMPLES } from "./ai.mjs";
+import { LEAD_EXAMPLES, LEAD_LENGTH } from "./ai.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
@@ -306,7 +306,8 @@ function drawFields({ keep } = {}) {
     return item;
   }));
   $("lead-suggest").hidden = !session.ai;
-  $("lead-suggest").disabled = $("lead-field").disabled;
+  // A suggestion can replace only a lead the form can show.
+  $("lead-suggest").disabled = $("lead-use").disabled = $("lead-field").disabled;
   $("fields-note").textContent = !fields ? "The editor cannot read the front matter; edit it as YAML."
     : unreadable.length ? `Edit ${unreadable.join(", ")} in the front matter YAML.` : "";
   $("heading-note").textContent = fields?.title === null ? "Edit the title in the front matter YAML." : "";
@@ -322,7 +323,8 @@ function countLead() {
   const text = $("lead-field").value.trim();
   const characters = /^(?:ja|zh)\b/.test(locale);
   const count = characters ? [...text.replace(/\s+/g, "")].length : text ? text.split(/\s+/).length : 0;
-  const advice = { ja: "about 160–320 reads well", en: "about 50–100 reads well" }[locale];
+  const length = Object.hasOwn(LEAD_LENGTH, locale) ? LEAD_LENGTH[locale] : undefined;
+  const advice = length && `about ${length.from}–${length.to} reads well`;
   $("lead-count").textContent = `${count} ${characters ? "characters" : "words"}${advice ? ` · ${advice}` : ""}`;
 }
 
@@ -332,14 +334,17 @@ async function exampleLeads() {
   const others = session.files
     .filter(({ path, kind }) => kind === "article" && localeOf(path) === locale && groupPath(path) !== group)
     .map(({ path }) => path).sort().reverse();
-  const leads = [];
-  // Articles without a lead do not count; stop reading after a few of them.
-  for (const path of others.slice(0, LEAD_EXAMPLES * 3)) {
-    const lead = readFields(splitArticle(await load(path, true), true).yaml ?? "")?.lead;
-    if (lead?.trim()) leads.push(lead.trim());
-    if (leads.length === LEAD_EXAMPLES) break;
-  }
-  return leads;
+  // Articles without a lead do not count, so read a few more than needed. The
+  // texts are not kept as the articles' bases, which load() reads when the
+  // author opens them. An article that cannot be read, such as one removed
+  // from the checkout, is only one example fewer.
+  const texts = await Promise.all(others.slice(0, LEAD_EXAMPLES * 3).map((path) =>
+    changes.get(path)?.content ?? originals.get(path) ??
+      readFile(path, session.head).then(({ text }) => text, () => undefined)));
+  return texts.flatMap((text) => {
+    const lead = text === undefined ? undefined : readFields(splitArticle(text, true).yaml ?? "")?.lead;
+    return lead?.trim() ? [lead.trim()] : [];
+  }).slice(0, LEAD_EXAMPLES);
 }
 
 // Asks Workers AI for a lead for the open article, and shows it to use or

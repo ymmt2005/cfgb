@@ -434,7 +434,9 @@ test("the Worker suggests leads with its AI binding, without the repository", as
   }), env);
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "Provide a JSON request." });
-  assert.equal((await ask(lead, env, "https://elsewhere.invalid")).status, 403);
+  response = await ask(lead, env, "https://elsewhere.invalid");
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "Requests must come from this editor." });
   const { AI, ...withoutAI } = env;
   assert.ok(AI);
   assert.equal((await ask(lead, withoutAI)).status, 404);
