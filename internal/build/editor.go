@@ -21,13 +21,13 @@ import (
 	"github.com/ymmt2005/cfgb/internal/version"
 )
 
-// DeployEditorOptions selects the configuration and the secrets file that
-// holds the GitHub App's key, which the first deployment needs and a later one
-// uses to replace the key. SecretsFile is relative to Dir.
+// DeployEditorOptions selects the configuration and the GitHub App's private
+// key, the PEM file GitHub downloads, which the first deployment needs and a
+// later one uses to replace the key. PrivateKey is relative to Dir.
 type DeployEditorOptions struct {
-	Dir, Config, SecretsFile string
-	DryRun                   bool
-	Stdout, Stderr           io.Writer
+	Dir, Config, PrivateKey string
+	DryRun                  bool
+	Stdout, Stderr          io.Writer
 }
 
 // editorTools are what deployEditor runs: toolchain installs the renderer's
@@ -92,7 +92,7 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 		return &ExitError{Code: 3, Err: fmt.Errorf("read the editor Worker %s: %w", name, err)}
 	}
 	changed, hasSecret := editorChanges(wanted, current)
-	secrets := opts.SecretsFile
+	keyFile := opts.PrivateKey
 	// cf attaches the host name after it deploys the settings, so a run that
 	// failed in between leaves current settings on a Worker without its host.
 	attached := false
@@ -102,11 +102,11 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 			return &ExitError{Code: 3, Err: fmt.Errorf("read the host names of the editor Worker %s: %w", name, err)}
 		}
 	}
-	if secrets == "" && attached {
+	if keyFile == "" && attached {
 		return progress(opts.Stdout, "editor %s is up to date with CFGB %s\n", name, version.Version)
 	}
-	if secrets == "" && !hasSecret {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: the editor Worker %s has no %s; pass --secrets-file FILE with the GitHub App's private key", name, editorSecret)}
+	if keyFile == "" && !hasSecret {
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: the editor Worker %s has no %s; pass --private-key FILE with the GitHub App's private key", name, editorSecret)}
 	}
 	var reason string
 	switch {
@@ -119,14 +119,16 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	case !attached:
 		reason = "it does not serve " + cfg.Editor.Hostname
 	default:
-		reason = "a secrets file was given"
+		reason = "a private key was given"
 	}
-	if secrets != "" {
-		if !filepath.IsAbs(secrets) {
-			secrets = filepath.Join(opts.Dir, secrets)
+	var key []byte
+	if keyFile != "" {
+		if !filepath.IsAbs(keyFile) {
+			keyFile = filepath.Join(opts.Dir, keyFile)
 		}
-		if _, err := os.Stat(secrets); err != nil {
-			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: %w", err)}
+		key, err = os.ReadFile(keyFile)
+		if err != nil {
+			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: read the GitHub App's private key: %w", err)}
 		}
 	}
 	if err := progress(opts.Stdout, "deploying editor %s, as %s\n", name, reason); err != nil {
@@ -143,6 +145,15 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	}()
 	if err := writeEditorOutput(archive, upload, cfg, account, wanted); err != nil {
 		return err
+	}
+	// cf reads secrets from a JSON file. It stays in the private upload
+	// workspace, outside the Build Output that cf uploads.
+	secrets := ""
+	if key != nil {
+		secrets = filepath.Join(upload, "secrets.json")
+		if err := writeSecretsFile(secrets, key); err != nil {
+			return err
+		}
 	}
 	cf, remove, err := tools.toolchain(opts.Stdout, opts.Stderr)
 	if err != nil {
@@ -170,7 +181,7 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	}
 	_, hasSecret = editorChanges(wanted, after)
 	if !deployed || !hasSecret {
-		return &ExitError{Code: 3, Err: fmt.Errorf("E_EDITOR_SECRET: the deployed editor Worker %s has no %s; deploy again with --secrets-file FILE", name, editorSecret)}
+		return &ExitError{Code: 3, Err: fmt.Errorf("E_EDITOR_SECRET: the deployed editor Worker %s has no %s; deploy again with --private-key FILE", name, editorSecret)}
 	}
 	// Only the version is checked: the API may leave out the text of a
 	// setting, which the next run then deploys again.
@@ -188,6 +199,19 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 		return &ExitError{Code: 3, Err: fmt.Errorf("the deployed editor Worker %s has no CFGB_VERSION setting", name)}
 	}
 	return progress(opts.Stdout, "deployed editor %s to https://%s/\n", name, cfg.Editor.Hostname)
+}
+
+// writeSecretsFile writes the App's key as the secrets file that cf reads,
+// readable only by the user.
+func writeSecretsFile(file string, key []byte) error {
+	raw, err := json.Marshal(map[string]string{editorSecret: string(key)})
+	if err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("encode the App's key for cf: %w", err)}
+	}
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		return &ExitError{Code: 3, Err: fmt.Errorf("write the App's key for cf: %w", err)}
+	}
+	return nil
 }
 
 func progress(w io.Writer, format string, args ...any) error {

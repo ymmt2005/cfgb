@@ -208,27 +208,21 @@ The editor saves drafts against `deploy.productionBranch`, and it reads the
 content, topics and link-card locations and the languages from the same file.
 [Configuration](configuration.md) describes each setting.
 
-The App's private key becomes the Worker secret `CFGB_APP_PRIVATE_KEY`. Put the
-PEM file that GitHub downloads into a secrets file outside the repository:
-
-```sh
-(umask 077; jq -n --rawfile key /path/to/app.private-key.pem \
-  '{CFGB_APP_PRIVATE_KEY: $key}' > ~/.config/cfgb/editor-secrets.json)
-```
-
-Deploy the first time from the blog's checkout, with the secrets file:
+The App's private key becomes the Worker secret `CFGB_APP_PRIVATE_KEY`. Keep
+the PEM file that GitHub downloads outside the repository, and deploy the
+first time from the blog's checkout with it:
 
 ```sh
 export CLOUDFLARE_ACCOUNT_ID=<account ID>
 read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN
-cfgb deploy-editor --secrets-file ~/.config/cfgb/editor-secrets.json
+cfgb deploy-editor --private-key ~/Downloads/app.private-key.pem
 ```
 
-Later deploys keep the key, so they need no secrets file; the command asks for
-one when the Worker has no key. Passing the secrets file deploys even an
-up-to-date editor and replaces the key. After deploying, the command reads the
-settings back and fails if the Worker lacks the key. `--dry-run` checks the
-upload with the Cloudflare CLI without publishing.
+Later deploys keep the key, so they need no `--private-key`; the command asks
+for one when the Worker has no key. Passing a key deploys even an up-to-date
+editor and replaces the key. After deploying, the command reads the settings
+back and fails if the Worker lacks the key. `--dry-run` checks the upload with
+the Cloudflare CLI without publishing.
 
 To update the editor with each release, run the command after `cfgb deploy` in
 the [production deploy job](github-actions.md#cloudflare-workers):
@@ -240,7 +234,7 @@ cfgb build --force --out dist && cfgb deploy --from dist && cfgb deploy-editor
 The command deploys again when the release or a setting changed: the editor's
 host name, Access application, repository, App, production branch, content
 locations, languages or base URL. A new `editor.workerName` is a new Worker,
-which needs the secrets file; delete the old Worker in the Cloudflare
+which needs `--private-key`; delete the old Worker in the Cloudflare
 dashboard.
 
 The Cloudflare CLI moves `editor.hostname` to the editor's Worker even when

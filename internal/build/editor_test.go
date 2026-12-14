@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -92,8 +93,10 @@ type editorHarness struct {
 	requests []string
 	runs     [][]string
 	staged   stagedBuildOutput
-	deploy   func(h *editorHarness) error
-	removed  int
+	// secrets is the secrets file that cf read, as {"mode", "CFGB_APP_PRIVATE_KEY"}.
+	secrets map[string]string
+	deploy  func(h *editorHarness) error
+	removed int
 	// temp is TMPDIR, where deployEditor makes its upload workspace.
 	temp string
 }
@@ -157,6 +160,25 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 				if _, err := os.Stat(filepath.Join(h.staged.Dir, file)); err != nil {
 					t.Errorf("staged editor lacks %s: %v", file, err)
 				}
+			}
+			if i := slices.Index(args, "--secrets-file"); i >= 0 {
+				file := args[i+1]
+				if !strings.HasPrefix(file, dir+string(filepath.Separator)) || strings.HasPrefix(file, h.staged.Dir) {
+					t.Errorf("secrets file %s is outside the upload workspace or inside the Build Output", file)
+				}
+				info, err := os.Stat(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.secrets = map[string]string{}
+				if err := json.Unmarshal(raw, &h.secrets); err != nil {
+					t.Fatal(err)
+				}
+				h.secrets["mode"] = info.Mode().Perm().String()
 			}
 			if h.deploy != nil {
 				return h.deploy(h)
@@ -222,14 +244,25 @@ func deployed(t *testing.T, opts DeployEditorOptions, secret bool) func(h *edito
 	}
 }
 
-func writeSecrets(t *testing.T, opts *DeployEditorOptions) string {
+// appKey stands for the PEM file that GitHub downloads.
+const appKey = "-----BEGIN RSA PRIVATE KEY-----\nkey\n-----END RSA PRIVATE KEY-----\n"
+
+func writeKey(t *testing.T, opts *DeployEditorOptions) {
 	t.Helper()
-	secrets := filepath.Join(opts.Dir, "secrets.json")
-	if err := os.WriteFile(secrets, []byte(`{"CFGB_APP_PRIVATE_KEY":"key"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(opts.Dir, "app.pem"), []byte(appKey), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	opts.SecretsFile = "secrets.json"
-	return secrets
+	opts.PrivateKey = "app.pem"
+}
+
+// sentKey reports whether cf read the App's key as its secret, from a file
+// only the user can read.
+func sentKey(t *testing.T, h *editorHarness) {
+	t.Helper()
+	want := map[string]string{"CFGB_APP_PRIVATE_KEY": appKey, "mode": "-rw-------"}
+	if !maps.Equal(h.secrets, want) {
+		t.Fatalf("cf read secrets %q, want %q", h.secrets, want)
+	}
 }
 
 func TestDeployEditorSkipsAnUpToDateEditor(t *testing.T) {
@@ -255,16 +288,17 @@ func TestDeployEditorFirstDeploymentNeedsTheKey(t *testing.T) {
 	if len(h.runs) != 0 {
 		t.Fatal("deployed without the App's key")
 	}
-	secrets := writeSecrets(t, &opts)
+	writeKey(t, &opts)
 	h.deploy = deployed(t, opts, true)
 	var out bytes.Buffer
 	opts.Stdout = &out
 	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/toolchain/cf", "deploy", "--prebuilt", "--force", "--secrets-file", secrets}; !slices.Equal(h.runs[0], want) {
-		t.Fatalf("cf ran with %v, want %v", h.runs[0], want)
+	if want := []string{"/toolchain/cf", "deploy", "--prebuilt", "--force", "--secrets-file"}; !slices.Equal(h.runs[0][:len(want)], want) || len(h.runs[0]) != len(want)+1 {
+		t.Fatalf("cf ran with %v, want %v and the secrets file", h.runs[0], want)
 	}
+	sentKey(t, h)
 	h.cleanedUp(t)
 	staged := h.staged
 	if staged.Root.Settings.AccountID != "test-account" || staged.Root.BuildContext.IsPreview {
@@ -317,27 +351,29 @@ func TestDeployEditorAttachesAMissingHostName(t *testing.T) {
 	}
 }
 
-// A secrets file replaces the key even when the editor is up to date.
+// A private key replaces the key even when the editor is up to date.
 func TestDeployEditorReplacesTheKey(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
 	h.bindings = deployedAs(t, opts, true)
 	h.hosts = []string{"edit.example.invalid"}
-	secrets := writeSecrets(t, &opts)
+	writeKey(t, &opts)
 	h.deploy = deployed(t, opts, true)
 	var out bytes.Buffer
 	opts.Stdout = &out
 	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.runs) != 1 || !slices.Contains(h.runs[0], secrets) || !strings.Contains(out.String(), "as a secrets file was given") {
+	if len(h.runs) != 1 || !strings.Contains(out.String(), "as a private key was given") {
 		t.Fatalf("runs = %v, output = %q", h.runs, out.String())
 	}
+	sentKey(t, h)
+	h.cleanedUp(t)
 }
 
 func TestDeployEditorAddsTheKeyToAWorkerWithout(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
 	h.bindings = deployedAs(t, opts, false)
-	writeSecrets(t, &opts)
+	writeKey(t, &opts)
 	h.deploy = deployed(t, opts, true)
 	var out bytes.Buffer
 	opts.Stdout = &out
@@ -350,12 +386,23 @@ func TestDeployEditorAddsTheKeyToAWorkerWithout(t *testing.T) {
 }
 
 func TestDeployEditorFailures(t *testing.T) {
-	t.Run("missing secrets file", func(t *testing.T) {
+	t.Run("missing private key", func(t *testing.T) {
 		opts, h, client, tools := editorFixture(t, editorConfig)
-		opts.SecretsFile = "missing.json"
-		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "missing.json")
+		opts.PrivateKey = "missing.pem"
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "missing.pem")
 		if len(h.runs) != 0 {
-			t.Fatal("deployed without the secrets file")
+			t.Fatal("deployed without the private key")
+		}
+	})
+	t.Run("private key is a directory", func(t *testing.T) {
+		opts, h, client, tools := editorFixture(t, editorConfig)
+		if err := os.Mkdir(filepath.Join(opts.Dir, "app.pem"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		opts.PrivateKey = "app.pem"
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "app.pem")
+		if len(h.runs) != 0 {
+			t.Fatal("deployed with a directory as the private key")
 		}
 	})
 	t.Run("API error", func(t *testing.T) {
@@ -368,7 +415,7 @@ func TestDeployEditorFailures(t *testing.T) {
 	})
 	t.Run("cf fails", func(t *testing.T) {
 		opts, h, client, tools := editorFixture(t, editorConfig)
-		writeSecrets(t, &opts)
+		writeKey(t, &opts)
 		cause := errors.New("upload refused")
 		h.deploy = func(*editorHarness) error { return cause }
 		err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools)
@@ -380,7 +427,7 @@ func TestDeployEditorFailures(t *testing.T) {
 	})
 	t.Run("another version after deploying", func(t *testing.T) {
 		opts, h, client, tools := editorFixture(t, editorConfig)
-		writeSecrets(t, &opts)
+		writeKey(t, &opts)
 		h.deploy = func(h *editorHarness) error {
 			h.bindings = deployedAs(t, opts, true)
 			h.bindings[0].Text = "v0.0.1"
@@ -391,7 +438,7 @@ func TestDeployEditorFailures(t *testing.T) {
 	})
 	t.Run("no version after deploying", func(t *testing.T) {
 		opts, h, client, tools := editorFixture(t, editorConfig)
-		writeSecrets(t, &opts)
+		writeKey(t, &opts)
 		h.deploy = func(h *editorHarness) error {
 			h.bindings = deployedAs(t, opts, true)[1:]
 			return nil
