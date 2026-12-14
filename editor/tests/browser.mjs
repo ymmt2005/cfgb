@@ -1067,3 +1067,69 @@ test("the page list shows articles newest first and the site pages last", async 
     await browser.close();
   }
 });
+
+test("slow loads show a spinner and what the editor is doing", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-busy-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await mkdir(path.join(repo, "src/content/posts/2026/2026-03-24-agent"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/posts/2026/2026-03-24-agent/ja.md"), "---\ntitle: T\n---\n\nBody text\n");
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid", locales: { ja: { label: "日本語" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    // Hold the editor's reads until the test lets them go.
+    const held = (pattern) => {
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      return page.route(pattern, async (route) => { await gate; await route.continue(); }).then(() => release);
+    };
+    const footer = page.locator("#status");
+    const spinning = (locator) => locator.evaluate((element) => "busy" in element.dataset &&
+      getComputedStyle(element, "::before").animationName === "busy-spin");
+
+    let release = await held("**/api/session");
+    await page.goto(server.origin);
+    await page.getByText("Loading pages…").waitFor();
+    assert.ok(await spinning(footer));
+    release();
+    await page.getByText("Select a page to edit.").waitFor();
+    assert.equal(await spinning(footer), false);
+    await page.unroute("**/api/session");
+
+    release = await held("**/api/file?*");
+    const button = page.getByRole("button", { name: /^2026-03-24-agent/ });
+    await button.click();
+    await page.getByText("Opening 2026-03-24-agent…").waitFor();
+    assert.ok(await spinning(footer));
+    assert.ok(await spinning(button));
+    release();
+    await page.locator(".ProseMirror").getByText("Body text").waitFor();
+    assert.equal(await footer.textContent(), "");
+    assert.equal(await spinning(footer), false);
+    assert.equal(await spinning(page.getByRole("button", { name: /^2026-03-24-agent/ })), false);
+    await page.unroute("**/api/file?*");
+
+    // The message an action ends with stays.
+    await page.locator(".ProseMirror p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" edited");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    release = await held("**/api/save");
+    await page.getByRole("button", { name: "Save to checkout" }).click();
+    await page.getByText("Saving…").waitFor();
+    assert.ok(await spinning(footer));
+    release();
+    await page.getByText("Saved to the local checkout.").waitFor();
+    await page.waitForFunction(() => !("busy" in document.getElementById("status").dataset));
+    assert.equal(await footer.textContent(), "Saved to the local checkout.");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

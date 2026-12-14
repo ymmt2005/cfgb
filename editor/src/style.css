@@ -126,3 +126,20 @@ dialog .actions { margin-top: .8rem; justify-content: end; }
   #heading { padding: 1.5rem 1.25rem 0; }
   #milkdown .ProseMirror { padding: 1rem 1.25rem 2rem; }
 }
+
+/* A spinner beside the status of an action that is taking a while, and on
+   the control that started it. */
+[data-busy]::before {
+  content: "";
+  display: inline-block;
+  width: .85em;
+  height: .85em;
+  margin-inline-end: .5em;
+  vertical-align: -.1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: busy-spin .8s linear infinite;
+}
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { [data-busy]::before { animation-duration: 3s; } }

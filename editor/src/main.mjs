@@ -92,13 +92,21 @@ function showDraft() {
   $("draft-picker").hidden = false;
 }
 
-async function run(action) {
+// Run one action at a time. One that takes longer than a moment shows a
+// spinner beside its message in the status bar, and on the control that
+// started it.
+async function run(action, { message = "Working…", control } = {}) {
   if (busy) return;
   busy = true;
   // The page's text and settings stay unchanged while an action runs.
   const tools = [$("writing-tools"), $("inspector")];
   const focused = document.activeElement;
   for (const element of tools) element.inert = true;
+  const indicator = setTimeout(() => {
+    status(message);
+    $("status").dataset.busy = "";
+    if (control) control.dataset.busy = "";
+  }, 200);
   try { await action(); }
   catch (error) {
     if (error.status === 409) {
@@ -108,6 +116,11 @@ async function run(action) {
     status(error.message);
   }
   finally {
+    clearTimeout(indicator);
+    // A message the action left, or an error, stays.
+    if ("busy" in $("status").dataset && $("status").textContent === message) status("");
+    delete $("status").dataset.busy;
+    if (control) delete control.dataset.busy;
     busy = false;
     // The preview waited for the action; send the page as the action left it.
     schedulePreview(0);
@@ -220,7 +233,7 @@ async function open(lang, { remember = true } = {}) {
     const button = document.createElement("button");
     button.textContent = language(lang) + (kind.locales.has(lang) ? "" : " +");
     if (locale === lang) button.setAttribute("aria-current", "true");
-    button.onclick = () => run(() => open(lang));
+    button.onclick = () => run(() => open(lang), { message: `Opening ${language(lang)}…`, control: button });
     return button;
   }));
   drawPages();
@@ -528,7 +541,7 @@ function drawPages() {
         initial = undefined;
         group = path;
         await open(groups.get(path).locales.has(locale) ? locale : groups.get(path).locales.values().next().value);
-      });
+      }, { message: `Opening ${name}…`, control: button });
       return button;
     })];
   }));
@@ -663,18 +676,18 @@ $("image").onchange = () => run(async () => {
   const [image] = $("image").files;
   if (image) await addImage(image);
   $("image").value = "";
-});
+}, { message: "Adding the image…" });
 $("milkdown").addEventListener("paste", (event) => {
   const image = [...event.clipboardData.files].find((file) => file.type.startsWith("image/"));
   if (!image) return;
   event.preventDefault();
-  void run(() => addImage(image));
+  void run(() => addImage(image), { message: "Adding the image…" });
 }, true);
 $("milkdown").addEventListener("drop", (event) => {
   const image = [...event.dataTransfer.files].find((file) => file.type.startsWith("image/"));
   if (!image) return;
   event.preventDefault();
-  void run(() => addImage(image));
+  void run(() => addImage(image), { message: "Adding the image…" });
 }, true);
 for (const button of document.querySelectorAll("[data-format]")) {
   button.onmousedown = (event) => event.preventDefault();
@@ -716,7 +729,7 @@ $("review").onclick = () => run(async () => {
   if (!reviewed.length) return status("There are no changes on this page.");
   await drawReview();
   $("diff-dialog").showModal();
-});
+}, { message: "Preparing the review…", control: $("review") });
 
 let reviewViews = [];
 function closeReviewViews() {
@@ -898,7 +911,7 @@ $("save-form").onsubmit = (event) => {
     previewSent = undefined;
     status(local ? "Saved to the local checkout." : `Committed to ${session.branch}.`);
     if (locale) await open(locale, { remember: false });
-  });
+  }, { message: isLocal() ? "Saving…" : "Committing…", control: $("save") });
 };
 $("pull").onclick = () => run(async () => {
   const { url } = await api("pull-request", { draft: session.branch, title: $("message").value });
@@ -906,7 +919,7 @@ $("pull").onclick = () => run(async () => {
   $("pr-link").href = url;
   $("pr-link").hidden = false;
   status("Draft pull request ready.");
-});
+}, { message: "Opening the draft pull request…", control: $("pull") });
 // Whether a new topic still waits to be saved: an article in the editor uses
 // it, and the loaded topics file does not list it yet.
 function unsavedTopics() {
@@ -979,7 +992,7 @@ $("reload").onclick = () => run(async () => {
     : gone
       ? "That draft branch no longer exists. Your edits start a new draft; review the diff before committing."
       : "Updated the draft base. Review the diff before committing your edits.");
-});
+}, { message: "Reloading…", control: $("reload") });
 
 void run(async () => {
   const loaded = await loadSession();
@@ -996,4 +1009,4 @@ void run(async () => {
   $("review").disabled = false;
   drawPages();
   status(gone ? "That draft branch no longer exists. Select a page to start a new draft." : "Select a page to edit.");
-});
+}, { message: "Loading pages…" });
