@@ -476,7 +476,9 @@ function connectPreviews() {
 }
 connectPreviews();
 addEventListener("pagehide", () => previews.postMessage({ type: "closed" }));
-$("open-preview").onclick = () => window.open(`/preview#${previewName}`, previewWindowName(previewName));
+// The preview is a window of its own beside the editor, not another tab.
+$("open-preview").onclick = () =>
+  window.open(`/preview#${previewName}`, previewWindowName(previewName), "popup,width=1024,height=800");
 // Any change to the text shown in the editor updates the preview.
 const textChanges = new MutationObserver(() => schedulePreview());
 for (const id of ["milkdown", "source"]) textChanges.observe($(id), { childList: true, subtree: true, characterData: true });

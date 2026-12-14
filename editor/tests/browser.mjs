@@ -150,6 +150,8 @@ test("article workflow previews and commits edits across languages", async () =>
     // The preview window follows the page and the language being edited.
     const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
     previewPage.on("pageerror", (error) => errors.push(error));
+    // A window of its own, which browsers show without a toolbar, not a tab.
+    assert.equal(await previewPage.evaluate(() => window.toolbar.visible), false);
     const preview = previewPage.frameLocator("#preview");
     await preview.locator(".alert-note").waitFor();
     await preview.getByText("元の本文の追記").waitFor();
