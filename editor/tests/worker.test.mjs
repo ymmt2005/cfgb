@@ -357,7 +357,7 @@ test("Worker lists and saves the topics file but no other data file", async () =
   assert.equal(saves.length, 2);
 });
 
-test("blob texts come from GraphQL a hundred at a time and are reused", async () => {
+test("blob texts come from GraphQL a hundred at a time", async () => {
   const { connectRepository } = await import("../src/github.mjs");
   const shas = Array.from({ length: 150 }, (_, i) => i.toString(16).padStart(40, "c"));
   const queries = [];
@@ -380,7 +380,14 @@ test("blob texts come from GraphQL a hundred at a time and are reused", async ()
   // Binary and truncated blobs have no text.
   assert.equal(texts[1], undefined);
   assert.equal(texts[2], undefined);
-  assert.deepEqual(await repo.texts([shas[3]]), ["text " + shas[3]]);
-  assert.deepEqual(queries, [100, 50]);
   await assert.rejects(repo.texts(['x") { id } evil: object(oid: "y']));
+});
+
+test("a GraphQL error fails the read", async () => {
+  const { connectRepository, GitHubError } = await import("../src/github.mjs");
+  const send = async (url) => new URL(url).pathname === tokenPath
+    ? Response.json({ token: "scoped-installation-token" })
+    : Response.json({ data: { repository: null }, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED" }] });
+  const repo = await connectRepository(appEnv("example/texts-blog"), send);
+  await assert.rejects(repo.texts(["c".repeat(40)]), (error) => error instanceof GitHubError && error.status === 502);
 });

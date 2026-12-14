@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetResponse, contentPath, readText } from "../src/content.mjs";
-import { siteIndex, siteSettings } from "../src/site-index.mjs";
+import { factsFromTexts, siteIndex, siteSettings } from "../src/site-index.mjs";
 import { LocalError, localFiles } from "./files.mjs";
 
 const host = "127.0.0.1";
@@ -52,13 +52,18 @@ export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
 
   // The site settings come from a build's Markdown index; the pages' URLs and
   // the link cards are read from the checkout for each session.
-  let site;
+  let settingsText;
   try {
-    site = siteSettings(await readFile(indexPath, "utf8"));
+    settingsText = await readFile(indexPath, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       throw new Error(`Markdown index missing at ${indexPath}. Build the blog or pass --index FILE.`, { cause: error });
-    if (error.code) throw error;
+    throw error;
+  }
+  let site;
+  try {
+    site = siteSettings(settingsText);
+  } catch (error) {
     throw new Error("Use markdown-index.json from a compatible CFGB build.", { cause: error });
   }
   const files = await localFiles(repo, site);
@@ -73,7 +78,7 @@ export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
       if (url.pathname === "/api/session") {
         const list = await files.list();
         const pages = list.filter(({ kind }) => kind === "article" || kind === "prose");
-        const index = await siteIndex(site, pages, await files.linkcards(), files.texts);
+        const index = await siteIndex(site, pages, await files.linkcards(), factsFromTexts(site, files.texts));
         return json({ mode: "local", branch: "Local checkout", index, files: list });
       }
       if (url.pathname === "/api/file" || url.pathname === "/api/asset") {

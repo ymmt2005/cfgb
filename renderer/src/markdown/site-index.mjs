@@ -1,6 +1,11 @@
 import { assetPath, encodePath, resolveSource, splitUrl } from "./paths.mjs";
 import { sitePath } from "./site-path.mjs";
 
+// The site path of an article's page in one language.
+export function postUrl(locale, slug) {
+  return `/${locale}/posts/${slug}/`;
+}
+
 export function cardKey(url) {
   return url.trim().split("#")[0];
 }

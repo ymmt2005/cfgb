@@ -80,21 +80,21 @@ type localeJSON struct {
 }
 
 type siteJSON struct {
-	Title                 string                `json:"title"`
-	Image                 string                `json:"image,omitempty"`
-	Static                bool                  `json:"static"`
-	BaseURL               string                `json:"baseUrl"`
-	DefaultLocale         string                `json:"defaultLocale"`
-	Locales               map[string]localeJSON `json:"locales"`
-	RepositoryContentRoot string                `json:"repositoryContentRoot"`
-	RepositoryTopicsFile  string                `json:"repositoryTopicsFile"`
-	RepositoryLinkcards   string                `json:"repositoryLinkcardsDir"`
-	CFGBVersion           string                `json:"cfgbVersion"`
-	ContentRoot           string                `json:"contentRoot"`
-	TopicsFile            string                `json:"topicsFile"`
-	LinkcardsDir          string                `json:"linkcardsDir"`
-	MetadataFile          string                `json:"metadataFile"`
-	LatestPosts           int                   `json:"latestPosts"`
+	Title                  string                `json:"title"`
+	Image                  string                `json:"image,omitempty"`
+	Static                 bool                  `json:"static"`
+	BaseURL                string                `json:"baseUrl"`
+	DefaultLocale          string                `json:"defaultLocale"`
+	Locales                map[string]localeJSON `json:"locales"`
+	RepositoryContentRoot  string                `json:"repositoryContentRoot"`
+	RepositoryTopicsFile   string                `json:"repositoryTopicsFile"`
+	RepositoryLinkcardsDir string                `json:"repositoryLinkcardsDir"`
+	CFGBVersion            string                `json:"cfgbVersion"`
+	ContentRoot            string                `json:"contentRoot"`
+	TopicsFile             string                `json:"topicsFile"`
+	LinkcardsDir           string                `json:"linkcardsDir"`
+	MetadataFile           string                `json:"metadataFile"`
+	LatestPosts            int                   `json:"latestPosts"`
 }
 
 // Run builds the site in Dir into Out.
@@ -833,21 +833,21 @@ func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkc
 		return err
 	}
 	raw, err := json.Marshal(siteJSON{
-		RepositoryContentRoot: repositoryContentRoot,
-		RepositoryTopicsFile:  repositoryTopicsFile,
-		RepositoryLinkcards:   repositoryLinkcards,
-		CFGBVersion:           version.Version,
-		Title:                 cfg.Site.Title,
-		Image:                 siteImage,
-		Static:                static,
-		BaseURL:               cfg.Site.BaseURL,
-		DefaultLocale:         cfg.Site.DefaultLocale,
-		Locales:               locales,
-		ContentRoot:           contentRoot,
-		TopicsFile:            topicsFile,
-		LinkcardsDir:          linkcardsDir,
-		MetadataFile:          metadataFile,
-		LatestPosts:           cfg.Home.LatestPosts,
+		RepositoryContentRoot:  repositoryContentRoot,
+		RepositoryTopicsFile:   repositoryTopicsFile,
+		RepositoryLinkcardsDir: repositoryLinkcards,
+		CFGBVersion:            version.Version,
+		Title:                  cfg.Site.Title,
+		Image:                  siteImage,
+		Static:                 static,
+		BaseURL:                cfg.Site.BaseURL,
+		DefaultLocale:          cfg.Site.DefaultLocale,
+		Locales:                locales,
+		ContentRoot:            contentRoot,
+		TopicsFile:             topicsFile,
+		LinkcardsDir:           linkcardsDir,
+		MetadataFile:           metadataFile,
+		LatestPosts:            cfg.Home.LatestPosts,
 	})
 	if err != nil {
 		return err

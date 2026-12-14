@@ -3,10 +3,6 @@ import { writeText } from "./content.mjs";
 
 const github = "https://api.github.com";
 let lastTree;
-// Blob texts by SHA. A blob never changes, so an isolate keeps them, up to a
-// limit, for the next session's index.
-const blobTexts = new Map();
-const BLOB_TEXTS = 5000;
 const objectID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 export class GitHubError extends Error {
@@ -103,8 +99,8 @@ export async function connectRepository(env, send = fetch) {
   // of many pages needs few requests.
   const texts = async (shas) => {
     if (!shas.every((sha) => objectID.test(sha))) throw new Error("Read blobs by their Git object IDs.");
-    const missing = [...new Set(shas.filter((sha) => !blobTexts.has(sha)))];
-    if (blobTexts.size + missing.length > BLOB_TEXTS) blobTexts.clear();
+    const missing = [...new Set(shas)];
+    const found = new Map();
     const [owner, name] = env.CFGB_REPOSITORY.split("/");
     for (let i = 0; i < missing.length; i += 100) {
       const chunk = missing.slice(i, i + 100);
@@ -115,11 +111,11 @@ export async function connectRepository(env, send = fetch) {
       });
       if (errors?.length || !data?.repository) throw new GitHubError(502, "POST graphql");
       chunk.forEach((sha, n) => {
-        const found = data.repository["b" + n];
-        blobTexts.set(sha, typeof found?.text === "string" && !found.isTruncated ? found.text : undefined);
+        const blob = data.repository["b" + n];
+        found.set(sha, typeof blob?.text === "string" && !blob.isTruncated ? blob.text : undefined);
       });
     }
-    return shas.map((sha) => blobTexts.get(sha));
+    return shas.map((sha) => found.get(sha));
   };
   // GitHub returns every matching ref in one response.
   const branches = async (prefix) => (await api("/git/matching-refs/" + ref(prefix)))

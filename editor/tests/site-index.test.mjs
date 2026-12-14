@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { test } from "node:test";
-import { linkcardFile, siteIndex, siteSettings } from "../src/site-index.mjs";
+import { parse } from "yaml";
+import { localFiles } from "../local/files.mjs";
+import { cachedFacts, factsFromTexts, linkcardFile, siteIndex, siteSettings } from "../src/site-index.mjs";
 
-const settings = siteSettings({
+const settings = siteSettings(JSON.stringify({
   schemaVersion: 1, cfgbVersion: "v1.2.3", baseUrl: "https://example.invalid/blog/", contentRoot: "src/content",
   topicsFile: "src/data/topics.yaml", linkcardsDir: "src/data/linkcards", locales: { ja: { label: "日本語" }, en: { label: "English" } },
   entries: { ignored: {} },
-});
+}));
 
 test("site settings keep only what cfgb.yaml decides", () => {
   assert.deepEqual(Object.keys(settings), ["schemaVersion", "cfgbVersion", "baseUrl", "contentRoot", "topicsFile", "linkcardsDir", "locales"]);
   assert.equal(siteSettings(JSON.stringify(settings)).contentRoot, "src/content");
-  assert.throws(() => siteSettings({ schemaVersion: 2, contentRoot: "", locales: {} }));
+  assert.throws(() => siteSettings(JSON.stringify({ schemaVersion: 2, contentRoot: "", locales: {} })));
   assert.throws(() => siteSettings("{}"));
 });
 
@@ -48,10 +52,10 @@ test("the index gives each article its URL from its slug, as cfgb build does", a
   ];
   const cards = [...files.keys()].filter((path) => path.endsWith(".json"));
   const reads = [];
-  const index = await siteIndex(settings, pages, cards, async (paths) => {
+  const index = await siteIndex(settings, pages, cards, factsFromTexts(settings, async (paths) => {
     reads.push(...paths);
     return paths.map((path) => files.get(path));
-  });
+  }));
   // Only articles and link cards are read.
   assert.equal(reads.some((path) => path.includes("/home/") || path.includes("/about/") || path.includes("/aside/")), false);
   assert.deepEqual({ ...index.entries }, {
@@ -70,20 +74,44 @@ test("the index gives each article its URL from its slug, as cfgb build does", a
   assert.deepEqual(index.locales, settings.locales);
 });
 
+// A session reads only the blobs that are not in the cache, and it gets every
+// fact even when the cache is emptied to make room.
+test("facts are kept by blob", async () => {
+  const blobs = new Map([
+    ["src/content/posts/2026/a/ja.md", "a1"], ["src/content/posts/2026/b/ja.md", "b1"],
+    ["src/data/linkcards/a.json", "a1"],
+  ]);
+  const texts = new Map([["a1", "---\nslug: a\n---\n"], ["b1", "---\nslug: b\n---\n"], ["b2", "---\nslug: b2\n---\n"]]);
+  const reads = [];
+  const read = async (shas) => {
+    reads.push(shas);
+    return shas.map((sha) => texts.get(sha));
+  };
+  const cache = new Map();
+  const facts = (limit) => cachedFacts(settings, cache, limit, (path) => blobs.get(path), read);
+  const paths = [...blobs.keys()];
+  // The same blob is an article in one place and a card in another.
+  assert.deepEqual(await facts(3)(paths), [{ slug: "a" }, { slug: "b" }, null]);
+  assert.deepEqual(reads, [["a1", "b1", "a1"]]);
+  assert.deepEqual(await facts(3)(paths), [{ slug: "a" }, { slug: "b" }, null]);
+  assert.equal(reads.length, 1);
+  blobs.set("src/content/posts/2026/b/ja.md", "b2");
+  assert.deepEqual(await facts(3)(paths), [{ slug: "a" }, { slug: "b2" }, null]);
+  assert.deepEqual(reads.at(-1), ["b2"]);
+  assert.ok(cache.size <= 3);
+});
+
 test("the index of the example blog has the URLs cfgb build gives its articles", { skip: !process.env.CFGB_EXAMPLE }, async () => {
-  const { readFile } = await import("node:fs/promises");
-  const path = await import("node:path");
-  const { parse } = await import("yaml");
-  const { localFiles } = await import("../local/files.mjs");
   const example = process.env.CFGB_EXAMPLE;
   const config = parse(await readFile(path.join(example, "cfgb.yaml"), "utf8"));
-  const site = siteSettings({
-    schemaVersion: 1, contentRoot: "src/content", topicsFile: "src/data/topics.yaml",
-    linkcardsDir: "src/data/linkcards", locales: config.locales,
-  });
+  const site = siteSettings(JSON.stringify({
+    schemaVersion: 1, contentRoot: config.content?.root ?? "src/content",
+    topicsFile: config.content?.topics ?? "src/data/topics.yaml",
+    linkcardsDir: config.content?.linkcards ?? "src/data/linkcards", locales: config.locales,
+  }));
   const files = await localFiles(example, site);
   const pages = (await files.list()).filter(({ kind }) => kind === "article" || kind === "prose");
-  const index = await siteIndex(site, pages, await files.linkcards(), files.texts);
+  const index = await siteIndex(site, pages, await files.linkcards(), factsFromTexts(site, files.texts));
   const expected = JSON.parse(await readFile(path.join(example, "tests/expected/articles.json"), "utf8"));
   assert.ok(expected.length > 0);
   for (const article of expected) assert.equal(index.entries[article.path]?.url, article.url, article.path);
