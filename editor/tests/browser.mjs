@@ -451,9 +451,11 @@ test("the topic picker edits article topics and adds new topics to the topics fi
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto(server.origin);
+    const guide = page.getByRole("button", { name: /^guide/ });
+    await guide.waitFor();
     // The topics file is not a page.
     assert.equal(await page.locator("#pages button").count(), 1);
-    await page.getByRole("button", { name: /^guide/ }).click();
+    await guide.click();
     const topics = page.getByRole("group", { name: "Topics" });
     const chips = topics.getByRole("listitem");
     await chips.filter({ hasText: "Go言語" }).waitFor();
