@@ -74,7 +74,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview, import hatena inventory)")
+			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview, deploy-editor, import hatena inventory)")
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
@@ -163,6 +163,25 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 	previewCmd.Flags().StringVar(&previewFrom, "from", "", "existing build artifact, relative to the working directory")
 	previewCmd.Flags().BoolVar(&previewDryRun, "dry-run", false, "inspect Access and validate locally without changing Cloudflare")
 	root.AddCommand(previewCmd)
+	var secretsFile string
+	var editorDryRun bool
+	editorCmd := &cobra.Command{
+		Use: "deploy-editor", Short: "Deploy the browser editor to Cloudflare unless it is up to date",
+		Version: version.Version, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := os.Getwd()
+			if err != nil {
+				return &build.ExitError{Code: 3, Err: err}
+			}
+			return build.DeployEditor(build.DeployEditorOptions{
+				Dir: dir, Config: configPath, SecretsFile: secretsFile, DryRun: editorDryRun,
+				Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
+			})
+		},
+	}
+	editorCmd.Flags().StringVar(&secretsFile, "secrets-file", "", "JSON file with CFGB_APP_PRIVATE_KEY, for a Worker that has no key yet")
+	editorCmd.Flags().BoolVar(&editorDryRun, "dry-run", false, "check the upload with cf without publishing")
+	root.AddCommand(editorCmd)
 	root.AddCommand(newImportCommand(&configPath))
 	return root
 }

@@ -121,7 +121,7 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 	// cf otherwise hands each command to another cf package that Node resolves
 	// from its working directory, such as one in a node_modules above the
 	// temporary upload directory; CF_DELEGATION keeps the pinned cf.
-	extra := []string{"CF_SEND_TELEMETRY=false", "CI=true", "CF_DELEGATION=1"}
+	extra := cfExtraEnv
 	if err := run(filepath.Join(workspace, "renderer"), &versionOut, opts.Stderr, extra, "node", cf, "--version"); err != nil {
 		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: probe installed cf: %w", err)}
 	}

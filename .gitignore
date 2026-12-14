@@ -8,3 +8,4 @@ external-links.md
 /editor/.cloudflare/
 /editor/public/markdown-index.json
 /editor/.dev.vars*
+/internal/editorbuild/files/editor.tar.gz

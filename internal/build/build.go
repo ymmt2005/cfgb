@@ -815,34 +815,57 @@ func readRootDir(root *os.Root, name string) (entries []fs.DirEntry, err error) 
 	return file.ReadDir(-1)
 }
 
-func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkcardsDir, metadataFile, siteImage string, static bool) error {
-	locales := map[string]localeJSON{}
+// editorSiteJSON is the part of the site settings that the browser editor
+// reads, with the field names of the Markdown index.
+type editorSiteJSON struct {
+	SchemaVersion int                   `json:"schemaVersion"`
+	CFGBVersion   string                `json:"cfgbVersion"`
+	BaseURL       string                `json:"baseUrl"`
+	ContentRoot   string                `json:"contentRoot"`
+	TopicsFile    string                `json:"topicsFile"`
+	LinkcardsDir  string                `json:"linkcardsDir"`
+	Locales       map[string]localeJSON `json:"locales"`
+}
+
+// editorSite returns the browser editor's site settings from cfg: the
+// repository paths of the content, topics file and link cards, the languages
+// and the site's address, as the build's Markdown index records them.
+func editorSite(cfg *config.File) (editorSiteJSON, error) {
+	site := editorSiteJSON{SchemaVersion: 1, CFGBVersion: version.Version, BaseURL: cfg.Site.BaseURL, Locales: map[string]localeJSON{}}
 	for locale, item := range cfg.Locales {
-		locales[locale] = localeJSON{Label: item.Label, Title: item.Title}
+		site.Locales[locale] = localeJSON{Label: item.Label, Title: item.Title}
 	}
-	repositoryContentRoot, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Root)
-	if err != nil {
-		return err
+	for _, path := range []struct {
+		dest  *string
+		value string
+	}{
+		{&site.ContentRoot, cfg.Content.Root}, {&site.TopicsFile, cfg.Content.Topics}, {&site.LinkcardsDir, cfg.Content.Linkcards},
+	} {
+		rel, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), path.value)
+		if err != nil {
+			return site, err
+		}
+		*path.dest = rel
 	}
-	repositoryTopicsFile, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Topics)
-	if err != nil {
-		return err
-	}
-	repositoryLinkcards, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Content.Linkcards)
+	return site, nil
+}
+
+func writeSiteJSON(path string, cfg *config.File, contentRoot, topicsFile, linkcardsDir, metadataFile, siteImage string, static bool) error {
+	editor, err := editorSite(cfg)
 	if err != nil {
 		return err
 	}
 	raw, err := json.Marshal(siteJSON{
-		RepositoryContentRoot: repositoryContentRoot,
-		RepositoryTopicsFile:  repositoryTopicsFile,
-		RepositoryLinkcards:   repositoryLinkcards,
+		RepositoryContentRoot: editor.ContentRoot,
+		RepositoryTopicsFile:  editor.TopicsFile,
+		RepositoryLinkcards:   editor.LinkcardsDir,
 		CFGBVersion:           version.Version,
 		Title:                 cfg.Site.Title,
 		Image:                 siteImage,
 		Static:                static,
 		BaseURL:               cfg.Site.BaseURL,
 		DefaultLocale:         cfg.Site.DefaultLocale,
-		Locales:               locales,
+		Locales:               editor.Locales,
 		ContentRoot:           contentRoot,
 		TopicsFile:            topicsFile,
 		LinkcardsDir:          linkcardsDir,

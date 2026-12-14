@@ -132,6 +132,57 @@
         }
       },
       "required": []
+    },
+    "editor": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The browser editor's deployment on Cloudflare, for cfgb deploy-editor. None of these values is secret.",
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "description": "The editor's host name, such as edit.example.com, in a zone on the Cloudflare account and protected by a Cloudflare Access application."
+        },
+        "workerName": {
+          "type": "string",
+          "default": "cfgb-editor",
+          "description": "The name of the editor's Worker."
+        },
+        "access": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "description": "The Access team URL, such as https://team.cloudflareaccess.com."
+            },
+            "audience": {
+              "type": "string",
+              "description": "The audience tag of the Access application that protects the host name."
+            }
+          },
+          "required": []
+        },
+        "github": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string",
+              "description": "The blog repository as owner/name."
+            },
+            "appId": {
+              "type": ["string", "integer"],
+              "description": "The GitHub App ID."
+            },
+            "installationId": {
+              "type": ["string", "integer"],
+              "description": "The App's installation ID on the repository."
+            }
+          },
+          "required": []
+        }
+      },
+      "required": []
     }
   },
   "required": [

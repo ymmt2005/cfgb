@@ -51,6 +51,20 @@ type File struct {
 	Security struct {
 		PreviewAccess bool `yaml:"previewAccess"`
 	} `yaml:"security"`
+	// Editor is the browser editor's deployment, for cfgb deploy-editor.
+	Editor struct {
+		Hostname   string `yaml:"hostname"`
+		WorkerName string `yaml:"workerName"`
+		Access     struct {
+			Issuer   string `yaml:"issuer"`
+			Audience string `yaml:"audience"`
+		} `yaml:"access"`
+		GitHub struct {
+			Repository     string `yaml:"repository"`
+			AppID          string `yaml:"appId"`
+			InstallationID string `yaml:"installationId"`
+		} `yaml:"github"`
+	} `yaml:"editor"`
 	path string
 	root string
 }
@@ -139,6 +153,7 @@ func load(repo, file string) (*File, error) {
 	cfg.Search.Provider = "pagefind"
 	cfg.Deploy.ProductionBranch = "main"
 	cfg.Security.PreviewAccess = true
+	cfg.Editor.WorkerName = "cfgb-editor"
 	if err := yaml.UnmarshalWithOptions(raw, &cfg, yaml.DisallowUnknownField()); err != nil {
 		return nil, fmt.Errorf("cfgb.yaml: %w", err)
 	}
