@@ -13,9 +13,11 @@ export class GitHubError extends Error {
 }
 
 async function request(send, path, token, method = "GET", body) {
+  // GitHub's API does not redirect these requests; a redirect fails as an
+  // HTTP error rather than carrying the token elsewhere.
   const response = await send(github + path, {
     method,
-    redirect: "error",
+    redirect: "manual",
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
