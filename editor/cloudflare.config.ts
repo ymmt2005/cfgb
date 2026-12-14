@@ -1,7 +1,8 @@
 import { bindings, defineConfig } from "cf/config";
 
 // Each deployment supplies its own values, so none of them live in CFGB.
-// Store CFGB_APP_PRIVATE_KEY with `cf deploy --secrets-file`.
+// cfgb deploy-editor replaces every text setting with the values from the
+// blog's cfgb.yaml, and sends CFGB_APP_PRIVATE_KEY from --secrets-file.
 function setting(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Set ${name} to build or deploy the editor.`);

@@ -7,3 +7,4 @@ external-links.md
 /editor/dist/
 /editor/.cloudflare/
 /editor/.dev.vars*
+/internal/editorbuild/files/editor.tar.gz

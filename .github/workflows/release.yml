@@ -40,11 +40,16 @@ jobs:
         if: steps.detect.outputs.release == 'true'
         with:
           node-version: "26.15.0"
-      - name: Install and test
+      # The binaries embed the editor that scripts/editor-archive.sh builds.
+      - name: Install, build the editor and test
         if: steps.detect.outputs.release == 'true'
+        env:
+          CFGB_REQUIRE_EDITOR: "1"
         run: |
           npm install -g npm@12.2.0
           npm ci --prefix renderer
+          npm ci --prefix editor
+          bash scripts/editor-archive.sh
           node --test renderer/tests/*.test.mjs scripts/tests/release*.test.mjs
           go test ./... -skip '^TestExample(Corpus|StaticHost)$'
       - name: Tag

@@ -42,6 +42,13 @@ deploy:
 | `search.provider` | `pagefind` | The only search provider. |
 | `deploy.productionBranch` | `main` | The Git branch that `cfgb deploy` publishes from. Other branches can only be previewed. |
 | `security.previewAccess` | `true` | Previews require Cloudflare Access. With `false`, `cfgb preview` fails. |
+| `editor.hostname` | none | The host name of the [browser editor](editor.md#deploying-to-cloudflare), such as `edit.example.com`. `cfgb deploy-editor` needs it and the other `editor` settings except `workerName`. |
+| `editor.workerName` | `cfgb-editor` | The name of the editor's Worker. |
+| `editor.access.issuer` | none | The Cloudflare Access team URL, such as `https://team.cloudflareaccess.com`. |
+| `editor.access.audience` | none | The audience tag of the Access application that protects the editor's host name. |
+| `editor.github.repository` | none | The blog repository as `owner/name`. |
+| `editor.github.appId` | none | The GitHub App ID. |
+| `editor.github.installationId` | none | The App's installation ID on the repository. |
 
 Unknown settings are errors. CFGB reads the language menu labels from
 `locales`, and the rest of the interface text comes with CFGB for each supported

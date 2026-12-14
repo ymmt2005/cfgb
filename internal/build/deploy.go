@@ -117,16 +117,8 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 		return err
 	}
 	cf := filepath.Join(workspace, "renderer", "node_modules", "cf", "bin", "cf")
-	var versionOut bytes.Buffer
-	// cf otherwise hands each command to another cf package that Node resolves
-	// from its working directory, such as one in a node_modules above the
-	// temporary upload directory; CF_DELEGATION keeps the pinned cf.
-	extra := []string{"CF_SEND_TELEMETRY=false", "CI=true", "CF_DELEGATION=1"}
-	if err := run(filepath.Join(workspace, "renderer"), &versionOut, opts.Stderr, extra, "node", cf, "--version"); err != nil {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: probe installed cf: %w", err)}
-	}
-	if strings.TrimSpace(versionOut.String()) != pins.CfVersion {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: installed cf must be %s, found %q", pins.CfVersion, strings.TrimSpace(versionOut.String()))}
+	if err := checkCf(run, filepath.Join(workspace, "renderer"), cf, opts.Stderr, pins.CfVersion); err != nil {
+		return err
 	}
 	var target *previewTarget
 	if preview != nil {
@@ -170,9 +162,9 @@ func uploadArtifact(opts DeployOptions, run toolCommand, preview *previewClient)
 		}()
 	}
 	if preview != nil && !opts.DryRun {
-		return preview.publish(target, artifact, manifest, upload, args, opts, run, extra)
+		return preview.publish(target, artifact, manifest, upload, args, opts, run, cfExtraEnv)
 	}
-	if err := run(upload, opts.Stdout, opts.Stderr, extra, "node", args...); err != nil {
+	if err := run(upload, opts.Stdout, opts.Stderr, cfExtraEnv, "node", args...); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("cloudflare %s: %w", operation, err)}
 	}
 	return nil
@@ -329,15 +321,38 @@ func writeBuildOutput(cfg *config.File, manifest deployManifest, artifact, uploa
 	if !preview {
 		settings["domains"] = []string{origin.Hostname()}
 	}
-	root := map[string]any{
-		"producer":     map[string]string{"name": "cfgb", "version": version.Version},
-		"settings":     map[string]string{"accountId": account},
-		"buildContext": map[string]bool{"isPreview": preview},
-	}
 	if err := writeJSON(filepath.Join(dir, "worker.config.json"), settings); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(upload, filepath.FromSlash(buildOutputDir), "config.json"), root)
+	return writeBuildOutputConfig(upload, account, preview)
+}
+
+// writeBuildOutputConfig writes the Build Output's config.json under upload,
+// which names the account and whether the upload is a preview.
+func writeBuildOutputConfig(upload, account string, preview bool) error {
+	return writeJSON(filepath.Join(upload, filepath.FromSlash(buildOutputDir), "config.json"), map[string]any{
+		"producer":     map[string]string{"name": "cfgb", "version": version.Version},
+		"settings":     map[string]string{"accountId": account},
+		"buildContext": map[string]bool{"isPreview": preview},
+	})
+}
+
+// cfExtraEnv is the environment of every cf run. cf otherwise hands each
+// command to another cf package that Node resolves from its working
+// directory, such as one in a node_modules above the temporary upload
+// directory; CF_DELEGATION keeps the pinned cf.
+var cfExtraEnv = []string{"CF_SEND_TELEMETRY=false", "CI=true", "CF_DELEGATION=1"}
+
+// checkCf checks that the cf script in dir is the pinned version.
+func checkCf(run toolCommand, dir, cf string, stderr io.Writer, want string) error {
+	var versionOut bytes.Buffer
+	if err := run(dir, &versionOut, stderr, cfExtraEnv, "node", cf, "--version"); err != nil {
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: probe installed cf: %w", err)}
+	}
+	if found := strings.TrimSpace(versionOut.String()); found != want {
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: installed cf must be %s, found %q", want, found)}
+	}
+	return nil
 }
 
 // writeJSON writes one Build Output settings file; failures exit 3.

@@ -76,6 +76,7 @@ jobs:
       - uses: ./.github/actions/toolchain
         with:
           browser: "true"
+          go: "true"
       - name: Editor build and tests
         working-directory: editor
         env:
@@ -92,9 +93,14 @@ jobs:
         run: |
           npm ci
           npm test
-          npm run build
           npm run build:local
           node --test tests/browser.mjs
+      - name: Editor for cfgb deploy-editor
+        env:
+          CFGB_REQUIRE_EDITOR: "1"
+        run: |
+          bash scripts/editor-archive.sh
+          go test ./internal/build -run '^TestDeployEditor' -count=1
 
   # The example corpus tests, split so that their builds run in parallel. The
   # Pagefind search subtest runs apart from the rest of TestExampleCorpus.

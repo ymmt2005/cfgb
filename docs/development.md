@@ -88,16 +88,24 @@ node scripts/check-links.mjs /path/to/dist/site https://example.invalid --config
 Add `--online --output external-links.md` to check external links too.
 
 The [editor](editor.md) has its own tests. Its browser tests use the renderer's
-Playwright installation above, and the dry run builds and checks the Worker
-without credentials; it needs the
-[deployment settings](editor.md#deploying-to-cloudflare), which may be
-placeholders:
+Playwright installation above:
 
 ```sh
 npm --prefix editor test
 npm --prefix editor run build:local
 CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/browser.mjs
-(cd editor && npm exec -- cf deploy --dry-run)
+```
+
+Release binaries embed the editor's Cloudflare build for `cfgb deploy-editor`.
+`scripts/editor-archive.sh` builds it with placeholder settings into
+`internal/editorbuild/files/editor.tar.gz`, which is not committed; a CLI built
+without it reports that it has no editor. Build it and check that
+`deploy-editor` stages it with every setting:
+
+```sh
+npm --prefix editor ci
+bash scripts/editor-archive.sh
+CFGB_REQUIRE_EDITOR=1 go test ./internal/build -run '^TestDeployEditor'
 ```
 
 ## Releasing

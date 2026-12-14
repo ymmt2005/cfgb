@@ -84,7 +84,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       if (request.method === "POST" && request.headers.get("Origin") !== url.origin)
         return reply({ error: "Save requests must come from this editor." }, 403);
       try {
-        // The deployment sets CFGB_SITE to the site settings; see docs/editor.md.
+        // cfgb deploy-editor sets CFGB_SITE from cfgb.yaml.
         const site = siteSettings(env.CFGB_SITE);
         const base = env.CFGB_BASE_BRANCH || "main";
         const repo = await connect(env);
