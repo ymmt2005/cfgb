@@ -174,10 +174,18 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	}
 	// Only the version is checked: the API may leave out the text of a
 	// setting, which the next run then deploys again.
+	hasVersion := false
 	for _, binding := range after {
-		if binding.Name == "CFGB_VERSION" && binding.Text != "" && binding.Text != version.Version {
+		if binding.Name != "CFGB_VERSION" {
+			continue
+		}
+		hasVersion = true
+		if binding.Text != "" && binding.Text != version.Version {
 			return &ExitError{Code: 3, Err: fmt.Errorf("the deployed editor Worker %s runs CFGB %s, not %s", name, binding.Text, version.Version)}
 		}
+	}
+	if !hasVersion {
+		return &ExitError{Code: 3, Err: fmt.Errorf("the deployed editor Worker %s has no CFGB_VERSION setting", name)}
 	}
 	return progress(opts.Stdout, "deployed editor %s to https://%s/\n", name, cfg.Editor.Hostname)
 }

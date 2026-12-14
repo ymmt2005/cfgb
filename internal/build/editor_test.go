@@ -389,6 +389,16 @@ func TestDeployEditorFailures(t *testing.T) {
 		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "runs CFGB v0.0.1")
 		h.cleanedUp(t)
 	})
+	t.Run("no version after deploying", func(t *testing.T) {
+		opts, h, client, tools := editorFixture(t, editorConfig)
+		writeSecrets(t, &opts)
+		h.deploy = func(h *editorHarness) error {
+			h.bindings = deployedAs(t, opts, true)[1:]
+			return nil
+		}
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "has no CFGB_VERSION setting")
+		h.cleanedUp(t)
+	})
 }
 
 func TestDeployEditorKeepsTheKeyWhenTheVersionOrSettingsChange(t *testing.T) {
