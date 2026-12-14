@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -89,10 +90,14 @@ type editorHarness struct {
 	mu       sync.Mutex
 	bindings []workerBinding // nil: no such Worker
 	// hosts are the host names that the Worker serves.
-	hosts    []string
+	hosts []string
+	// accounts are the accounts that the token reaches.
+	accounts []map[string]string
 	requests []string
-	runs     [][]string
-	staged   stagedBuildOutput
+	// env is the extra environment that cf ran with.
+	env    []string
+	runs   [][]string
+	staged stagedBuildOutput
 	// secrets is the secrets file that cf read, as {"mode", "CFGB_APP_PRIVATE_KEY"}.
 	secrets map[string]string
 	deploy  func(h *editorHarness) error
@@ -115,6 +120,12 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.requests = append(h.requests, r.Method+" "+r.URL.EscapedPath())
+		if r.Header.Get("Authorization") == "Bearer test-token" && r.URL.EscapedPath() == "/accounts" {
+			if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "result": h.accounts}); err != nil {
+				t.Error(err)
+			}
+			return
+		}
 		if r.Header.Get("Authorization") == "Bearer test-token" && r.URL.EscapedPath() == "/accounts/test-account/workers/domains" {
 			var domains []map[string]string
 			for _, host := range h.hosts {
@@ -155,6 +166,7 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 				t.Errorf("cf ran as %s with %v", name, extra)
 			}
 			h.runs = append(h.runs, args)
+			h.env = extra
 			h.staged = readBuildOutput(t, dir)
 			for _, file := range []string{"bundle/index.js", "assets/index.html", "assets/assets/app.js"} {
 				if _, err := os.Stat(filepath.Join(h.staged.Dir, file)); err != nil {
@@ -630,5 +642,58 @@ func TestEditorToolchainRemovesWorkspaceAfterFailure(t *testing.T) {
 	}
 	if len(left) != 0 {
 		t.Fatalf("workspace left behind: %v", left)
+	}
+}
+
+// Without CLOUDFLARE_API_TOKEN, the command asks for the token and gives it
+// to cf.
+func TestDeployEditorAsksForTheToken(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, editorConfig)
+	t.Setenv("CLOUDFLARE_API_TOKEN", "")
+	writeKey(t, &opts)
+	h.deploy = deployed(t, opts, true)
+	asked := 0
+	opts.AskToken = func() (string, error) { asked++; return "test-token", nil }
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 1 || !slices.Contains(h.env, "CLOUDFLARE_API_TOKEN=test-token") {
+		t.Fatalf("asked %d times, cf env = %v", asked, h.env)
+	}
+	cause := errors.New("terminal closed")
+	opts.AskToken = func() (string, error) { return "", cause }
+	err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools)
+	exitCode(t, err, 3, "read the Cloudflare API token")
+	if !errors.Is(err, cause) {
+		t.Fatalf("error = %v, want %v", err, cause)
+	}
+	opts.AskToken = func() (string, error) { return "", nil }
+	exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "set CLOUDFLARE_API_TOKEN")
+}
+
+// Without CLOUDFLARE_ACCOUNT_ID, the command deploys to the one account the
+// token reaches.
+func TestDeployEditorFindsTheAccount(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, editorConfig)
+	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
+	writeKey(t, &opts)
+	h.deploy = deployed(t, opts, true)
+	h.accounts = []map[string]string{{"id": "test-account", "name": "Blog"}}
+	var out bytes.Buffer
+	opts.Stdout = &out
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "using Cloudflare account Blog (test-account)\n") ||
+		!slices.Contains(h.env, "CLOUDFLARE_ACCOUNT_ID=test-account") || h.staged.Root.Settings.AccountID != "test-account" {
+		t.Fatalf("output = %q, cf env = %v, staged account = %q", out.String(), h.env, h.staged.Root.Settings.AccountID)
+	}
+	for _, accounts := range [][]map[string]string{nil, {{"id": "a"}, {"id": "b"}}} {
+		h.accounts = accounts
+		runs := len(h.runs)
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, fmt.Sprintf("reaches %d Cloudflare accounts; set CLOUDFLARE_ACCOUNT_ID", len(accounts)))
+		if len(h.runs) != runs {
+			t.Fatal("deployed without an account")
+		}
 	}
 }

@@ -213,9 +213,19 @@ the PEM file that GitHub downloads outside the repository, and deploy the
 first time from the blog's checkout with it:
 
 ```sh
-export CLOUDFLARE_ACCOUNT_ID=<account ID>
-read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN
 cfgb deploy-editor --private-key ~/Downloads/app.private-key.pem
+```
+
+The command asks for the API token unless `CLOUDFLARE_API_TOKEN` is set. Unless
+`CLOUDFLARE_ACCOUNT_ID` is set, it deploys to the Cloudflare account the token
+reaches, and asks you to set the variable if the token reaches several. With
+[CFGB's container image](building.md#building-in-a-container) in place of an
+installed `cfgb`, run it in a terminal and mount the key:
+
+```sh
+docker run --rm -it --user "$(id -u):$(id -g)" --volume "$PWD:/blog" \
+  --mount type=bind,source="$HOME/Downloads/app.private-key.pem",target=/run/app.pem,readonly \
+  ghcr.io/ymmt2005/cfgb:<tag> deploy-editor --private-key /run/app.pem
 ```
 
 Later deploys keep the key, so they need no `--private-key`; the command asks

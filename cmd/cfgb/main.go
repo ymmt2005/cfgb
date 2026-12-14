@@ -11,6 +11,7 @@ import (
 	"github.com/ymmt2005/cfgb/internal/build"
 	"github.com/ymmt2005/cfgb/internal/hatena"
 	"github.com/ymmt2005/cfgb/internal/version"
+	"golang.org/x/term"
 )
 
 func main() {
@@ -184,10 +185,14 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 			if err != nil {
 				return &build.ExitError{Code: 3, Err: err}
 			}
-			return build.DeployEditor(build.DeployEditorOptions{
+			opts := build.DeployEditorOptions{
 				Dir: dir, Config: configPath, PrivateKey: privateKey, DryRun: editorDryRun,
 				Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
-			})
+			}
+			if stdin := int(os.Stdin.Fd()); term.IsTerminal(stdin) {
+				opts.AskToken = func() (string, error) { return askSecret(cmd.ErrOrStderr(), stdin, "Cloudflare API token: ") }
+			}
+			return build.DeployEditor(opts)
 		},
 	}
 	editorCmd.Flags().StringVar(&privateKey, "private-key", "", "the GitHub App's private key, the .pem file GitHub downloads, to deploy with that key")
@@ -195,6 +200,18 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 	root.AddCommand(editorCmd)
 	root.AddCommand(newImportCommand(&configPath))
 	return root
+}
+
+// askSecret asks for a value on the terminal fd without echoing it.
+func askSecret(prompt io.Writer, fd int, label string) (string, error) {
+	if _, err := io.WriteString(prompt, label); err != nil {
+		return "", err
+	}
+	value, err := term.ReadPassword(fd)
+	if _, newlineErr := io.WriteString(prompt, "\n"); err == nil {
+		err = newlineErr
+	}
+	return string(value), err
 }
 
 // newImportCommand returns the one-time migration commands. inventory reads

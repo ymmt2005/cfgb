@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ymmt2005/cfgb/internal/config"
@@ -24,10 +25,14 @@ import (
 // DeployEditorOptions selects the configuration and the GitHub App's private
 // key, the PEM file GitHub downloads, which the first deployment needs and a
 // later one uses to replace the key. PrivateKey is relative to Dir.
+//
+// Without CLOUDFLARE_API_TOKEN, AskToken, when set, asks for the token.
+// Without CLOUDFLARE_ACCOUNT_ID, the account is the one the token reaches.
 type DeployEditorOptions struct {
 	Dir, Config, PrivateKey string
 	DryRun                  bool
 	Stdout, Stderr          io.Writer
+	AskToken                func() (string, error)
 }
 
 // editorTools are what deployEditor runs: toolchain installs the renderer's
@@ -78,13 +83,23 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	if err != nil {
 		return err
 	}
-	account := os.Getenv("CLOUDFLARE_ACCOUNT_ID")
-	token := os.Getenv("CLOUDFLARE_API_TOKEN")
-	if account == "" || token == "" {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_DEPLOY_TARGET: set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")}
-	}
 	if archive == nil {
 		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: this cfgb was built without the editor; use a release binary or image")}
+	}
+	token := os.Getenv("CLOUDFLARE_API_TOKEN")
+	if token == "" && opts.AskToken != nil {
+		if token, err = opts.AskToken(); err != nil {
+			return &ExitError{Code: 3, Err: fmt.Errorf("read the Cloudflare API token: %w", err)}
+		}
+	}
+	if token == "" {
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_DEPLOY_TARGET: set CLOUDFLARE_API_TOKEN")}
+	}
+	account := os.Getenv("CLOUDFLARE_ACCOUNT_ID")
+	if account == "" {
+		if account, err = tokenAccount(client, token, opts.Stdout); err != nil {
+			return err
+		}
 	}
 	name := cfg.Editor.WorkerName
 	current, deployed, err := client.workerBindings(account, name, token)
@@ -167,7 +182,10 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	if opts.DryRun {
 		args = append(args, "--dry-run")
 	}
-	if err := tools.run(upload, opts.Stdout, opts.Stderr, cfExtraEnv, "node", args...); err != nil {
+	// cf reads the token and account from its environment, which lacks them
+	// when they were asked for or looked up.
+	env := append(slices.Clone(cfExtraEnv), "CLOUDFLARE_API_TOKEN="+token, "CLOUDFLARE_ACCOUNT_ID="+account)
+	if err := tools.run(upload, opts.Stdout, opts.Stderr, env, "node", args...); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("cloudflare deploy-editor: %w", err)}
 	}
 	if opts.DryRun {
@@ -199,6 +217,24 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 		return &ExitError{Code: 3, Err: fmt.Errorf("the deployed editor Worker %s has no CFGB_VERSION setting", name)}
 	}
 	return progress(opts.Stdout, "deployed editor %s to https://%s/\n", name, cfg.Editor.Hostname)
+}
+
+// tokenAccount returns the one Cloudflare account that token reaches.
+func tokenAccount(client *previewClient, token string, stdout io.Writer) (string, error) {
+	var accounts []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if _, err := client.api("GET", "/accounts?per_page=50", token, nil, &accounts); err != nil {
+		return "", &ExitError{Code: 3, Err: fmt.Errorf("list the API token's Cloudflare accounts: %w", err)}
+	}
+	if len(accounts) != 1 {
+		return "", &ExitError{Code: 2, Err: fmt.Errorf("E_DEPLOY_TARGET: the API token reaches %d Cloudflare accounts; set CLOUDFLARE_ACCOUNT_ID", len(accounts))}
+	}
+	if err := progress(stdout, "using Cloudflare account %s (%s)\n", accounts[0].Name, accounts[0].ID); err != nil {
+		return "", err
+	}
+	return accounts[0].ID, nil
 }
 
 // writeSecretsFile writes the App's key as the secrets file that cf reads,
