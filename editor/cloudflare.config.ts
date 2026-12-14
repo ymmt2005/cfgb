@@ -31,6 +31,8 @@ export default defineConfig({
       // The site settings from cfgb.yaml, as JSON.
       CFGB_SITE: bindings.text(setting("CFGB_SITE")),
       CFGB_APP_PRIVATE_KEY: bindings.secret(),
+      // Workers AI, for the writing aids such as lead suggestions.
+      AI: bindings.ai(),
     },
   },
 });

@@ -112,6 +112,8 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
   // The index comes from the commit: the article's slug and the link cards.
   assert.deepEqual({ ...session.index.entries }, { [ja]: { url: "/ja/posts/guide/", media: "/media/2026/Guide/" } });
   assert.deepEqual(Object.keys(session.index.linkcards), ["https://example.org/"]);
+  // Without an AI binding, the editor offers no writing aids.
+  assert.equal(session.ai, false);
   assert.equal(session.index.cfgbVersion, "v1.2.3");
   for (const name of ["release", "main", "edit/", "edit/missing"])
     assert.equal((await request("/api/session?" + new URLSearchParams({ draft: name }))).status, 404);
@@ -390,4 +392,51 @@ test("a GraphQL error fails the read", async () => {
     : Response.json({ data: { repository: null }, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED" }] });
   const repo = await connectRepository(appEnv("example/texts-blog"), send);
   await assert.rejects(repo.texts(["c".repeat(40)]), (error) => error instanceof GitHubError && error.status === 502);
+});
+
+test("the Worker suggests leads with its AI binding, without the repository", async () => {
+  const site = { schemaVersion: 1, cfgbVersion: "v1.2.3", contentRoot: "src/content", locales: { ja: { label: "日本語" } } };
+  const calls = [];
+  const answers = [{ choices: [{ message: { content: "提案。" }, finish_reason: "stop" }] }, new Error("3040: Capacity temporarily exceeded")];
+  const env = {
+    CFGB_SITE: JSON.stringify(site),
+    AI: { run: async (model, input) => {
+      calls.push({ model, input });
+      const answer = answers.shift();
+      if (answer instanceof Error) throw answer;
+      return answer;
+    } },
+  };
+  const worker = editorWorker({
+    verify: async () => "author",
+    connect: () => { throw new Error("A lead needs no repository."); },
+  });
+  const ask = (body, target = env, origin = "https://editor.example.invalid") => worker.fetch(new Request("https://editor.example.invalid/api/lead", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }), target);
+  const lead = { language: "ja", title: "題", article: "本文。", examples: ["例。"] };
+
+  let response = await ask(lead);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { lead: "提案。" });
+  assert.equal(calls[0].model, "@cf/deepseek-ai/deepseek-v4.1-flash-1214");
+  assert.match(calls[0].input.messages[0].content, /in 日本語 \(ja\)[\s\S]*<lead>例。<\/lead>/);
+
+  response = await ask(lead);
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: "Workers AI could not suggest a lead: 3040: Capacity temporarily exceeded" });
+
+  response = await ask({ ...lead, language: "en" });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "Choose a configured language." });
+  response = await worker.fetch(new Request("https://editor.example.invalid/api/lead", {
+    method: "POST", headers: { Origin: "https://editor.example.invalid" }, body: "not JSON",
+  }), env);
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "Provide a JSON request." });
+  assert.equal((await ask(lead, env, "https://elsewhere.invalid")).status, 403);
+  const { AI, ...withoutAI } = env;
+  assert.ok(AI);
+  assert.equal((await ask(lead, withoutAI)).status, 404);
+  assert.equal(calls.length, 2);
 });

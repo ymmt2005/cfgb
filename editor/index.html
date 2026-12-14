@@ -70,6 +70,15 @@
             <label for="lead-field">Lead</label>
             <span id="lead-count"></span>
             <textarea id="lead-field" rows="4" placeholder="One paragraph that makes readers want to open the article"></textarea>
+            <button id="lead-suggest" class="suggest" type="button" hidden>Suggest a lead</button>
+            <div id="lead-suggestion" class="suggestion" hidden>
+              <p id="lead-suggestion-text" aria-live="polite"></p>
+              <div class="actions">
+                <button id="lead-use" class="primary" type="button">Use it</button>
+                <button id="lead-retry" type="button">Try again</button>
+                <button id="lead-dismiss" type="button">Dismiss</button>
+              </div>
+            </div>
             <p class="hint">Shown in post lists and feeds, and to search engines; not on the article page.</p>
           </div>
           <label for="slug">URL slug</label>
