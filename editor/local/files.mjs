@@ -26,8 +26,7 @@ export async function localFiles(directory, index) {
   const root = await realpath(directory);
   if (!(await lstat(root)).isDirectory()) throw new Error("Choose a content checkout directory.");
   const contentRoot = index.contentRoot === "." ? "" : index.contentRoot;
-  if (typeof contentRoot !== "string" ||
-      (contentRoot && contentRoot.split("/").some((part) => !part || part === "." || part === ".." || /[\\\0]/.test(part)))) {
+  if (typeof contentRoot !== "string" || (contentRoot && !validPath(contentRoot))) {
     throw new Error("The site settings must specify a repository-relative content root.");
   }
 
@@ -119,11 +118,20 @@ export async function localFiles(directory, index) {
   async function texts(paths) {
     return Promise.all(paths.map(async (relative) => {
       if (contentPath(relative, index) !== "article" && !linkcardFile(relative, index)) return undefined;
+      let found;
       try {
-        const { file, info } = await entry(relative);
-        return info ? readText(await readFile(file)) : undefined;
+        found = await entry(relative);
       } catch (error) {
-        if (error instanceof LocalError || error instanceof TypeError) return undefined;
+        if (error instanceof LocalError) return undefined;
+        throw error;
+      }
+      if (!found.info) return undefined;
+      const bytes = await readFile(found.file);
+      try {
+        return readText(bytes);
+      } catch (error) {
+        // readText refuses bytes that are not UTF-8.
+        if (error instanceof TypeError) return undefined;
         throw error;
       }
     }));

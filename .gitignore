@@ -6,6 +6,5 @@ external-links.md
 /.release/
 /editor/dist/
 /editor/.cloudflare/
-/editor/public/markdown-index.json
 /editor/.dev.vars*
 /internal/editorbuild/files/editor.tar.gz

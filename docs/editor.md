@@ -106,6 +106,13 @@ including link cards and Mermaid diagrams. Page layout, image processing and cod
 highlighting differ from the published site; the draft's
 [private preview](cloudflare.md#private-previews) shows the exact result.
 
+Links to other pages use the URLs of the commit the editor loaded: a page you
+create gets one after you save it and reload changed files. The editor reads a
+slug as written, while the build reads an unquoted slug that YAML takes for a
+number, such as `007` or `1.0`, as that number (`7`, `1`), so quote such a
+slug. Articles and link cards behind symlinks have no URL or card in the
+preview.
+
 ## Running locally
 
 Use the Node.js and npm versions that
@@ -179,6 +186,11 @@ You need:
   with Zone → Workers Routes → Edit for the editor's zone. The first deploy
   creates the editor's Worker and its custom domain, so it needs Workers →
   Admin.
+
+To list the URLs, the Worker reads the front matter of every article it has
+not read since it started. On the Workers Free plan, which allows 10 ms of CPU
+time a request, loading a blog of more than about a hundred articles can fail;
+use the Paid plan for such a blog.
 
 Add the deployment to the blog's `cfgb.yaml`; none of these values is secret:
 

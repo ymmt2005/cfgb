@@ -72,10 +72,10 @@ func TestExampleCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	var markdownIndex struct {
-		ContentRoot string                          `json:"contentRoot"`
-		TopicsFile  string                          `json:"topicsFile"`
-		Linkcards   string                          `json:"linkcardsDir"`
-		Entries     map[string]struct{ URL string } `json:"entries"`
+		ContentRoot  string                          `json:"contentRoot"`
+		TopicsFile   string                          `json:"topicsFile"`
+		LinkcardsDir string                          `json:"linkcardsDir"`
+		Entries      map[string]struct{ URL string } `json:"entries"`
 	}
 	if err := json.Unmarshal(indexBytes, &markdownIndex); err != nil {
 		t.Fatal(err)
@@ -90,8 +90,8 @@ func TestExampleCorpus(t *testing.T) {
 		t.Errorf("site index topics file = %q, want src/data/topics.yaml", markdownIndex.TopicsFile)
 	}
 	// The editor reads the link cards at this repository path.
-	if markdownIndex.Linkcards != "src/data/linkcards" {
-		t.Errorf("site index link-card directory = %q, want src/data/linkcards", markdownIndex.Linkcards)
+	if markdownIndex.LinkcardsDir != "src/data/linkcards" {
+		t.Errorf("site index link-card directory = %q, want src/data/linkcards", markdownIndex.LinkcardsDir)
 	}
 	// cfgb deploy-editor gives the deployed editor the site settings that the
 	// local editor reads from the Markdown index.

@@ -16,7 +16,7 @@ The output directory holds:
 | `site/` | The static site: pages, images, feeds, sitemaps and the search index |
 | `worker/index.js` | The Cloudflare Worker that picks a language for `/` |
 | `build-manifest.json` | Versions and the published articles, for `deploy` and `preview` |
-| `markdown-index.json` | Routes, link cards and the site settings, such as the languages and the content, topics file and link-card locations, for the local [browser editor](editor.md) |
+| `markdown-index.json` | The site settings, such as the languages and the content, topics file and link-card locations, for the [browser editor](editor.md), with the build's routes and link cards |
 
 `--out` is relative to the directory of `cfgb.yaml` and defaults to `dist`.
 CFGB replaces it entirely, so choose a path whose contents can be deleted. When

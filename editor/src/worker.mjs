@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
-import { linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
+import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -58,6 +58,10 @@ function reply(value, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+// The slugs and link cards of the blobs that sessions read, kept by blob for
+// the isolate's later sessions.
+const facts = new Map();
+const FACTS = 20000;
 
 export function editorWorker({ verify = authenticate, connect = connectRepository } = {}) {
   return {
@@ -101,9 +105,10 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
             ["article", "prose"].includes(contentPath(entry.path, site)))
             .map(({ path }) => ({ path, kind: contentPath(path, site) }));
           const cards = [...tree.values()].filter((entry) =>
-            regularBlob(entry) && linkcardFile(entry.path, site) && !throughLink(tree, entry.path))
+            regularBlob(entry) && linkcardFile(entry.path, site))
             .map(({ path }) => path);
-          const index = await siteIndex(site, pages, cards, (paths) => repo.texts(paths.map((path) => tree.get(path).sha)));
+          const index = await siteIndex(site, pages, cards,
+            cachedFacts(site, facts, FACTS, (path) => tree.get(path).sha, repo.texts));
           const files = pages.concat(topicsEntry(tree, site));
           const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
           return reply({ index, base, branch, head, files, drafts });
