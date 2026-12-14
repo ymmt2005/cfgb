@@ -332,14 +332,24 @@ test("the built local editor saves to a checkout without provider credentials", 
   await writeFile(path.join(assets, "a.svg.png"), Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=", "base64",
   ));
+  // The build's index gives the site settings; the editor reads the pages'
+  // URLs and the link cards from the checkout.
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
-    locales: { ja: { label: "日本語" } },
-    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
-    linkcards: { "https://example.org/": { title: "Example card" } },
+    linkcardsDir: "src/data/linkcards", locales: { ja: { label: "日本語" } },
   }));
+  await mkdir(path.join(repo, "src/data/linkcards"), { recursive: true });
+  await writeFile(path.join(repo, "src/data/linkcards/example.json"),
+    JSON.stringify({ url: "https://example.org/", title: "Example card" }));
   const server = await startLocalEditor({ repo, indexPath, port: 0 });
   t.after(() => server.close());
+  // A page written after the editor started has its URL in the next session.
+  const later = "src/content/posts/2026/later/ja.md";
+  await mkdir(path.join(repo, path.dirname(later)), { recursive: true });
+  await writeFile(path.join(repo, later), "---\nslug: later-post\n---\n");
+  const { index } = await (await fetch(server.origin + "/api/session")).json();
+  assert.deepEqual(index.entries[later], { url: "/ja/posts/later-post/", media: "/media/2026/later/" });
+  assert.equal(index.linkcards["https://example.org/"].title, "Example card");
   const unauthorized = await fetch(server.origin + "/api/save", {
     method: "POST", headers: { Origin: "https://elsewhere.invalid", "Content-Type": "application/json" }, body: "{}",
   });
@@ -432,8 +442,6 @@ test("the topic picker edits article topics and adds new topics to the topics fi
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", topicsFile, baseUrl: "https://example.invalid",
     locales: { ja: { label: "日本語" }, en: { label: "English" } },
-    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
-    linkcards: {},
   }));
   const server = await startLocalEditor({ repo, indexPath, port: 0 });
   t.after(() => server.close());
@@ -587,8 +595,6 @@ test("the settings form and the title and lead rewrite only their front matter f
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
     locales: { ja: { label: "日本語" }, en: { label: "English" } },
-    entries: { [article]: { url: "/ja/posts/guide/", media: "/media/2026/guide/" } },
-    linkcards: {},
   }));
   const server = await startLocalEditor({ repo, indexPath, port: 0 });
   t.after(() => server.close());
@@ -851,7 +857,6 @@ test("the review notes what the rendered view cannot show", async (t) => {
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
     locales: { en: { label: "English" }, ja: { label: "日本語" } },
-    entries: { [article]: { url: "/en/posts/guide/", media: "/media/2026/guide/" } }, linkcards: {},
   }));
   const server = await startLocalEditor({ repo, indexPath, port: 0 });
   t.after(() => server.close());
@@ -894,7 +899,7 @@ test("the preview window follows the editor across a reload", async (t) => {
   }
   await writeFile(indexPath, JSON.stringify({
     schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
-    locales: { en: { label: "English" }, ja: { label: "日本語" } }, entries: {}, linkcards: {},
+    locales: { en: { label: "English" }, ja: { label: "日本語" } },
   }));
   const server = await startLocalEditor({ repo, indexPath, port: 0 });
   t.after(() => server.close());

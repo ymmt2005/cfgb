@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
+import { linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -19,9 +20,9 @@ function throughLink(tree, path) {
 
 // The topics file, if the tree has it. A symlink, or a path through one,
 // is listed as not editable rather than as missing.
-function topicsEntry(tree, index) {
-  const path = index.topicsFile;
-  if (contentPath(path, index) !== "topics") return [];
+function topicsEntry(tree, site) {
+  const path = site.topicsFile;
+  if (contentPath(path, site) !== "topics") return [];
   const entry = tree.get(path);
   if (regularBlob(entry) && !throughLink(tree, path)) return [{ path, kind: "topics" }];
   return entry || throughLink(tree, path) ? [{ path, kind: "topics", editable: false }] : [];
@@ -57,14 +58,6 @@ function reply(value, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-async function siteIndex(env) {
-  const response = await env.ASSETS.fetch("https://editor.invalid/markdown-index.json");
-  if (!response.ok) throw new Error("Install markdown-index.json from the last CFGB build.");
-  const index = await response.json();
-  if (index.schemaVersion !== 1 || !index.entries || !index.locales)
-    throw new Error("Use a CFGB build with a compatible Markdown index.");
-  return index;
-}
 
 export function editorWorker({ verify = authenticate, connect = connectRepository } = {}) {
   return {
@@ -87,7 +80,8 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       if (request.method === "POST" && request.headers.get("Origin") !== url.origin)
         return reply({ error: "Save requests must come from this editor." }, 403);
       try {
-        const index = await siteIndex(env);
+        // cfgb deploy-editor sets CFGB_SITE from cfgb.yaml.
+        const site = siteSettings(env.CFGB_SITE);
         const base = env.CFGB_BASE_BRANCH || "main";
         const repo = await connect(env);
         if (request.method === "GET" && url.pathname === "/api/session") {
@@ -102,18 +96,22 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
             return reply({ error: "This draft branch no longer exists." }, 404);
           }
           const tree = await repo.tree(head);
-          const files = [...tree.values()].filter((entry) =>
+          const pages = [...tree.values()].filter((entry) =>
             regularBlob(entry) &&
-            ["article", "prose"].includes(contentPath(entry.path, index)))
-            .map(({ path }) => ({ path, kind: contentPath(path, index) }))
-            .concat(topicsEntry(tree, index));
+            ["article", "prose"].includes(contentPath(entry.path, site)))
+            .map(({ path }) => ({ path, kind: contentPath(path, site) }));
+          const cards = [...tree.values()].filter((entry) =>
+            regularBlob(entry) && linkcardFile(entry.path, site) && !throughLink(tree, entry.path))
+            .map(({ path }) => path);
+          const index = await siteIndex(site, pages, cards, (paths) => repo.texts(paths.map((path) => tree.get(path).sha)));
+          const files = pages.concat(topicsEntry(tree, site));
           const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
           return reply({ index, base, branch, head, files, drafts });
         }
         if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
           const path = url.searchParams.get("path");
           const head = url.searchParams.get("head");
-          const kind = contentPath(path, index);
+          const kind = contentPath(path, site);
           const asset = url.pathname === "/api/asset";
           if (!shaPattern.test(head ?? "") || !kind || (kind === "asset") !== asset)
             return reply({ error: "File not found." }, 404);
@@ -134,7 +132,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           const tree = await repo.tree(head);
           const paths = new Set();
           for (const { path, content, encoding } of changes) {
-            const kind = contentPath(path, index);
+            const kind = contentPath(path, site);
             const existing = tree.get(path);
             if (!kind || paths.has(path) || typeof content !== "string" ||
                 encoding !== (kind === "asset" ? "base64" : "utf-8") ||
@@ -144,7 +142,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           }
           // The first page Markdown names the draft; images or the topics file
           // alone name none.
-          const page = changes.find(({ path }) => ["article", "prose"].includes(contentPath(path, index)));
+          const page = changes.find(({ path }) => ["article", "prose"].includes(contentPath(path, site)));
           const branch = draft ?? draftName(page ? page.path.slice(0, page.path.lastIndexOf("/")) : "", new Date());
           return reply({ branch, head: await repo.save(branch, head, changes, message, draft === null) });
         }

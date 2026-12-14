@@ -1,4 +1,4 @@
-function validPath(path) {
+export function validPath(path) {
   return typeof path === "string" && path.split("/").every((part) =>
     part && part !== "." && part !== ".." && !part.includes("\0") && !part.includes("\\"));
 }

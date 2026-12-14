@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetResponse, contentPath, readText } from "../src/content.mjs";
+import { siteIndex, siteSettings } from "../src/site-index.mjs";
 import { LocalError, localFiles } from "./files.mjs";
 
 const host = "127.0.0.1";
@@ -49,16 +50,18 @@ export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
     throw new Error("Build the editor first with npm --prefix editor run build:local.", { cause: error });
   }
 
-  let index;
+  // The site settings come from a build's Markdown index; the pages' URLs and
+  // the link cards are read from the checkout for each session.
+  let site;
   try {
-    index = JSON.parse(await readFile(indexPath, "utf8"));
+    site = siteSettings(await readFile(indexPath, "utf8"));
   } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    throw new Error(`Markdown index missing at ${indexPath}. Build the blog or pass --index FILE.`, { cause: error });
+    if (error.code === "ENOENT")
+      throw new Error(`Markdown index missing at ${indexPath}. Build the blog or pass --index FILE.`, { cause: error });
+    if (error.code) throw error;
+    throw new Error("Use markdown-index.json from a compatible CFGB build.", { cause: error });
   }
-  if (index?.schemaVersion !== 1 || !index.entries || !index.locales)
-    throw new Error("Use markdown-index.json from a compatible CFGB build.");
-  const files = await localFiles(repo, index);
+  const files = await localFiles(repo, site);
   await files.list();
 
   let origin;
@@ -67,12 +70,15 @@ export async function startLocalEditor({ repo, indexPath, port = 5173 }) {
       return json({ error: "Use the editor's loopback URL." }, 403);
     const url = new URL(origin + request.url);
     if (request.method === "GET") {
-      if (url.pathname === "/api/session") return json({
-        mode: "local", branch: "Local checkout", index, files: await files.list(),
-      });
+      if (url.pathname === "/api/session") {
+        const list = await files.list();
+        const pages = list.filter(({ kind }) => kind === "article" || kind === "prose");
+        const index = await siteIndex(site, pages, await files.linkcards(), files.texts);
+        return json({ mode: "local", branch: "Local checkout", index, files: list });
+      }
       if (url.pathname === "/api/file" || url.pathname === "/api/asset") {
         const relative = url.searchParams.get("path");
-        const kind = contentPath(relative, index);
+        const kind = contentPath(relative, site);
         const asset = url.pathname === "/api/asset";
         if (!kind || (kind === "asset") !== asset) return json({ error: "File not found." }, 404);
         const { bytes, revision } = await files.read(relative);

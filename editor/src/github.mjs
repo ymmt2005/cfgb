@@ -3,6 +3,11 @@ import { writeText } from "./content.mjs";
 
 const github = "https://api.github.com";
 let lastTree;
+// Blob texts by SHA. A blob never changes, so an isolate keeps them, up to a
+// limit, for the next session's index.
+const blobTexts = new Map();
+const BLOB_TEXTS = 5000;
+const objectID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 export class GitHubError extends Error {
   constructor(status, operation) {
@@ -93,11 +98,34 @@ export async function connectRepository(env, send = fetch) {
     return lastTree;
   };
   const blob = (sha) => api("/git/blobs/" + sha);
+  // The texts of blobs, in order, with undefined for a binary, truncated or
+  // missing one. GraphQL reads up to a hundred blobs a request, so a repository
+  // of many pages needs few requests.
+  const texts = async (shas) => {
+    if (!shas.every((sha) => objectID.test(sha))) throw new Error("Read blobs by their Git object IDs.");
+    const missing = [...new Set(shas.filter((sha) => !blobTexts.has(sha)))];
+    if (blobTexts.size + missing.length > BLOB_TEXTS) blobTexts.clear();
+    const [owner, name] = env.CFGB_REPOSITORY.split("/");
+    for (let i = 0; i < missing.length; i += 100) {
+      const chunk = missing.slice(i, i + 100);
+      const fields = chunk.map((sha, n) => `b${n}: object(oid: "${sha}") { ... on Blob { text isTruncated } }`);
+      const { data, errors } = await request(send, "/graphql", token, "POST", {
+        query: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(" ")} } }`,
+        variables: { owner, name },
+      });
+      if (errors?.length || !data?.repository) throw new GitHubError(502, "POST graphql");
+      chunk.forEach((sha, n) => {
+        const found = data.repository["b" + n];
+        blobTexts.set(sha, typeof found?.text === "string" && !found.isTruncated ? found.text : undefined);
+      });
+    }
+    return shas.map((sha) => blobTexts.get(sha));
+  };
   // GitHub returns every matching ref in one response.
   const branches = async (prefix) => (await api("/git/matching-refs/" + ref(prefix)))
     .map(({ ref: name }) => name.slice("refs/heads/".length));
   return {
-    head, blob, branches,
+    head, blob, texts, branches,
     async tree(sha) { return (await treeAt(sha)).entries; },
     // Create a new branch at a child of expected, or move an existing branch
     // from expected to it. A deleted branch is a conflict, like a moved one.

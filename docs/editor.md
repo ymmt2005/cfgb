@@ -110,8 +110,9 @@ highlighting differ from the published site; the draft's
 
 Use the Node.js and npm versions that
 [`cfgb build`](building.md#running-a-build) needs, and CFGB built from the same
-revision as the editor. The editor reads the routes, link cards and
-topics file location from a build of your blog. From a CFGB checkout:
+revision as the editor. The editor reads the site settings from `cfgb.yaml`,
+such as the languages and the content and topics file locations, from a build
+of your blog. From a CFGB checkout:
 
 ```sh
 go build -o /tmp/cfgb ./cmd/cfgb
@@ -130,11 +131,13 @@ The editor writes the Markdown and images into the checkout; review them with
 Git and commit when ready. If a file changed on disk meanwhile, the editor asks
 you to reload the comparison base and review again.
 
-The editor reads `dist/markdown-index.json` in the checkout.
-`--index /absolute/path/to/markdown-index.json` names another file. Rebuild the
-blog and restart the editor after changing slugs, languages or other settings.
-An index built by an older CFGB has no topics file location, and the editor then
-hides the topic picker.
+The editor reads the site settings from `dist/markdown-index.json` in the
+checkout. `--index /absolute/path/to/markdown-index.json` names another file.
+Rebuild the blog and restart the editor after changing `cfgb.yaml`. The pages'
+URLs and the link cards are read from the checkout each time the editor loads,
+so new articles and slugs need no rebuild. An index built by an older CFGB may
+lack the topics file or link-card location; the editor then hides the topic
+picker or shows no link cards.
 
 ## Drafts on Cloudflare
 
@@ -166,7 +169,10 @@ You need:
 - A GitHub App with **Contents** and **Pull requests** read and write
   permissions, installed on the blog repository only.
 - `markdown-index.json` from a build of the blog, by CFGB from the same
-  revision as the editor. Redeploy with a fresh copy when routes change.
+  revision as the editor, for the site settings from `cfgb.yaml`. Redeploy
+  after changing `cfgb.yaml`. The editor reads the pages' URLs and the link
+  cards from the repository at the commit it edits, so new articles need no
+  redeploy.
 
 Keep the deployment settings outside the CFGB checkout, for example as
 `NAME=value` lines in `~/.config/cfgb/editor.env`:
@@ -195,9 +201,10 @@ the CFGB checkout with the editor's pinned Cloudflare CLI:
 ```sh
 npm --prefix renderer ci
 npm --prefix editor ci
-mkdir -p editor/public
-cp /path/to/blog/dist/markdown-index.json editor/public/
 set -a; . ~/.config/cfgb/editor.env; set +a
+CFGB_SITE="$(jq -c '{schemaVersion, cfgbVersion, baseUrl, contentRoot, topicsFile, linkcardsDir, locales}' \
+  /path/to/blog/dist/markdown-index.json)"
+export CFGB_SITE
 cd editor
 npm run deploy -- --secrets-file ~/.config/cfgb/editor-secrets.json
 ```

@@ -37,6 +37,7 @@ export function createSiteIndex(corpus, sourcePath) {
     baseUrl: site?.baseUrl,
     contentRoot: site?.repositoryContentRoot,
     topicsFile: site?.repositoryTopicsFile,
+    linkcardsDir: site?.repositoryLinkcardsDir,
     locales: site?.locales,
     entries,
     routes: [...(routes ?? [])].sort(),
@@ -70,7 +71,7 @@ export function contentUrls(index, mapAsset = ({ route }) => route, onUnresolved
       const target = entryFor(decoded.startsWith("/") ? decoded : resolveSource(source, decoded));
       // Prose did not participate in relative Markdown article resolution.
       if (target?.url && !target.kind) return sitePath(index, target.url) + suffix;
-      onUnresolvedLink?.({ source, url, message: `Approximate link: ${url} is missing from the last build index.` });
+      onUnresolvedLink?.({ source, url, message: `Approximate link: ${url} is not a page with a URL in the loaded commit.` });
       return url;
     },
   };

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { contentPath, writeText } from "../src/content.mjs";
+import { contentPath, readText, validPath, writeText } from "../src/content.mjs";
+import { linkcardFile } from "../src/site-index.mjs";
 
 export class LocalError extends Error {
   constructor(status, message) {
@@ -27,7 +28,7 @@ export async function localFiles(directory, index) {
   const contentRoot = index.contentRoot === "." ? "" : index.contentRoot;
   if (typeof contentRoot !== "string" ||
       (contentRoot && contentRoot.split("/").some((part) => !part || part === "." || part === ".." || /[\\\0]/.test(part)))) {
-    throw new Error("The Markdown index must specify a repository-relative content root.");
+    throw new Error("The site settings must specify a repository-relative content root.");
   }
 
   async function entry(relative, { directory = false, createParents = false } = {}) {
@@ -63,7 +64,7 @@ export async function localFiles(directory, index) {
 
   async function list() {
     const content = await entry(contentRoot, { directory: true });
-    if (!content.info) throw new LocalError(404, "The checkout is missing the content root from the Markdown index.");
+    if (!content.info) throw new LocalError(404, "The checkout is missing the content root from the site settings.");
     const files = [];
     async function scan(relative, depth) {
       const dir = await entry(relative, { directory: true });
@@ -93,6 +94,39 @@ export async function localFiles(directory, index) {
       }
     }
     return files;
+  }
+
+  // The link-card files, as cfgb build reads them: regular JSON files directly
+  // in the link-card directory, which may be missing.
+  async function linkcards() {
+    if (!validPath(index.linkcardsDir)) return [];
+    let dir;
+    try {
+      dir = await entry(index.linkcardsDir, { directory: true });
+    } catch (error) {
+      if (error instanceof LocalError) return [];
+      throw error;
+    }
+    if (!dir.info) return [];
+    return (await readdir(dir.file, { withFileTypes: true }))
+      .filter((item) => item.isFile())
+      .map((item) => index.linkcardsDir + "/" + item.name)
+      .filter((name) => linkcardFile(name, index));
+  }
+
+  // The texts of pages and link cards, in order, with undefined for a file
+  // that is missing, behind a symlink or not UTF-8.
+  async function texts(paths) {
+    return Promise.all(paths.map(async (relative) => {
+      if (contentPath(relative, index) !== "article" && !linkcardFile(relative, index)) return undefined;
+      try {
+        const { file, info } = await entry(relative);
+        return info ? readText(await readFile(file)) : undefined;
+      } catch (error) {
+        if (error instanceof LocalError || error instanceof TypeError) return undefined;
+        throw error;
+      }
+    }));
   }
 
   // Stage the page's writes together and check every original before renaming
@@ -152,6 +186,8 @@ export async function localFiles(directory, index) {
   return {
     list,
     read,
+    linkcards,
+    texts,
     save(changes) {
       const result = lastSave.then(() => save(changes));
       lastSave = result.catch(() => {});

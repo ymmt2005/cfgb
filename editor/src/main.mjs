@@ -437,7 +437,7 @@ async function sendPreview() {
   if (previewSent && Object.entries(key).every(([name, value]) => previewSent[name] === value)) return;
   const { body } = splitArticle(text, isArticle());
   const notes = [];
-  if (!Object.hasOwn(session.index.entries, path)) notes.push("Draft path missing from the last build index.");
+  if (!Object.hasOwn(session.index.entries, path)) notes.push("This page has no URL until it is saved with a slug.");
   if (__CFGB_PIPELINE_VERSION__ !== session.index.cfgbVersion) notes.push("Editor and build use different CFGB versions.");
   const { html, diagnostics } = await renderBody(body, {
     index: session.index, source: path, head: session.head, draftAssets: assets,

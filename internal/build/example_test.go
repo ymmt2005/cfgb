@@ -73,6 +73,7 @@ func TestExampleCorpus(t *testing.T) {
 	var markdownIndex struct {
 		ContentRoot string                          `json:"contentRoot"`
 		TopicsFile  string                          `json:"topicsFile"`
+		Linkcards   string                          `json:"linkcardsDir"`
 		Entries     map[string]struct{ URL string } `json:"entries"`
 	}
 	if err := json.Unmarshal(indexBytes, &markdownIndex); err != nil {
@@ -86,6 +87,10 @@ func TestExampleCorpus(t *testing.T) {
 	// The editor edits the topics file at this repository path.
 	if markdownIndex.TopicsFile != "src/data/topics.yaml" {
 		t.Errorf("site index topics file = %q, want src/data/topics.yaml", markdownIndex.TopicsFile)
+	}
+	// The editor reads the link cards at this repository path.
+	if markdownIndex.Linkcards != "src/data/linkcards" {
+		t.Errorf("site index link-card directory = %q, want src/data/linkcards", markdownIndex.Linkcards)
 	}
 	entry := markdownIndex.ContentRoot + "/posts/2026/2026-09-20-markdown-showcase/ja.md"
 	if markdownIndex.Entries[entry].URL != "/ja/posts/markdown-showcase/" {
