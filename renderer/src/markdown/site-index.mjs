@@ -42,7 +42,6 @@ export function createSiteIndex(corpus, sourcePath) {
     baseUrl: site?.baseUrl,
     contentRoot: site?.repositoryContentRoot,
     topicsFile: site?.repositoryTopicsFile,
-    linkcardsDir: site?.repositoryLinkcardsDir,
     locales: site?.locales,
     entries,
     routes: [...(routes ?? [])].sort(),

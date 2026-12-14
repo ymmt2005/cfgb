@@ -117,34 +117,31 @@ preview.
 
 Use the Node.js and npm versions that
 [`cfgb build`](building.md#running-a-build) needs, and CFGB built from the same
-revision as the editor. The editor reads the site settings from `cfgb.yaml`,
-such as the languages and the content and topics file locations, from a build
-of your blog. From a CFGB checkout:
+revision as the editor. The editor gets the site settings from your blog's
+`cfgb.yaml`, such as the languages and the content and topics file locations,
+by running `cfgb editor-settings` in the checkout. From a CFGB checkout:
 
 ```sh
 go build -o /tmp/cfgb ./cmd/cfgb
-(cd /path/to/blog && /tmp/cfgb build --out dist)
 npm --prefix renderer ci
 npm --prefix editor ci
 npm --prefix editor run build:local
-npm --prefix editor run local -- --repo /path/to/blog
+npm --prefix editor run local -- --repo /path/to/blog --cfgb /tmp/cfgb
 ```
 
-Open <http://127.0.0.1:5173/>. `--port PORT` chooses another port. The server
-listens only on the local machine.
+Open <http://127.0.0.1:5173/>. Without `--cfgb PATH`, the editor runs the
+`cfgb` on your `PATH`. `--config FILE`, relative to the checkout, selects
+another configuration file, and `--port PORT` another port. The server listens
+only on the local machine.
 
 Choose a page, edit it, then select **Review changes** and **Save to checkout**.
 The editor writes the Markdown and images into the checkout; review them with
 Git and commit when ready. If a file changed on disk meanwhile, the editor asks
 you to reload the comparison base and review again.
 
-The editor reads the site settings from `dist/markdown-index.json` in the
-checkout. `--index /absolute/path/to/markdown-index.json` names another file.
-Rebuild the blog and restart the editor after changing `cfgb.yaml`. The pages'
-URLs and the link cards are read from the checkout each time the editor loads,
-so new articles and slugs need no rebuild. An index built by an older CFGB may
-lack the topics file or link-card location; the editor then hides the topic
-picker or shows no link cards.
+Restart the editor after changing `cfgb.yaml`. The pages' URLs and the link
+cards are read from the checkout each time the editor loads, so new articles
+and slugs need no restart.
 
 ## Drafts on Cloudflare
 
@@ -170,9 +167,9 @@ after reloading creates its own branch.
 `cfgb deploy-editor` deploys the editor of the CFGB release that runs it. It
 first reads the deployed editor's settings and host name from Cloudflare and
 does nothing if that editor already runs this release with the settings in
-`cfgb.yaml` at its host name, so it can run after every production deploy. The editor reads the pages' URLs and
-the link cards from the repository at the commit it edits, so new articles
-need no redeploy.
+`cfgb.yaml` at its host name, so it can run after every production deploy.
+The editor reads the pages' URLs and the link cards from the repository at the
+commit it edits, so new articles need no redeploy.
 
 You need:
 
