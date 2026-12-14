@@ -179,7 +179,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 			})
 		},
 	}
-	editorCmd.Flags().StringVar(&secretsFile, "secrets-file", "", "JSON file with CFGB_APP_PRIVATE_KEY, for a Worker that has no key yet")
+	editorCmd.Flags().StringVar(&secretsFile, "secrets-file", "", "JSON file with CFGB_APP_PRIVATE_KEY, to deploy with that key")
 	editorCmd.Flags().BoolVar(&editorDryRun, "dry-run", false, "check the upload with cf without publishing")
 	root.AddCommand(editorCmd)
 	root.AddCommand(newImportCommand(&configPath))

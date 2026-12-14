@@ -87,6 +87,8 @@ func releaseEnv() map[string]any {
 type editorHarness struct {
 	mu       sync.Mutex
 	bindings []workerBinding // nil: no such Worker
+	// hosts are the host names that the Worker serves.
+	hosts    []string
 	requests []string
 	runs     [][]string
 	staged   stagedBuildOutput
@@ -110,6 +112,18 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.requests = append(h.requests, r.Method+" "+r.URL.EscapedPath())
+		if r.Header.Get("Authorization") == "Bearer test-token" && r.URL.EscapedPath() == "/accounts/test-account/workers/domains" {
+			var domains []map[string]string
+			for _, host := range h.hosts {
+				if r.URL.Query().Get("hostname") == host && r.URL.Query().Get("service") == "cfgb-editor" {
+					domains = append(domains, map[string]string{"hostname": host, "service": "cfgb-editor"})
+				}
+			}
+			if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "result": domains}); err != nil {
+				t.Error(err)
+			}
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer test-token" || r.URL.EscapedPath() != "/accounts/test-account/workers/scripts/cfgb-editor/settings" {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -198,10 +212,12 @@ func (h *editorHarness) cleanedUp(t *testing.T) {
 	}
 }
 
-// deployed is a cf deployment that leaves the Worker with this CFGB's settings.
+// deployed is a cf deployment that leaves the Worker with this CFGB's settings
+// and host name.
 func deployed(t *testing.T, opts DeployEditorOptions, secret bool) func(h *editorHarness) error {
 	return func(h *editorHarness) error {
 		h.bindings = deployedAs(t, opts, secret)
+		h.hosts = []string{"edit.example.invalid"}
 		return nil
 	}
 }
@@ -219,6 +235,7 @@ func writeSecrets(t *testing.T, opts *DeployEditorOptions) string {
 func TestDeployEditorSkipsAnUpToDateEditor(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
 	h.bindings = deployedAs(t, opts, true)
+	h.hosts = []string{"edit.example.invalid"}
 	var out bytes.Buffer
 	opts.Stdout = &out
 	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
@@ -283,10 +300,28 @@ func TestDeployEditorFirstDeploymentNeedsTheKey(t *testing.T) {
 	}
 }
 
+// cf deploys the settings before it attaches the host name, so a run that
+// failed in between leaves the settings without the host.
+func TestDeployEditorAttachesAMissingHostName(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, editorConfig)
+	h.bindings = deployedAs(t, opts, true)
+	h.hosts = []string{"old.example.invalid"}
+	h.deploy = deployed(t, opts, true)
+	var out bytes.Buffer
+	opts.Stdout = &out
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.runs) != 1 || !strings.Contains(out.String(), "as it does not serve edit.example.invalid") {
+		t.Fatalf("runs = %v, output = %q", h.runs, out.String())
+	}
+}
+
 // A secrets file replaces the key even when the editor is up to date.
 func TestDeployEditorReplacesTheKey(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
 	h.bindings = deployedAs(t, opts, true)
+	h.hosts = []string{"edit.example.invalid"}
 	secrets := writeSecrets(t, &opts)
 	h.deploy = deployed(t, opts, true)
 	var out bytes.Buffer

@@ -93,7 +93,16 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	}
 	changed, hasSecret := editorChanges(wanted, current)
 	secrets := opts.SecretsFile
-	if secrets == "" && deployed && hasSecret && len(changed) == 0 {
+	// cf attaches the host name after it deploys the settings, so a run that
+	// failed in between leaves current settings on a Worker without its host.
+	attached := false
+	if deployed && hasSecret && len(changed) == 0 {
+		attached, err = client.workerServes(account, name, cfg.Editor.Hostname, token)
+		if err != nil {
+			return &ExitError{Code: 3, Err: fmt.Errorf("read the host names of the editor Worker %s: %w", name, err)}
+		}
+	}
+	if secrets == "" && attached {
 		return progress(opts.Stdout, "editor %s is up to date with CFGB %s\n", name, version.Version)
 	}
 	if secrets == "" && !hasSecret {
@@ -107,6 +116,8 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 		reason = "it has no " + editorSecret
 	case len(changed) > 0:
 		reason = "these settings differ: " + strings.Join(changed, ", ")
+	case !attached:
+		reason = "it does not serve " + cfg.Editor.Hostname
 	default:
 		reason = "a secrets file was given"
 	}
@@ -252,6 +263,25 @@ func (c *previewClient) workerBindings(account, name, token string) ([]workerBin
 		return nil, false, err
 	}
 	return result.Bindings, true, nil
+}
+
+// workerServes reports whether the named Worker serves hostname as its
+// custom domain.
+func (c *previewClient) workerServes(account, name, hostname, token string) (bool, error) {
+	var domains []struct {
+		Hostname string `json:"hostname"`
+		Service  string `json:"service"`
+	}
+	query := url.Values{"hostname": {hostname}, "service": {name}}
+	if _, err := c.api("GET", "/accounts/"+url.PathEscape(account)+"/workers/domains?"+query.Encode(), token, nil, &domains); err != nil {
+		return false, err
+	}
+	for _, domain := range domains {
+		if domain.Hostname == hostname && domain.Service == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // writeEditorOutput stages the embedded editor as cf Build Output under

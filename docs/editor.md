@@ -161,9 +161,9 @@ after reloading creates its own branch.
 ## Deploying to Cloudflare
 
 `cfgb deploy-editor` deploys the editor of the CFGB release that runs it. It
-first reads the deployed editor's settings from Cloudflare and does nothing if
-that editor already runs this release with the settings in `cfgb.yaml`, so it
-can run after every production deploy. The editor reads the pages' URLs and
+first reads the deployed editor's settings and host name from Cloudflare and
+does nothing if that editor already runs this release with the settings in
+`cfgb.yaml` at its host name, so it can run after every production deploy. The editor reads the pages' URLs and
 the link cards from the repository at the commit it edits, so new articles
 need no redeploy.
 
