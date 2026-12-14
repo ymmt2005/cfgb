@@ -508,6 +508,10 @@ function pageLabel(path) {
   return { section: "Site pages", name: name ?? relative, relative };
 }
 
+// The years whose articles the page list shows: the current year until the
+// author opens or closes others.
+const openYears = new Set([String(new Date().getFullYear())]);
+
 function drawPages() {
   const filter = $("filter").value.toLowerCase();
   const sections = new Map();
@@ -525,15 +529,15 @@ function drawPages() {
     sections.get(page.section).push(page);
   }
   $("pages").replaceChildren(...[...sections].flatMap(([section, items]) => {
-    const heading = document.createElement("h2");
-    heading.textContent = section;
-    return [heading, ...items.map(({ path, name, relative }) => {
+    const site = section === "Site pages";
+    const buttons = items.map(({ path, name, relative }) => {
       const button = document.createElement("button");
       button.title = relative;
       const languages = document.createElement("span");
       languages.className = "languages";
       languages.textContent = Object.keys(session.index.locales).filter((lang) => groups.get(path).locales.has(lang)).join(" · ");
-      button.append(name, languages);
+      // Under its year's heading, an article's name goes without the year.
+      button.append(!site && name.startsWith(section + "-") ? name.slice(section.length + 1) : name, languages);
       if (path === group) button.setAttribute("aria-current", "true");
       button.onclick = () => run(async () => {
         capture();
@@ -543,7 +547,27 @@ function drawPages() {
         await open(groups.get(path).locales.has(locale) ? locale : groups.get(path).locales.values().next().value);
       }, { message: `Opening ${name}…`, control: button });
       return button;
-    })];
+    });
+    if (site) {
+      const heading = document.createElement("h2");
+      heading.textContent = section;
+      return [heading, ...buttons];
+    }
+    // A year folds. While filtering, every year with a match is open, and
+    // opening or closing one is not remembered. The author's choice is noted
+    // on the click that makes it, from the mouse or the keyboard: the toggle
+    // event comes later, after the list may have been drawn again.
+    const year = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = section;
+    year.append(summary, ...buttons);
+    year.open = Boolean(filter) || openYears.has(section);
+    summary.onclick = () => {
+      if (filter) return;
+      if (year.open) openYears.delete(section);
+      else openYears.add(section);
+    };
+    return [year];
   }));
 }
 

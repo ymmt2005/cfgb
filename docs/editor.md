@@ -19,8 +19,10 @@ has the **Draft** menu and **Open draft PR**.
 ![The editor with an English article open and its settings](images/editor.png)
 
 1. **Pages.** Articles by year, newest first, then the home page, About and the
-   side column, each with the languages it is written in. Type in **Filter
-   pages** to narrow the list.
+   side column, each with the languages it is written in. Only the current
+   year is open at first; click a year to open or close it. Type in **Filter
+   pages** to narrow the list to the pages whose path or name contains the
+   text, in every year.
 2. **Languages.** A tab per configured language. A tab marked `+` has no file
    yet; open it to start that translation.
 3. **Markdown source.** Switches between the rich-text editor and the Markdown
