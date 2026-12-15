@@ -31,7 +31,11 @@
         <div class="bar">
           <div class="bar-row">
             <div id="languages" class="segmented" role="group" aria-label="Languages"></div>
-            <button id="source-toggle" class="mode" aria-pressed="false">Markdown source</button>
+            <div class="aids">
+              <span id="translate" role="group" aria-label="Translate" hidden></span>
+              <button id="check" type="button" hidden>Check Markdown</button>
+              <button id="source-toggle" class="mode" aria-pressed="false">Markdown source</button>
+            </div>
           </div>
           <div class="toolbar" role="toolbar" aria-label="Formatting">
             <button data-format="heading2" title="Heading">H2</button>
@@ -62,6 +66,11 @@
       </div>
     </section>
     <aside id="inspector" class="inspector" aria-label="Page panel">
+      <section id="findings" aria-labelledby="findings-title" hidden>
+        <h2 id="findings-title" tabindex="-1">Markdown check</h2>
+        <p id="findings-note" class="note" aria-live="polite"></p>
+        <ol id="finding-list"></ol>
+      </section>
       <section id="settings">
         <h2>Settings</h2>
         <p id="settings-note" class="note">Select a page to see its settings.</p>

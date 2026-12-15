@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GitHubError } from "../src/github.mjs";
 import { draftName, editorWorker } from "../src/worker.mjs";
+import { delta, events } from "./sse.mjs";
 import { joinArticle, splitArticle } from "../src/source.mjs";
 import { readText } from "../src/content.mjs";
 import { generateKeyPairSync } from "node:crypto";
@@ -441,4 +442,46 @@ test("the Worker suggests leads with its AI binding, without the repository", as
   assert.ok(AI);
   assert.equal((await ask(lead, withoutAI)).status, 404);
   assert.equal(calls.length, 2);
+});
+
+test("the Worker checks Markdown and streams translations with its AI binding", async () => {
+  const site = { schemaVersion: 1, cfgbVersion: "v1.2.3", contentRoot: "src/content", locales: { ja: { label: "日本語" }, en: { label: "English" } } };
+  const finding = { line: 1, problem: "No space.", original: "##見出し", replacement: "## 見出し" };
+  const env = {
+    CFGB_SITE: JSON.stringify(site),
+    AI: { run: async (model, input) => input.stream
+      ? events(delta("<title>T</title><lead></lead>"), delta("<body>B</body>", "stop"), "[DONE]")
+      : { choices: [{ message: { content: JSON.stringify({ findings: [finding] }) }, finish_reason: "stop" }] } },
+  };
+  const worker = editorWorker({
+    verify: async () => "author",
+    connect: () => { throw new Error("The writing aids need no repository."); },
+  });
+  const ask = (path, body, target = env) => worker.fetch(new Request(`https://editor.example.invalid/api/${path}`, {
+    method: "POST", headers: { Origin: "https://editor.example.invalid", "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }), target);
+
+  let response = await ask("check", { language: "ja", markdown: "##見出し\n" });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { findings: [finding] });
+  response = await ask("translate", { from: "ja", to: "en", title: "題", lead: "", article: "本文。", samples: [] });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "application/x-ndjson; charset=utf-8");
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(await response.text(), '{"text":"<title>T</title><lead></lead>"}\n{"text":"<body>B</body>"}\n{"done":true}\n');
+  response = await ask("translate", { from: "ja", to: "ja", title: "", lead: "", article: "x", samples: [] });
+  assert.equal(response.status, 400);
+  const { AI, ...withoutAI } = env;
+  assert.ok(AI);
+  assert.equal((await ask("check", { language: "ja", markdown: "x" }, withoutAI)).status, 404);
+  assert.equal((await ask("translate", {}, withoutAI)).status, 404);
+  // Only the writing aids' own paths reach the model; others go on to the
+  // repository, which this test does not have.
+  let asked = 0;
+  const counting = { ...env, AI: { run: async () => { asked++; throw new Error("Not a writing aid."); } } };
+  assert.equal((await ask("toString", {}, counting)).status, 502);
+  assert.equal((await worker.fetch(new Request("https://editor.example.invalid/api/x/check", {
+    method: "POST", headers: { Origin: "https://editor.example.invalid", "Content-Type": "application/json" }, body: "{}",
+  }), counting)).status, 502);
+  assert.equal(asked, 0);
 });

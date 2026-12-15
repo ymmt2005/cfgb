@@ -6,6 +6,7 @@ import { json } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { createServer } from "vite";
+import { delta, events } from "./sse.mjs";
 import { startLocalEditor } from "../local/server.mjs";
 import { chromium } from "../../renderer/tests/browser/node_modules/playwright/index.mjs";
 
@@ -1120,8 +1121,10 @@ test("New article starts an article in a folder named after today and saves it",
     await page.goto(server.origin);
     await page.getByRole("button", { name: /^09-19-autumn/ }).click();
     await page.getByRole("textbox", { name: "Title" }).waitFor();
-    // Without Workers AI, the editor offers no lead suggestions.
+    // Without Workers AI, the editor offers no writing aids.
     assert.equal(await page.getByRole("button", { name: "Suggest a lead" }).isVisible(), false);
+    assert.equal(await page.getByRole("button", { name: "Check Markdown" }).isVisible(), false);
+    assert.equal(await page.locator("#translate").isVisible(), false);
     const lead = await fetch(server.origin + "/api/lead", {
       method: "POST", headers: { Origin: server.origin, "Content-Type": "application/json" }, body: "{}",
     });
@@ -1270,6 +1273,210 @@ test("Suggest a lead asks Workers AI in the author's voice and uses the lead onl
     await page.locator("#milkdown .ProseMirror").getByText("新しい冬の本文").waitFor();
     assert.equal(await box.isVisible(), false);
     assert.equal(calls.length, 5);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Check Markdown lists the model's findings, and Fix changes only the text each names", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-check-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const posts = path.join(repo, "src/content/posts");
+  await mkdir(path.join(posts, "2026/2026-09-19-autumn"), { recursive: true });
+  await writeFile(path.join(posts, "2026/2026-09-19-autumn/ja.md"), "---\ntitle: 秋\n---\n一行目\n\n強_調_\n\n強_調_\n\n##見出し\n");
+  await writeFile(path.join(posts, "2026/2026-09-19-autumn/en.md"), "---\ntitle: Autumn\n---\nFine.\n");
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" }, en: { label: "English" } },
+  });
+  const calls = [];
+  const answers = [new Error("3040: Capacity temporarily exceeded"), [
+    // Adds two lines above the later findings. The model gives a wrong line
+    // for this text, which the page has only once.
+    { line: 9, problem: "Add the second line.", original: "一行目", replacement: "一行目\n\n二行目" },
+    // The same text is on line 3 as well; this finding is for line 5.
+    { line: 5, problem: "Underscores next to letters are not emphasis.", original: "強_調_", replacement: "強*調*" },
+    { line: 7, problem: "No space after the heading marker.", original: "##見出し", replacement: "## 見出し" },
+  ], [], [{ line: 1, problem: "Add a period.", original: "一行目", replacement: "一行目。" }], []];
+  const ai = { run: async (model, input) => {
+    calls.push(input);
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return { choices: [{ message: { content: JSON.stringify({ findings: answer }) }, finish_reason: "stop" }] };
+  } };
+  const server = await startLocalEditor({ repo, cfgb, port: 0, ai });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    await page.getByRole("textbox", { name: "Title" }).waitFor();
+    const check = page.getByRole("button", { name: "Check Markdown" });
+    await check.click();
+    await page.locator("#status").getByText("Workers AI could not check the Markdown: 3040: Capacity temporarily exceeded").waitFor();
+    assert.equal(await page.locator("#findings").isVisible(), false);
+
+    await check.click();
+    const items = page.locator("#finding-list li");
+    await items.first().waitFor();
+    assert.deepEqual(await items.locator("p").allTextContents(), [
+      "Line 1: Add the second line.", "Line 5: Underscores next to letters are not emphasis.", "Line 7: No space after the heading marker.",
+    ]);
+    // The model saw the body only, with its lines numbered.
+    assert.equal(calls[1].messages[1].content, "<page>\n1: 一行目\n2: \n3: 強_調_\n4: \n5: 強_調_\n6: \n7: ##見出し\n8: \n</page>");
+
+    await items.first().getByRole("button", { name: "Fix" }).click();
+    await page.locator("#status").getByText("Fixed line 1.").waitFor();
+    assert.deepEqual(await items.locator("p").allTextContents(), [
+      "Line 7: Underscores next to letters are not emphasis.", "Line 9: No space after the heading marker.",
+    ]);
+    await items.first().getByRole("button", { name: "Fix" }).click();
+    await page.locator("#status").getByText("Fixed line 7.").waitFor();
+    await items.first().getByRole("button", { name: "Ignore" }).click();
+    await page.locator("#findings-note").getByText("Nothing is left to fix.").waitFor();
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    await page.locator("#source .cm-content").waitFor();
+    assert.deepEqual(await page.locator("#source .cm-line").allTextContents(),
+      ["---", "title: 秋", "---", "一行目", "", "二行目", "", "強_調_", "", "強*調*", "", "##見出し", ""]);
+
+    await check.click();
+    await page.locator("#findings-note").getByText("No Markdown mistakes found.").waitFor();
+
+    // The findings are for the page as checked: after an edit, Fix drops them.
+    await check.click();
+    await items.first().waitFor();
+    await page.locator("#source .cm-content").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.insertText("追記");
+    await items.first().getByRole("button", { name: "Fix" }).click();
+    await page.locator("#status").getByText("The page changed after the check. Check the Markdown again.").waitFor();
+    assert.equal(await page.locator("#findings").isVisible(), false);
+    assert.equal(await page.locator("#source .cm-line").first().textContent(), "---");
+    assert.equal(await page.locator("#source .cm-line").nth(3).textContent(), "一行目");
+
+    // The findings belong to the page they are for.
+    await check.click();
+    await page.locator("#findings-note").getByText("No Markdown mistakes found.").waitFor();
+    await page.getByRole("button", { name: "English" }).click();
+    await page.locator("#source .cm-content").getByText("Fine.").waitFor();
+    assert.equal(await page.locator("#findings").isVisible(), false);
+    assert.equal(calls.length, 5);
+  } finally {
+    await browser.close();
+  }
+});
+
+// Without the stop, the model's stream would wait for ever.
+test("the local editor streams a translation as it comes and stops the model when the reader goes away", { timeout: 30000 }, async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-stream-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await mkdir(path.join(repo, "src/content/posts"), { recursive: true });
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" }, en: { label: "English" } },
+  });
+  // The model sends one piece, then waits until it is cancelled.
+  const cancelled = Promise.withResolvers();
+  const ai = { run: async () => new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta("<title>"))}\n\n`));
+    },
+    cancel: cancelled.resolve,
+  }) };
+  const server = await startLocalEditor({ repo, cfgb, port: 0, ai });
+  t.after(() => server.close());
+  const ask = (signal) => fetch(server.origin + "/api/translate", {
+    method: "POST", signal,
+    headers: { Origin: server.origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: "ja", to: "en", title: "秋", lead: "", article: "本文。", samples: [] }),
+  });
+  const abort = new AbortController();
+  const response = await ask(abort.signal);
+  assert.equal(response.status, 200);
+  const reader = response.body.getReader();
+  assert.equal(new TextDecoder().decode((await reader.read()).value), '{"text":"<title>"}\n');
+  abort.abort();
+  await cancelled.promise;
+
+  // A browser that goes away while the model starts stops it too.
+  const started = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  ai.run = async (model, input, { signal }) => {
+    started.resolve();
+    await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    return new ReadableStream({ cancel: stopped.resolve });
+  };
+  const early = new AbortController();
+  const asked = ask(early.signal);
+  await started.promise;
+  early.abort();
+  await assert.rejects(asked, { name: "AbortError" });
+  await stopped.promise;
+});
+
+test("Translate fills a new translation from another language in the author's voice", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-translate-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const posts = path.join(repo, "src/content/posts");
+  const articles = {
+    "2026/2026-09-19-autumn/ja.md": "---\ntitle: 秋\nslug: 2024\npublishedAt: \"2026-09-19T10:00:00+09:00\"\ntopics: [go]\nlead: 秋のリード。\naliases: [/ja/posts/old/]\n---\n秋の本文。\n",
+    "2026/2026-08-01-summer/en.md": "---\ntitle: Summer\nlead: A summer lead.\n---\n```go\ncode\n```\n\nSummer prose.\n",
+  };
+  for (const [name, text] of Object.entries(articles)) {
+    await mkdir(path.join(posts, path.dirname(name)), { recursive: true });
+    await writeFile(path.join(posts, name), text);
+  }
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" }, en: { label: "English" }, ko: { label: "한국어" } },
+  });
+  const calls = [];
+  const answers = [
+    events(delta("<title>Autumn</title>"), { errors: [{ message: "3046: Request timeout" }] }),
+    events(delta("<title>Autumn</title>\n<lead>An autumn lead.</lead>\n"), delta("<body>\nAutumn prose.\n</body>", "stop"), "[DONE]"),
+  ];
+  const ai = { run: async (model, input) => {
+    calls.push(input);
+    return answers.shift();
+  } };
+  const server = await startLocalEditor({ repo, cfgb, port: 0, ai });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    await page.getByRole("textbox", { name: "Title" }).waitFor();
+    // An existing translation is the author's; nothing offers to replace it.
+    assert.equal(await page.locator("#translate").isVisible(), false);
+
+    // A new translation that already has text keeps it.
+    await page.getByRole("button", { name: "한국어 +" }).click();
+    const translate = page.getByRole("button", { name: "Translate from 日本語" });
+    await translate.waitFor();
+    await page.locator("#milkdown .ProseMirror").click();
+    await page.keyboard.insertText("초안");
+    await translate.click();
+    await page.locator("#status").getByText("This translation already has text. Translate only into an empty translation.").waitFor();
+
+    await page.getByRole("button", { name: "English +" }).click();
+    await translate.click();
+    await page.locator("#status").getByText("Workers AI could not translate the article: 3046: Request timeout").waitFor();
+    assert.equal(await page.locator("#yaml").inputValue(), "");
+
+    await translate.click();
+    await page.locator("#status").getByText("Translated from 日本語. Read it through before you save.").waitFor();
+    assert.equal(await page.getByRole("textbox", { name: "Title" }).textContent(), "Autumn");
+    await page.locator("#milkdown .ProseMirror").getByText("Autumn prose.").waitFor();
+    assert.match(await page.locator("#yaml").inputValue(),
+      /^title: Autumn\nslug: "2024"\npublishedAt: "?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)"?\ntopics: \[go\]\nlead: An autumn lead\.\n$/);
+    assert.equal(await page.locator("#translate").isVisible(), false);
+    const [system, user] = calls[1].messages.map(({ content }) => content);
+    assert.match(system, /from 日本語 \(ja\) to English \(en\)/);
+    assert.match(system, /<sample>\nLead: A summer lead\.\n\nSummer prose\.\n<\/sample>/);
+    assert.equal(user, "<title>秋</title>\n<lead>秋のリード。</lead>\n<body>\n秋の本文。\n</body>");
+    assert.equal(calls.length, 2);
   } finally {
     await browser.close();
   }

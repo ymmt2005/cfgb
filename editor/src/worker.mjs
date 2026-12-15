@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
 import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
-import { leadReply } from "./ai.mjs";
+import { aidOf, AI_REPLIES, STREAM_HEADERS } from "./ai.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -88,12 +88,13 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
         // cfgb deploy-editor sets CFGB_SITE from cfgb.yaml.
         const site = siteSettings(env.CFGB_SITE);
         const base = env.CFGB_BASE_BRANCH || "main";
-        if (request.method === "POST" && url.pathname === "/api/lead") {
+        const aid = aidOf(url.pathname);
+        if (request.method === "POST" && aid) {
           if (!env.AI) return reply({ error: "This editor has no Workers AI binding." }, 404);
           const data = await request.json().catch(() => undefined);
           if (data === undefined) return reply({ error: "Provide a JSON request." }, 400);
-          const { status, body } = await leadReply(env.AI, data, site.locales);
-          return reply(body, status);
+          const { status, body, stream } = await AI_REPLIES[aid](env.AI, data, site.locales);
+          return stream ? new Response(stream, { headers: STREAM_HEADERS }) : reply(body, status);
         }
         const repo = await connect(env);
         if (request.method === "GET" && url.pathname === "/api/session") {

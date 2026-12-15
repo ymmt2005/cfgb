@@ -199,12 +199,33 @@ function textDocument(yaml) {
   return doc;
 }
 
+// The article's settings as cfgb build reads them: text, such as "2024" for
+// `slug: 2024`, and a list of text for topics; "" or [] when the front
+// matter has no such setting the editor can read.
+export function readSettings(yaml) {
+  const doc = textDocument(yaml);
+  let map = {};
+  if (doc && isMap(doc.contents)) {
+    // The values with their aliases resolved, as cfgb build resolves them.
+    // Aliases beyond the YAML library's limit leave no setting to read.
+    try {
+      map = doc.toJS();
+    } catch (error) {
+      if (!(error instanceof ReferenceError)) throw error;
+    }
+  }
+  const text = (key) => typeof map[key] === "string" ? map[key] : "";
+  const topics = map.topics;
+  return {
+    title: text("title"), slug: text("slug"), lead: text("lead"), ogImage: text("ogImage"),
+    topics: Array.isArray(topics) && topics.every((topic) => typeof topic === "string") ? topics : [],
+  };
+}
+
 // The article's slug as cfgb build reads it, or "" when the front matter has
 // no slug the editor can read.
 export function readSlug(yaml) {
-  const doc = textDocument(yaml);
-  const slug = doc && isMap(doc.contents) ? doc.contents.get("slug") : undefined;
-  return typeof slug === "string" ? slug : "";
+  return readSettings(yaml).slug;
 }
 
 // The front matter entries that differ, by key in their new order, then the
