@@ -89,8 +89,9 @@ For changes crossing repositories, keep ownership explicit:
   planned feature works. Update affected user documentation and fixtures
   together when a behavior change is intentional.
 - `cfgb` owns the Go CLI, embedded renderer, Worker and pinned toolchain.
-  `cfgb-example` owns the example content the acceptance tests build; content repositories contain
-  Markdown, assets and blog settings, without framework/tooling source.
+  `cfgb-example` owns the example content the acceptance tests build; content
+  repositories contain Markdown, assets and blog settings, without
+  framework/tooling source.
 - Git is the source of truth. AI features belong only to the browser editor;
   the CLI, builds, the Worker, visitors and Hatena migration invoke no models.
   Preserve human edits. Migration is inventory/plan/apply with explicit human pairing decisions.

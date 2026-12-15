@@ -12,8 +12,8 @@ rules for errors, files and tests.
 
 | Repository | Contents |
 | --- | --- |
-| [cfgb](https://github.com/ymmt2005/cfgb) | The CLI, renderer, Worker, editor and schemas |
-| [cfgb-example](https://github.com/ymmt2005/cfgb-example) | An example blog, and the expected pages, sitemap and search results that CFGB's tests compare against |
+| [cfgb](https://github.com/ymmt2005/cfgb) | The CLI, renderer, Worker, editor and schemas, and the expected results of building the example |
+| [cfgb-example](https://github.com/ymmt2005/cfgb-example) | An example blog that CFGB's tests build |
 
 ## Layout
 

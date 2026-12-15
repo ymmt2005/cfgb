@@ -6,8 +6,9 @@ the result with these files. Change them together with the example's content
 or with CFGB behavior that changes its output, and move `CFGB_EXAMPLE_REF` in
 `.github/workflows/ci.yml` when the tests need a new example commit.
 
-`articles.json` lists each article's source path, URL and expected
-metadata. `sitemap.json` fixes the sitemap index, the numbered sitemap file,
+`articles.json` lists each article's key, language, source path, URL,
+archive and translations; the tests read the rest of its metadata from the
+source. `sitemap.json` fixes the sitemap index, the numbered sitemap file,
 the canonical HTML URL set and article alternates. The tests parse the real
 `@astrojs/sitemap` output: the index must reference every emitted file, and
 their URL union must equal `canonicalPaths`, excluding the listed resources.
@@ -27,6 +28,17 @@ another language. The complete article-only index and each result's title,
 lead, publication timestamp, locale, topics and archive year are compared with
 source metadata. Search requests and result navigation keep a static host's
 URL prefix.
+
+## Large Mermaid diagrams
+
+The translated Markdown showcases contain a wide flowchart, a tall flowchart
+with review loops, and a detailed sequence diagram. They share diagram source
+while keeping the surrounding instructions localized. Check these by hand in
+the generated pages: label readability, scrolling in both directions, zoom,
+fit, actual size, full screen, themes, and returning to the article.
+Pages without JavaScript keep the diagram source.
+
+## Archive and reader dates
 
 `site.timezone` controls monthly archive membership only. The example's
 September UTC / October Tokyo boundary article shows it: its archive route
