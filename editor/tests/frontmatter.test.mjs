@@ -147,4 +147,9 @@ test("settings read as cfgb build reads them, numbers and nulls as text", () => 
   assert.deepEqual(readSettings("title: [a]\ntopics: x\n"), { title: "", slug: "", lead: "", ogImage: "", topics: [] });
   assert.deepEqual(readSettings("title: [\n"), { title: "", slug: "", lead: "", ogImage: "", topics: [] });
   assert.equal(readSlug("slug: 2024\n"), "2024");
+  // Aliases resolve as cfgb build resolves them.
+  assert.deepEqual(readSettings("title: &t Example\nlead: *t\ntopics: [&g go, *g]\nslug: &s 2024\nogImage: *s\n"),
+    { title: "Example", slug: "2024", lead: "Example", ogImage: "2024", topics: ["go", "go"] });
+  const laughs = ["a: &a [x, x]", ...Array.from({ length: 12 }, (_, i) => `${"b".repeat(i + 1)}: &${"b".repeat(i + 1)} [${Array(8).fill(i ? "*" + "b".repeat(i) : "*a").join(", ")}]`), "title: T"].join("\n");
+  assert.deepEqual(readSettings(laughs), { title: "", slug: "", lead: "", ogImage: "", topics: [] });
 });

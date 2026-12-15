@@ -204,16 +204,21 @@ function textDocument(yaml) {
 // matter has no such setting the editor can read.
 export function readSettings(yaml) {
   const doc = textDocument(yaml);
-  const map = doc && isMap(doc.contents) ? doc.contents : undefined;
-  const text = (key) => {
-    const value = map?.get(key);
-    return typeof value === "string" ? value : "";
-  };
-  const topics = map?.get("topics");
+  let map = {};
+  if (doc && isMap(doc.contents)) {
+    // The values with their aliases resolved, as cfgb build resolves them.
+    // Aliases beyond the YAML library's limit leave no setting to read.
+    try {
+      map = doc.toJS();
+    } catch (error) {
+      if (!(error instanceof ReferenceError)) throw error;
+    }
+  }
+  const text = (key) => typeof map[key] === "string" ? map[key] : "";
+  const topics = map.topics;
   return {
     title: text("title"), slug: text("slug"), lead: text("lead"), ogImage: text("ogImage"),
-    topics: isSeq(topics) && topics.items.every((item) => isScalar(item) && typeof item.value === "string")
-      ? topics.items.map((item) => item.value) : [],
+    topics: Array.isArray(topics) && topics.every((topic) => typeof topic === "string") ? topics : [],
   };
 }
 
