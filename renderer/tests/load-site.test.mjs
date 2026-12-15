@@ -73,6 +73,9 @@ test("routes and aliases come from the Go metadata index", () => {
     assert.equal(site.topics.protobuf.ja, "Protocol Buffers");
     assert.equal(site.routes.has("/ja/posts/protobuf-schema-guide/"), true);
     assert.equal(site.routes.has("/ja/topics/protobuf/"), true);
+    // Every language has the list of its topics.
+    assert.equal(site.routes.has("/ja/topics/"), true);
+    assert.equal(site.routes.has("/en/topics/"), true);
     assert.equal(site.routes.has("/ja/archive/2026/10/"), true);
     assert.equal(site.routes.has("/ja/archive/2026/09/"), false);
     assert.equal(site.routes.has("/en/topics/protobuf/"), false);

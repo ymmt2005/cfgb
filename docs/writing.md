@@ -90,7 +90,9 @@ oss:
   en: Open Source
 ```
 
-Each topic used by an article gets a page at `/<locale>/topics/<id>/`. An
+Each topic used by an article gets a page at `/<locale>/topics/<id>/`, and
+`/<locale>/topics/`, which the header's **Topics** opens, lists the topics of
+that language's articles by name, with the number of articles of each. An
 article with a topic that the file does not list fails the build with
 `E_TOPIC`. A topic without a name in some language shows its ID there.
 

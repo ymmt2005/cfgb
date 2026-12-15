@@ -112,6 +112,24 @@ func TestExampleCorpus(t *testing.T) {
 			t.Errorf("missing %s", rel)
 		}
 	}
+	// The header's Topics opens the list of the language's topics, which
+	// links to each topic's page.
+	englishHome, err := os.ReadFile(filepath.Join(out, "site", "en", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(englishHome, []byte(`href="/en/topics/">Topics</a>`)) {
+		t.Errorf("the home page's header does not link Topics to /en/topics/")
+	}
+	topicList, err := os.ReadFile(filepath.Join(out, "site", "en", "topics", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []string{`href="/en/topics/protobuf/"`, `href="/en/topics/oss/"`} {
+		if !bytes.Contains(topicList, []byte(link)) {
+			t.Errorf("the topic list has no %s", link)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(out, ".tmp")); !os.IsNotExist(err) {
 		t.Fatal("staging directory was left in the artifact")
 	}

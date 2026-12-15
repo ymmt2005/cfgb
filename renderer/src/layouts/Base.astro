@@ -37,7 +37,7 @@ const {
   publishedAt,
   updatedAt,
 } = Astro.props;
-const { site, routes } = loadSite();
+const { site } = loadSite();
 const copy = copyFor(locale);
 const name = siteTitle(site, locale);
 const socialImage = pageImage ?? await siteImageFor(locale);
@@ -48,12 +48,11 @@ const canonical = absolute(site, path);
 const pageTitle = path === `/${locale}/` ? name : `${title} · ${name}`;
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
 const hasToc = toc.length > 0;
-const topicNav = [...routes].filter((route) => route.startsWith(`/${locale}/topics/`)).sort()[0] || `/${locale}/posts/`;
 const nav = [
   [copy.home, `/${locale}/`],
   [copy.posts, `/${locale}/posts/`],
   [copy.archive, `/${locale}/archive/`],
-  [copy.topics, topicNav],
+  [copy.topics, `/${locale}/topics/`],
   [copy.search, `/${locale}/search/`],
   [copy.about, `/${locale}/about/`],
 ];
@@ -65,7 +64,6 @@ function localeChoice(lang: string) {
 }
 function currentNav(href: string) {
   if (href === `/${locale}/`) return path === href;
-  if (href.includes("/topics/") && path.includes("/topics/")) return true;
   return path === href || path.startsWith(href);
 }
 const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";

@@ -1,0 +1,35 @@
+---
+import Base from "../../../layouts/Base.astro";
+import { posts, renderedProse } from "../../../lib/content";
+import { sitePath, copyFor, loadSite } from "../../../lib/load-site.mjs";
+
+export function getStaticPaths() {
+  const { site } = loadSite();
+  return Object.keys(site.locales).map((locale) => ({ params: { locale } }));
+}
+const { locale } = Astro.params;
+const copy = copyFor(locale);
+const { site, topics } = loadSite();
+// The topics of this language's articles, each with its number of articles,
+// in the order of their names.
+const counts = new Map<string, number>();
+for (const post of (await posts()).filter((item) => item.locale === locale)) {
+  for (const topic of post.data.topics) {
+    if (Object.hasOwn(topics, topic)) counts.set(topic, (counts.get(topic) ?? 0) + 1);
+  }
+}
+const label = (topic: string) => topics[topic]?.[locale] || topic;
+const collator = new Intl.Collator(locale);
+const list = [...counts].map(([topic, count]) => ({ topic, count, name: label(topic) }))
+  .sort((a, b) => collator.compare(a.name, b.name));
+const aside = await renderedProse("aside", locale);
+---
+<Base locale={locale} title={copy.topics} path={`/${locale}/topics/`} showAside={!!aside}>
+  {aside && <Fragment slot="aside"><aside.Content /></Fragment>}
+  <h1 class="home-title">{copy.topics}</h1>
+  <ul>
+    {list.map(({ topic, count, name }) => (
+      <li><a href={sitePath(site, `/${locale}/topics/${topic}/`)}>{name}</a> ({count})</li>
+    ))}
+  </ul>
+</Base>
