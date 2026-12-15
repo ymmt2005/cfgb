@@ -8,6 +8,9 @@ test("case-insensitive find matches text whose lower case is longer", () => {
   assert.deepEqual(occurrences("İstanbul", "i̇stanbul"), [{ from: 0, to: 8 }]);
   assert.deepEqual(occurrences("İstanbul", "İSTANBUL"), [{ from: 0, to: 8 }]);
   assert.deepEqual(occurrences("a😀B", "b"), [{ from: 3, to: 4 }]);
+  // A final sigma matches Σ, as in a word written in capitals.
+  assert.deepEqual(occurrences("ΟΔΟΣ οδος", "οδος"), [{ from: 0, to: 4 }, { from: 5, to: 9 }]);
+  assert.deepEqual(occurrences("οδος", "ΟΔΟΣ"), [{ from: 0, to: 4 }]);
 });
 
 test("case-sensitive find matches the text as written", () => {
