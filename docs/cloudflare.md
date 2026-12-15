@@ -136,7 +136,10 @@ arguments. A real preview enables the Worker's
 preview URLs, uploads, and checks that every preview host refuses anonymous
 requests and serves the site to the service token. Cloudflare takes a while to
 serve a new upload, so for up to two minutes it retries a host that does not
-serve it yet. It prints the preview URLs only after those checks pass. A later
+serve it yet. A new branch's preview host can answer HTTP 404 before Access
+protects it, so within the same two minutes it also retries an anonymous HTTP
+404 until Access denies the request; any other anonymous response that Access
+does not deny fails at once. It prints the preview URLs only after those checks pass. A later
 production deploy disables preview URLs again, and the next preview re-enables
 them after the same checks.
 

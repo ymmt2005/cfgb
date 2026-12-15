@@ -232,15 +232,21 @@ func (c *previewClient) verify(t *previewTarget, artifact string, manifest deplo
 }
 
 // probe checks that an anonymous request is denied, then that the service
-// token gets the supplied response. Until the deadline, it retries an
-// authorized response that is not the upload's yet.
+// token gets the supplied response. Until the deadline, it retries a response
+// from a host that does not serve the upload yet.
 func (c *previewClient) probe(t *previewTarget, address string, expected previewProbe, deadline time.Time) error {
-	if err := c.probeAnonymous(address); err != nil {
+	if err := c.retry(deadline, func() error { return c.probeAnonymous(address) }); err != nil {
 		return err
 	}
+	return c.retry(deadline, func() error { return c.probeAuthorized(t, address, expected) })
+}
+
+// retry calls check until it returns anything but a pendingResponseError, or
+// until the next attempt would come after the deadline.
+func (c *previewClient) retry(deadline time.Time, check func() error) error {
 	delay := c.retryDelay
 	for {
-		err := c.probeAuthorized(t, address, expected)
+		err := check()
 		var pending *pendingResponseError
 		if !errors.As(err, &pending) || time.Until(deadline) < delay {
 			return err
@@ -262,8 +268,9 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// pendingResponseError is an authorized response that differs from the
-// upload, which a host still serving an earlier state gives.
+// pendingResponseError is a response that a host gives while it does not
+// serve the upload yet: an anonymous HTTP 404 from a new branch's host before
+// Access protects it, or an authorized response that differs from the upload.
 type pendingResponseError struct{ msg string }
 
 func (e *pendingResponseError) Error() string { return e.msg }
@@ -287,7 +294,11 @@ func (c *previewClient) probeAnonymous(address string) (err error) {
 		denied = login.Scheme == "https" && strings.HasSuffix(login.Hostname(), ".cloudflareaccess.com") && strings.HasPrefix(login.Path, "/cdn-cgi/access/login")
 	}
 	if !denied {
-		return fmt.Errorf("anonymous request was not denied by Access: %s (HTTP %d)", address, resp.StatusCode)
+		msg := fmt.Sprintf("anonymous request was not denied by Access: %s (HTTP %d)", address, resp.StatusCode)
+		if resp.StatusCode == http.StatusNotFound {
+			return &pendingResponseError{msg}
+		}
+		return errors.New(msg)
 	}
 	return nil
 }
