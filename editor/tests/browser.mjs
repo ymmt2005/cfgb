@@ -1568,9 +1568,23 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
     assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, JSON.stringify(box));
     await panel.getByLabel("Width").fill("30");
     await panel.getByLabel("Alt text").fill("Tall image");
+    // A caption typed while the resize runs stays in its field.
+    const heldTall = Promise.withResolvers();
+    const requestedTall = Promise.withResolvers();
+    await page.route((url) => url.pathname === "/api/asset" && url.searchParams.get("path")?.endsWith("/tall.png"), async (route) => {
+      requestedTall.resolve();
+      await heldTall.promise;
+      await route.continue();
+    });
     await panel.getByRole("button", { name: "Resize" }).click();
+    await requestedTall.promise;
+    await panel.getByLabel("Caption").fill("Pending");
+    heldTall.resolve();
     await page.getByText("Resized tall.png to 30 pixels wide.").waitFor();
     await prose.locator("img[alt='Tall image']").waitFor();
+    assert.equal(await panel.getByLabel("Caption").inputValue(), "Pending");
+    await panel.getByLabel("Caption").press("Tab");
+    await prose.locator(".image-node .caption", { hasText: "Pending" }).waitFor();
     await page.keyboard.press("Escape");
     await prose.getByText("first").click();
     await panel.waitFor({ state: "hidden" });
@@ -1640,7 +1654,7 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
       "- first", "- middle", "- second", "",
       `| ${"Name".padEnd(cellText.length)} |`, `| ${"-".repeat(cellText.length)} |`, `| ${cellText} |`, "",
       "```", "alpha", "", "beta", "```", "", `![](<./assets/${named("-code.svg")}>)`, "",
-      `![Tall image](./assets/${named("-tall.png")})`, "",
+      `![Tall image](./assets/${named("-tall.png")} "Pending")`, "",
       "## Head", "", `![](<./assets/${named("-head.svg")}>)`, "", "After head.", "",
     ].join("\n"));
     assert.deepEqual(errors, []);

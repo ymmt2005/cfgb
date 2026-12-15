@@ -4,13 +4,14 @@ import { $prose } from "@milkdown/kit/utils";
 
 // A string lower-cased character by character, with the offsets in the
 // string of where each of its UTF-16 units' character starts and ends, as
-// lower-casing can change a character's length.
+// lower-casing can change a character's length. The final sigma ς, which
+// lower-casing a word gives, is σ, as lower-casing Σ alone gives.
 function fold(text) {
   let folded = "";
   const starts = [], ends = [];
   for (let at = 0; at < text.length;) {
     const character = String.fromCodePoint(text.codePointAt(at));
-    const lower = character.toLowerCase();
+    const lower = character.toLowerCase().replace("ς", "σ");
     for (let unit = 0; unit < lower.length; unit++) {
       starts.push(at);
       ends.push(at + character.length);

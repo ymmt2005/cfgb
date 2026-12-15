@@ -195,8 +195,10 @@ export function imagePanel(hooks) {
           if (natural && (!shownFor || latest(shownFor) !== found.node || !width.value)) width.value = String(natural);
           shownFor = found.node;
         };
-        alt.value = found.node.attrs.alt ?? "";
-        title.value = found.node.attrs.title ?? "";
+        // A field being typed in keeps its text until it commits it.
+        const same = shownFor && latest(shownFor) === found.node;
+        for (const [input, name] of [[alt, "alt"], [title, "title"]])
+          if (!same || document.activeElement !== input) input.value = found.node.attrs[name] ?? "";
         draw();
         // A resized image keeps its node until its new file loads.
         image?.addEventListener("load", draw, { once: true });
