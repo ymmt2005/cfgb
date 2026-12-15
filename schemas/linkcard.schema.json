@@ -1,41 +1,26 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CFGB v1 linkcard",
-  "type": "object",
-  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CFGB link card",
+  "description": "Metadata for a link card. A paragraph that holds only this URL becomes a card. CFGB ignores a file whose url is not set, and properties other than these.",
+  "not": { "type": "null" },
   "properties": {
     "url": {
-      "type": "string",
-      "format": "uri",
-      "pattern": "^https?://"
-    },
-    "canonicalUrl": {
-      "type": "string",
-      "format": "uri",
-      "pattern": "^https?://"
+      "description": "The linked URL, as written in the article. A fragment is ignored.",
+      "anyOf": [
+        { "type": "string" },
+        {
+          "enum": [false, 0, null]
+        }
+      ]
     },
     "title": {
-      "type": "string",
-      "minLength": 1
+      "description": "The page title. The URL when omitted."
     },
     "description": {
-      "type": "string"
+      "description": "A short description of the page."
     },
     "siteName": {
-      "type": "string"
-    },
-    "fetchedAt": {
-      "type": "string",
-      "format": "date-time",
-      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:\\d\\d)$"
+      "description": "The name of the site the page belongs to."
     }
-  },
-  "required": [
-    "url",
-    "canonicalUrl",
-    "title",
-    "description",
-    "siteName",
-    "fetchedAt"
-  ]
+  }
 }

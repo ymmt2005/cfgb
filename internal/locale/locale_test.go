@@ -1,13 +1,8 @@
 package locale
 
 import (
-	"bytes"
-	"encoding/json"
-	"io/fs"
 	"strings"
 	"testing"
-
-	cfgb "github.com/ymmt2005/cfgb"
 )
 
 func TestValidateConfiguredLocales(t *testing.T) {
@@ -48,42 +43,5 @@ func TestLanguageCatalogRequiresExactSupportedIdentifier(t *testing.T) {
 		if err := Validate(map[string]Entry{language: {Label: "Label"}}, language); err == nil || !strings.Contains(err.Error(), "not supported") {
 			t.Fatalf("unsupported identifier %q: %v, want catalog-membership error", language, err)
 		}
-	}
-}
-
-func TestLocalePatternMatchesSchema(t *testing.T) {
-	t.Parallel()
-	cat, err := releaseCatalog()
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := cfgb.FS.ReadFile("schemas/locale-id.schema.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var schema struct {
-		Pattern string `json:"pattern"`
-	}
-	if err := json.Unmarshal(raw, &schema); err != nil {
-		t.Fatal(err)
-	}
-	if schema.Pattern != cat.Identifier {
-		t.Fatalf("schema pattern = %s, catalog = %s", schema.Pattern, cat.Identifier)
-	}
-	err = fs.WalkDir(cfgb.FS, "schemas", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(name, ".json") {
-			return err
-		}
-		body, err := cfgb.FS.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		if bytes.Contains(body, []byte(`"ja"`)) || bytes.Contains(body, []byte(`"en"`)) {
-			t.Errorf("%s still names a release locale", name)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }

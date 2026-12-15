@@ -30,9 +30,10 @@ URLs of images in raw HTML include it.
 
 Each language is a Markdown file named after its language: `en.md`, `ja.md`,
 `zh-Hans.md` or `ko.md`. Translations of an article live in the same directory
-and are linked from a box above its title. A Markdown file named after a
-language that `cfgb.yaml` does not configure, or a subdirectory other than
-`assets/`, fails the build with `E_TRANSLATION_GROUP`. The language choice in
+and are linked from a box above its title. Any other Markdown file in the
+directory, such as `README.md` or one for a language that `cfgb.yaml` does not
+configure, fails the build with `E_TRANSLATION_GROUP`, and so does a
+subdirectory other than `assets/`. Files of other types are left out. The language choice in
 the header switches the whole site: it goes to each language's top page.
 
 Every article starts with YAML front matter:
@@ -59,7 +60,7 @@ aliases: [/en/posts/old-protobuf-guide/]
 | `slug` | The URL: `/<locale>/posts/<slug>/`. Each slug is used once per language; translations may have different slugs. |
 | `publishedAt` | Publication time in RFC 3339 with a time zone offset. Quote it. It orders the lists and places the article in a monthly archive in `site.timezone`. Production deploys refuse articles dated in the future; previews allow them. |
 | `updatedAt` | Optional last update, used in page metadata and the sitemap. It does not change the order. |
-| `topics` | Topic IDs from `topics.yaml`. |
+| `topics` | Optional topic IDs from `topics.yaml`. |
 | `lead` | One paragraph introducing the article. Required to deploy or preview. |
 | `ogImage` | Optional image under `./assets/` for social sharing. Without it, CFGB generates a card from the title. |
 | `aliases` | Optional old paths of this article, such as `/en/posts/old-slug/`. They redirect to the current URL. |

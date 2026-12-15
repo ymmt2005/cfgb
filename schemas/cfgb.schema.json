@@ -1,193 +1,184 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CFGB v1 cfgb",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CFGB configuration (cfgb.yaml)",
+  "description": "Site settings. See https://github.com/ymmt2005/cfgb/blob/main/docs/configuration.md.",
   "type": "object",
   "additionalProperties": false,
+  "required": ["site", "locales"],
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "description": "The configuration format version, 1.",
+      "anyOf": [{ "type": ["number", "null"] }, { "type": "string", "pattern": "^[-+]?[0-9]+$" }]
     },
     "site": {
       "type": "object",
       "additionalProperties": false,
+      "required": ["defaultLocale"],
       "properties": {
         "title": {
-          "type": "string",
-          "minLength": 1
+          "description": "The site name in the header, titles and feeds.",
+          "type": ["string", "number", "boolean", "null"]
         },
         "image": {
-          "type": "string",
-          "description": "Optional local branding image, resolved from the configuration directory. Shown before the site name in page headers and used in fallback OG cards and generated favicons. Empty or omitted means a text-only header, text-only OG cards and no generated favicons."
+          "description": "A logo or mark, relative to this file. It appears before the site name in page headers and on social-sharing cards, and becomes the favicon.",
+          "type": ["string", "number", "boolean", "null"]
         },
         "baseUrl": {
-          "type": "string",
-          "format": "uri",
-          "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
+          "description": "The public URL, including a path when the site is served below one. cfgb build --base-url overrides it.",
+          "type": ["string", "number", "boolean", "null"]
         },
         "defaultLocale": {
-          "$ref": "locale-id.schema.json"
+          "description": "The language for visitors whose preference CFGB does not support. One of locales.",
+          "$ref": "#/definitions/language"
         },
         "timezone": {
-          "description": "Timezone used only for monthly archive classification; visible dates use the reader browser timezone.",
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "title",
-        "baseUrl",
-        "defaultLocale",
-        "timezone"
-      ]
-    },
-    "locales": {
-      "type": "object",
-      "minProperties": 1,
-      "additionalProperties": false,
-      "patternProperties": {
-        "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "label": {
-              "type": "string",
-              "minLength": 1
-            },
-            "title": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "label"
-          ]
+          "description": "The IANA time zone that decides which monthly archive an article belongs to. UTC when omitted.",
+          "type": ["string", "number", "boolean", "null"]
         }
       }
     },
-    "content": {
+    "locales": {
+      "description": "The languages of the site and the label of each in the language menu.",
       "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label"],
+        "properties": {
+          "title": {
+            "description": "The site name on this language's pages, feed and social-sharing cards. site.title when omitted.",
+            "type": ["string", "number", "boolean", "null"]
+          },
+          "label": {
+            "description": "The language's name in the language menu.",
+            "type": ["string", "number", "boolean"],
+            "pattern": "\\S"
+          }
+        }
+      },
+      "propertyNames": {
+        "$ref": "#/definitions/language"
+      }
+    },
+    "content": {
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "root": {
-          "type": "string",
-          "minLength": 1,
+          "description": "The content directory.",
+          "type": ["string", "number", "boolean", "null"],
           "default": "src/content"
         },
         "topics": {
-          "type": "string",
-          "minLength": 1,
+          "description": "The topic names.",
+          "type": ["string", "number", "boolean", "null"],
           "default": "src/data/topics.yaml"
         },
         "linkcards": {
-          "type": "string",
-          "minLength": 1,
+          "description": "The link-card metadata directory.",
+          "type": ["string", "number", "boolean", "null"],
           "default": "src/data/linkcards"
         }
-      },
-      "required": []
+      }
     },
     "home": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "latestPosts": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50,
+          "description": "How many recent articles the home page lists.",
+          "anyOf": [{ "type": ["number", "null"] }, { "type": "string", "pattern": "^[-+]?[0-9]+$" }],
           "default": 5
         }
-      },
-      "required": []
+      }
     },
     "search": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "provider": {
-          "const": "pagefind"
+          "description": "The search provider. Pagefind is the only one.",
+          "type": ["string", "number", "boolean", "null"],
+          "default": "pagefind"
         }
-      },
-      "required": []
-    },
-    "security": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "previewAccess": {
-          "const": true,
-          "default": true,
-          "description": "Private previews are mandatory in v1; omission also means true. Actual Access policy provisioning is external."
-        }
-      },
-      "required": []
+      }
     },
     "deploy": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "productionBranch": {
-          "type": "string",
-          "minLength": 1,
-          "default": "main",
-          "description": "Literal Git short branch name. Semantic validation rejects full refs, symbolic HEAD, revision expressions and patterns. Align Workers Builds and branch protection with this setting."
+          "description": "The Git branch that cfgb deploy publishes from. Other branches can only be previewed.",
+          "type": ["string", "number", "boolean", "null"],
+          "default": "main"
         }
-      },
-      "required": []
+      }
+    },
+    "security": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "previewAccess": {
+          "description": "Previews require Cloudflare Access. With false, cfgb preview fails.",
+          "type": ["boolean", "null"],
+          "default": true
+        }
+      }
     },
     "editor": {
-      "type": "object",
-      "additionalProperties": false,
       "description": "The browser editor's deployment on Cloudflare, for cfgb deploy-editor. None of these values is secret.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
       "properties": {
         "hostname": {
-          "type": "string",
-          "description": "The editor's host name, such as edit.example.com, in a zone on the Cloudflare account and protected by a Cloudflare Access application."
+          "description": "The editor's host name, such as edit.example.com, in a zone on the Cloudflare account and protected by a Cloudflare Access application.",
+          "type": ["string", "number", "boolean", "null"]
         },
         "workerName": {
-          "type": "string",
-          "default": "cfgb-editor",
-          "description": "The name of the editor's Worker."
+          "description": "The name of the editor's Worker.",
+          "type": ["string", "number", "boolean", "null"],
+          "default": "cfgb-editor"
         },
         "access": {
-          "type": "object",
+          "type": ["object", "null"],
           "additionalProperties": false,
           "properties": {
             "issuer": {
-              "type": "string",
-              "description": "The Access team URL, such as https://team.cloudflareaccess.com."
+              "description": "The Access team URL, such as https://team.cloudflareaccess.com.",
+              "type": ["string", "number", "boolean", "null"]
             },
             "audience": {
-              "type": "string",
-              "description": "The audience tag of the Access application that protects the host name."
+              "description": "The audience tag of the Access application that protects the host name.",
+              "type": ["string", "number", "boolean", "null"]
             }
-          },
-          "required": []
+          }
         },
         "github": {
-          "type": "object",
+          "type": ["object", "null"],
           "additionalProperties": false,
           "properties": {
             "repository": {
-              "type": "string",
-              "description": "The blog repository as owner/name."
+              "description": "The blog repository as owner/name.",
+              "type": ["string", "number", "boolean", "null"]
             },
             "appId": {
-              "type": ["string", "integer"],
-              "description": "The GitHub App ID."
+              "description": "The GitHub App ID.",
+              "type": ["string", "number", "boolean", "null"]
             },
             "installationId": {
-              "type": ["string", "integer"],
-              "description": "The App's installation ID on the repository."
+              "description": "The App's installation ID on the repository.",
+              "type": ["string", "number", "boolean", "null"]
             }
-          },
-          "required": []
+          }
         }
-      },
-      "required": []
+      }
     }
   },
-  "required": [
-    "schemaVersion",
-    "site",
-    "locales"
-  ]
+  "definitions": {
+    "language": {
+      "description": "A language that this CFGB release supports.",
+      "enum": ["ja", "en", "zh-Hans", "ko"]
+    }
+  }
 }

@@ -86,7 +86,7 @@ after the build. Before uploading, it checks that:
 
 Run `deploy` in the same environment as `build`, soon after it: the build
 leaves its upload tools in a temporary directory, and the upload removes them.
-Copying `dist/` to another machine and deploying there is not supported yet.
+Copying `dist/` to another machine and deploying there is not supported.
 
 ## Private previews
 

@@ -1,0 +1,11 @@
+[
+  {"name": "the card in the writing guide", "valid": true, "card": {"url": "https://github.com/ymmt2005/pbschema-lens", "title": "pbschema-lens", "description": "A browser for Protocol Buffers schemas.", "siteName": "GitHub"}},
+  {"name": "a schema and a URL only", "valid": true, "card": {"$schema": "linkcard.schema.json", "url": "https://example.com/"}},
+  {"name": "a numeric title", "valid": true, "card": {"url": "https://example.com/", "title": 42}},
+  {"name": "no URL", "valid": true, "card": {"title": "Example"}},
+  {"name": "a URL of false", "valid": true, "card": {"url": false}},
+  {"name": "null", "valid": false, "card": null},
+  {"name": "a numeric URL", "valid": false, "card": {"url": 42}},
+  {"name": "a URL of true", "valid": false, "card": {"url": true}},
+  {"name": "a URL object", "valid": false, "card": {"url": {"href": "https://example.com/"}}}
+]

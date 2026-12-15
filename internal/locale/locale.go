@@ -17,8 +17,7 @@ type Entry struct {
 }
 
 type catalog struct {
-	Identifier string                     `json:"identifier"`
-	Locales    map[string]json.RawMessage `json:"locales"`
+	Locales map[string]json.RawMessage `json:"locales"`
 }
 
 var (
