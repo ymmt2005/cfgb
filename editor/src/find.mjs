@@ -2,17 +2,38 @@ import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
 
+// A string lower-cased character by character, with the offsets in the
+// string of where each of its UTF-16 units' character starts and ends, as
+// lower-casing can change a character's length.
+function fold(text) {
+  let folded = "";
+  const starts = [], ends = [];
+  for (let at = 0; at < text.length;) {
+    const character = String.fromCodePoint(text.codePointAt(at));
+    const lower = character.toLowerCase();
+    for (let unit = 0; unit < lower.length; unit++) {
+      starts.push(at);
+      ends.push(at + character.length);
+    }
+    folded += lower;
+    at += character.length;
+  }
+  return { folded, starts, ends };
+}
+
 // Where a text occurs in a string, by UTF-16 offsets, as both ProseMirror
 // positions and CodeMirror offsets count.
 export function occurrences(text, query, { caseSensitive = false } = {}) {
   if (!query) return [];
-  const haystack = caseSensitive ? text : text.toLowerCase();
-  const needle = caseSensitive ? query : query.toLowerCase();
-  // Lower-casing can change a string's length; search the text as written
-  // when it does.
-  const [where, what] = haystack.length === text.length && needle.length === query.length ? [haystack, needle] : [text, query];
   const found = [];
-  for (let at = where.indexOf(what); at >= 0; at = where.indexOf(what, at + what.length)) found.push({ from: at, to: at + what.length });
+  if (caseSensitive) {
+    for (let at = text.indexOf(query); at >= 0; at = text.indexOf(query, at + query.length)) found.push({ from: at, to: at + query.length });
+    return found;
+  }
+  const { folded, starts, ends } = fold(text);
+  const needle = fold(query).folded;
+  for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length))
+    found.push({ from: starts[at], to: ends[at + needle.length - 1] });
   return found;
 }
 
@@ -85,10 +106,13 @@ export function proseFinder(view) {
         .setMeta(findKey, { current: target }).scrollIntoView());
       return target;
     },
+    // Replace the match that the find bar selected, while it is still
+    // selected.
     replace(text) {
       const { current } = findKey.getState(view.state);
       const match = matches()[current];
-      if (!match) return false;
+      const { from, to } = view.state.selection;
+      if (!match || match.from !== from || match.to !== to) return false;
       view.dispatch(replaceMatch(view.state.tr, match, text).setMeta(findKey, { current: -1 }));
       return true;
     },
@@ -99,6 +123,8 @@ export function proseFinder(view) {
       view.dispatch(tr.setMeta(findKey, { current: -1 }));
       return found.length;
     },
+    // The number of matches, which the highlight keeps as the text changes.
+    count: () => matches().length,
     clear() {
       view.dispatch(view.state.tr.setMeta(findKey, { query: "", current: -1 }));
     },
@@ -151,6 +177,7 @@ function newSourceFinder(view) {
       current = -1;
       return found.length;
     },
+    count: () => matches().length,
     clear() { query = ""; current = -1; },
     focus: () => view.focus(),
   };
@@ -225,6 +252,16 @@ export function findBar(elements, finder) {
     // Search again in the editor that is open now.
     refresh() {
       if (!bar.hidden) search();
+    },
+    // Count the matches again once the text changes, keeping the selected
+    // match while it is there.
+    update() {
+      if (bar.hidden) return;
+      const next = finder()?.count() ?? 0;
+      if (next === total) return;
+      total = next;
+      if (index >= total) index = -1;
+      show();
     },
   };
 }

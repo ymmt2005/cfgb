@@ -1416,13 +1416,21 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
   await mkdir(path.join(path.dirname(article), "assets"), { recursive: true });
   await writeFile(path.join(path.dirname(article), "assets/a.png"), png(8, 4));
   await writeFile(path.join(path.dirname(article), "assets/b.png"), png(6, 4));
+  await writeFile(path.join(path.dirname(article), "assets/tall.png"), png(300, 3000));
   await writeFile(article, [
     "---", "title: Autumn", "---",
     "Intro.", "", "![A](./assets/a.png)", "", "![B](./assets/b.png)", "",
     "Keep these words here.", "",
     "- first", "- second", "",
     "| Name |", "| ---- |", "| Cell |", "",
+    "```", "alpha", "", "beta", "```", "",
+    "![Tall](./assets/tall.png)", "",
   ].join("\n"));
+  // Pages that a relative Markdown link does not reach.
+  await mkdir(path.join(repo, "src/content/home"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/home/en.md"), "Home.\n");
+  await mkdir(path.join(repo, "src/content/pages/about"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/pages/about/en.md"), "About.\n");
   // Folder names with characters that a link's URL escapes.
   for (const [folder, slug] of [["2026-09-20-50%off", "sale"], ["2026-09-21-c#notes", "notes"]]) {
     await mkdir(path.join(posts, folder), { recursive: true });
@@ -1445,7 +1453,8 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
     await prose.getByText("Keep these words here.").waitFor();
     const menu = page.getByRole("listbox", { name: "Insert" });
 
-    // Link suggestions escape the characters that end a URL's path.
+    // Link suggestions are the articles, escaping the characters that end a
+    // URL's path.
     await prose.getByText("Intro.").click();
     await page.keyboard.press("Control+k");
     const linkForm = page.getByRole("form", { name: "Link" });
@@ -1454,6 +1463,14 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
       ["../2026-09-20-50%25off/en.md", "../2026-09-21-c%23notes/en.md"]);
     await page.keyboard.press("Escape");
     await linkForm.waitFor({ state: "hidden" });
+    // An edit to the page closes the link editor, whose text it moves.
+    await page.keyboard.press("Control+k");
+    await linkForm.waitFor();
+    await prose.getByText("Intro.").click();
+    await page.keyboard.press("Home");
+    await page.keyboard.insertText("x");
+    await linkForm.waitFor({ state: "hidden" });
+    await page.keyboard.press("Backspace");
 
     // A slash after an image in its paragraph is text, not the slash menu.
     const imageA = prose.locator("img[alt=A]");
@@ -1463,7 +1480,7 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
     await page.keyboard.type("/");
     assert.equal(await menu.isVisible(), false);
     await page.keyboard.press("Backspace");
-    assert.equal(await prose.locator(".image-node img").count(), 2);
+    assert.equal(await prose.locator(".image-node img").count(), 3);
 
     // + beside a list item adds an item below it.
     const first = await prose.getByText("first").boundingBox();
@@ -1519,20 +1536,93 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
     assert.match(await imageA.getAttribute("src"), /^blob:/);
     assert.doesNotMatch(await prose.locator("img[alt=B]").getAttribute("src"), /^blob:/);
 
+    // Find counts matches as the text changes, and Replace changes only the
+    // match it selected.
+    await page.keyboard.press("Control+f");
+    const find = page.getByRole("search", { name: "Find and replace" });
+    await find.getByLabel("Find", { exact: true }).fill("Winter");
+    await find.getByText("No results").waitFor();
+    await prose.getByText("Keep these words here.").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" Winter Winter");
+    await find.getByText("2 found").waitFor();
+    await find.getByLabel("Find", { exact: true }).press("Enter");
+    await find.getByText("1 of 2").waitFor();
+    await prose.getByText("first").click();
+    await find.getByLabel("Replace with").fill("Summer");
+    await find.getByRole("button", { name: "Replace", exact: true }).click();
+    await find.getByText("1 of 2").waitFor();
+    await prose.getByText("Keep these words here. Winter Winter").waitFor();
+    await find.getByRole("button", { name: "Replace", exact: true }).click();
+    await prose.getByText("Keep these words here. Summer Winter").waitFor();
+    await page.keyboard.press("Escape");
+
+    // The panel of an image taller than the window stays in the window.
+    await prose.locator("img[alt=Tall]").click();
+    const box = await panel.boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, JSON.stringify(box));
+    await page.keyboard.press("Escape");
+    await prose.getByText("first").click();
+    await panel.waitFor({ state: "hidden" });
+
+    // A resize that finishes after another page opened changes neither page.
+    const heldB = Promise.withResolvers();
+    const requestedB = Promise.withResolvers();
+    await prose.locator("img[alt=B]").click();
+    await panel.getByText("of 6 × 4 px").waitFor();
+    await page.route((url) => url.pathname === "/api/asset" && url.searchParams.get("path")?.endsWith("/b.png"), async (route) => {
+      requestedB.resolve();
+      await heldB.promise;
+      await route.continue();
+    });
+    await panel.getByLabel("Width").fill("3");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await requestedB.promise;
+    await page.getByRole("button", { name: /^09-21-c#notes/ }).click();
+    await prose.getByText("Text.").waitFor();
+    heldB.resolve();
+    await page.getByText("Another page opened before the image's new file was ready.").waitFor();
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    await prose.getByText("Keep these words here.").waitFor();
+    assert.doesNotMatch(await prose.locator("img[alt=B]").getAttribute("src"), /^blob:/);
+
+    // In the Markdown source, an image goes after the code block at the
+    // cursor, or after the paragraph where it was dropped.
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    const source = page.locator(".cm-content");
+    await source.locator(".cm-line", { hasText: /^alpha$/ }).click();
+    const svg = (name) => ({ name, text: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' });
+    await source.evaluate((target, { name, text }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], name, { type: "image/svg+xml" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, svg("code.svg"));
+    await page.getByText("Added code.svg to this draft.").waitFor();
+    const keep = await source.locator(".cm-line", { hasText: /^Keep/ }).boundingBox();
+    await source.evaluate((target, { name, text, x, y }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], name, { type: "image/svg+xml" }));
+      target.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    }, { ...svg("keep.svg"), x: keep.x + 10, y: keep.y + keep.height / 2 });
+    await page.getByText("Added keep.svg to this draft.").waitFor();
+
     await page.getByRole("button", { name: "Review changes" }).click();
     const review = page.getByRole("dialog", { name: "Review changes" });
-    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 2 images");
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 4 images");
     await review.getByRole("button", { name: "Save to checkout" }).click();
     await review.waitFor({ state: "hidden" });
     const files = await readdir(path.join(path.dirname(article), "assets"));
     const resized = files.find((name) => name.endsWith("-a.png"));
-    const cellText = `Cell![](./assets/${files.find((name) => name.endsWith("-cell.svg"))})`;
+    const named = (suffix) => files.find((name) => name.endsWith(suffix));
+    const cellText = `Cell![](./assets/${named("-cell.svg")})`;
     assert.equal(await readFile(article, "utf8"), [
       "---", "title: Autumn", "---",
       "Int", "", `![A](./assets/${resized})`, "", "![B](./assets/b.png)", "",
-      "Keep these words here.", "",
+      "Keep these words here. Summer Winter", "", `![](<./assets/${named("-keep.svg")}>)`, "",
       "- first", "- middle", "- second", "",
       `| ${"Name".padEnd(cellText.length)} |`, `| ${"-".repeat(cellText.length)} |`, `| ${cellText} |`, "",
+      "```", "alpha", "", "beta", "```", "", `![](<./assets/${named("-code.svg")}>)`, "",
+      "![Tall](./assets/tall.png)", "",
     ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {

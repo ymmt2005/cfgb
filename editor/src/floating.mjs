@@ -29,6 +29,9 @@ export function floating(className, tag = "div") {
       let top = above ? rect.top - height - gap : rect.bottom + gap;
       if (above && top < gap) top = rect.bottom + gap;
       if (!above && top + height > innerHeight - gap && rect.top - height - gap > gap) top = rect.top - height - gap;
+      // A panel with room neither below nor above an anchor in the window
+      // covers the anchor; one whose anchor scrolled away goes with it.
+      if (rect.bottom > 0 && rect.top < innerHeight) top = Math.min(Math.max(gap, top), Math.max(gap, innerHeight - height - gap));
       const left = Math.min(Math.max(gap, rect.left), Math.max(gap, innerWidth - width - gap));
       element.style.top = `${top}px`;
       element.style.left = `${left}px`;

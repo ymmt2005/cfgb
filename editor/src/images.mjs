@@ -136,6 +136,7 @@ export function imagePanel(hooks) {
         try {
           const result = await change(found.node);
           if (!result) return;
+          if (view.isDestroyed) throw new Error("Another page opened before the image's new file was ready.");
           const pos = position(found.node);
           if (pos === undefined) throw new Error("The image changed in the page before its new file was ready.");
           setAttrs(pos, { src: result.src });

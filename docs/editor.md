@@ -80,8 +80,9 @@ has the **Draft** menu and **Open draft PR**.
   may type the full-width `｀`, so use `</>` or Ctrl+E (⌘E) instead.
 - **Links.** **Link** or Ctrl+K (⌘K) opens the link editor at the selection:
   the address, and the text to show when nothing is selected. It suggests the
-  site's other pages by the address of their Markdown file, relative to the
-  page, as [links to other articles](writing.md#links) use them. With the
+  site's other articles by the address of their Markdown file, relative to
+  the page, as [links to other articles](writing.md#links) use them. Editing
+  the page closes the link editor. With the
   cursor in a link, the bubble shows its address, **Edit** and **Remove**.
   Pasting a web address over selected text links the text.
 - **Blocks.** Type `/` in an empty paragraph to choose a block to insert:
@@ -111,8 +112,9 @@ has the **Draft** menu and **Open draft PR**.
 added too: each goes after the paragraph at the cursor or where it was
 dropped, or in place of an empty paragraph, and into the page's `assets/`
 directory. In a table cell, it goes into the cell. In the Markdown source,
-an image goes after the paragraph at the cursor, or at the end of the page
-when the cursor is in the front matter. An image you delete from the page again is neither reviewed nor
+an image goes after the block at the cursor or where it was dropped, such as
+a paragraph, a whole list or a code block, or at the end of the page from the
+front matter. An image you delete from the page again is neither reviewed nor
 saved; undo the deletion to keep it.
 
 Click an image to edit it:

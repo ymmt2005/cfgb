@@ -123,9 +123,12 @@ export function bubble(holder, pages) {
         ACTIONS[name].run(ctx);
         view.focus();
       }, { title: titled(ACTIONS[name].label, ACTIONS[name].keys), className: `format-${name}` });
-      const update = () => {
+      const update = (_view, previous) => {
         const { state } = view;
         const { selection } = state;
+        // The link editor applies to the text it opened at, which an edit to
+        // the page moves.
+        if (previous && previous.doc !== state.doc) editor.panel.hide();
         if (!view.hasFocus() || !editor.panel.element.hidden || selection instanceof NodeSelection ||
             selection.$from.parent.type.spec.code) return panel.hide();
         const formats = formatState(ctx, state);

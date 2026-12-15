@@ -720,6 +720,7 @@ $("open-preview").onclick = () =>
 const textChanges = new MutationObserver(() => {
   schedulePreview();
   countBody();
+  find.update();
 });
 for (const id of ["milkdown", "source"]) textChanges.observe($(id), { childList: true, subtree: true, characterData: true });
 
@@ -874,8 +875,8 @@ function usedAssets() {
 
 // A new image file in the page's assets/ directory, named so that it
 // differs from every other, and the src that refers to it from the page.
-async function addAsset(image, name) {
-  const path = `${group}/assets/${crypto.randomUUID()}-${name}`;
+async function addAsset(image, name, page = group) {
+  const path = `${page}/assets/${crypto.randomUUID()}-${name}`;
   const fileName = path.split("/").at(-1);
   assets.set(path, { url: URL.createObjectURL(image), mime: image.type, path, encoding: "base64", content: new Uint8Array(await image.arrayBuffer()).toBase64() });
   return `./assets/${encodeURIComponent(fileName)}`;
@@ -890,28 +891,34 @@ function chosenImage(file) {
   return { image: file, name: file.name || "image.png" };
 }
 
-// The last line of the Markdown source's block at the cursor, after which an
-// image goes, or of the whole page when the cursor is in the front matter.
-function sourceBlockEnd(state) {
-  const { doc } = state;
-  let line = doc.lineAt(state.selection.main.head);
+// The last line of the Markdown source's block at a position, such as a
+// whole list or fenced code block, after which an image goes; the blank line
+// there; or the page's last line when the position is in the front matter.
+function sourceBlockEnd(doc, pos) {
+  const line = doc.lineAt(pos);
+  let first = 1;
   if (isArticle() && doc.line(1).text === "---") {
     let closing = 2;
     while (closing <= doc.lines && doc.line(closing).text !== "---") closing++;
-    if (line.number <= closing) return doc.line(doc.lines);
+    if (line.number <= closing || closing >= doc.lines) return doc.line(doc.lines);
+    first = closing + 1;
   }
-  if (!line.text.trim()) return line;
-  while (line.number < doc.lines && doc.line(line.number + 1).text.trim()) line = doc.line(line.number + 1);
-  return line;
+  const number = line.number - first + 1;
+  const block = markdownSyntax().parse(doc.sliceString(doc.line(first).from)).children
+    .find(({ position }) => position.start.line <= number && number <= position.end.line);
+  return block ? doc.line(block.position.end.line + first - 1) : line;
 }
 
-// Add an image where the cursor is, or where it was dropped.
+// Add an image where the cursor is, or where it was dropped: in the rich-text
+// editor, a document position; in the Markdown source, an offset.
 async function addImage(file, at) {
   const { image, name } = chosenImage(file);
-  const src = await addAsset(image, name);
+  const page = group;
+  const src = await addAsset(image, name, page);
+  if (group !== page) throw new Error(`Another page opened before ${name} was added.`);
   if (editing) editing.insertImage(src, at);
   else if (code) {
-    const line = sourceBlockEnd(code.state);
+    const line = sourceBlockEnd(code.state.doc, at ?? code.state.selection.main.head);
     const markdown = `![](<${src}>)`;
     const br = code.state.lineBreak;
     // Blank lines part the image from the blocks around it.
@@ -943,14 +950,18 @@ async function imageFile(src) {
 // else is then not saved.
 const imageHooks = {
   addImage: () => $("image").click(),
+  // The new file goes to the page of the image, though another page opened
+  // meanwhile.
   async resize(src, width) {
     if (!Number.isInteger(width) || width < 1) throw new Error("Enter the width in pixels.");
+    const page = group;
     const { path, blob } = await imageFile(src);
     const resized = await resizeImage(blob, width);
     const name = assetName(path);
-    return { src: await addAsset(resized, name), message: `Resized ${name} to ${width} pixels wide.` };
+    return { src: await addAsset(resized, name, page), message: `Resized ${name} to ${width} pixels wide.` };
   },
   replace() {
+    const page = group;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
@@ -959,7 +970,7 @@ const imageHooks = {
       const [file] = input.files;
       resolve(file && (async () => {
         const { image, name } = chosenImage(file);
-        return { src: await addAsset(image, name), message: `Replaced the image with ${name}.` };
+        return { src: await addAsset(image, name, page), message: `Replaced the image with ${name}.` };
       })());
     };
     input.oncancel = () => resolve(undefined);
@@ -969,12 +980,12 @@ const imageHooks = {
   report: (message) => status(message),
 };
 
-// Addresses of the site's other pages, relative to the open one, to suggest
-// for links.
+// Addresses of the site's other articles, relative to the open page, to
+// suggest for links. A relative Markdown link reaches only an article.
 function linkPages() {
   // The characters that end or escape the path of a link's URL.
   const escape = (link) => link.replace(/[%#?]/g, encodeURIComponent);
-  return Object.entries(session.index.entries).filter(([path, { url }]) => url && path !== file()).map(([path, { url }]) => {
+  return Object.entries(session.index.entries).filter(([path, { url, kind }]) => url && !kind && path !== file()).map(([path, { url }]) => {
     return { value: escape(relativeSource(file(), path)), label: url };
   }).sort((a, b) => a.value.localeCompare(b.value));
 }
@@ -1148,7 +1159,8 @@ for (const id of ["milkdown", "source"]) {
       const image = [...event[data].files].find((file) => file.type.startsWith("image/"));
       if (!image) return;
       event.preventDefault();
-      const at = type === "drop" ? editing?.posAt(event.clientX, event.clientY) : undefined;
+      const coordinates = { x: event.clientX, y: event.clientY };
+      const at = type !== "drop" ? undefined : editing ? editing.posAt(coordinates.x, coordinates.y) : code?.posAtCoords(coordinates) ?? undefined;
       void run(() => addImage(image, at), { message: "Adding the image…" });
     }, true);
   }
