@@ -33,9 +33,9 @@ CFGB is an independent open-source project, not affiliated with Cloudflare, Inc.
 - **Git is the source of truth.** Review articles as pull requests, like code.
   Every release is immutable and attested, and comes as a container image too.
 
-| Full-text search in the browser | Every language side by side |
+| Full-text search in the browser | Every translation one click away |
 | --- | --- |
-| ![Search results for "schema", with filters by language, topic and year](docs/images/readme-search.png) | ![The Japanese version of an article, with links to its translations](docs/images/readme-languages.png) |
+| ![Search results for "schema", with filters by language, topic and year](docs/images/readme-search.png) | ![An article with links to its translations and the language menu open](docs/images/readme-languages.png) |
 
 ## Start static, add more when you need it
 
@@ -53,7 +53,7 @@ locally.
 
 ### The online editor
 
-![The editor with a Japanese article, and the Markdown check's findings with Fix buttons](docs/images/readme-editor.png)
+![The editor with an article and the Markdown check's findings: an unclosed link, a heading without a space and a leftover Hatena link, each with Fix and Ignore](docs/images/readme-editor.png)
 
 - **Write the way you like.** A rich-text editor with images, link cards and
   diagrams in place, or the Markdown itself. Paste or drop images, and they go
