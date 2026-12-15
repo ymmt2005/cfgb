@@ -41,9 +41,11 @@ type previewClient struct {
 	http    *http.Client
 	// settle is how long post-upload verification keeps retrying a preview
 	// host that does not serve the upload yet, first after retryDelay and then
-	// after twice the previous delay, up to 10 seconds. Zero checks once.
+	// after twice the previous delay, up to maxRetryDelay. Zero checks once.
 	settle, retryDelay time.Duration
 }
+
+const maxRetryDelay = 10 * time.Second
 
 type previewTarget struct {
 	worker, workerPath, branch, uploadToken, accessID, accessSecret string

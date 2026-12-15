@@ -19,17 +19,25 @@ import (
 )
 
 func (c *previewClient) publish(t *previewTarget, artifact string, manifest deployManifest, upload string, args []string, opts DeployOptions, run toolCommand, extra []string) (err error) {
-	// Cloudflare offers no way to remove one upload of a preview, and the
-	// failed upload is the branch's latest. Say what was left and how to
-	// remove the branch's preview, which deletes all of its uploads.
-	var deployment string
-	verified := false
+	// A failed upload stays as the branch's latest preview: the token that
+	// uploads it may lack the permission to delete it. Say what was left and
+	// how to remove it.
+	var deployment, preview string
+	checked, verified := false, false
 	defer func() {
 		var exit *ExitError
-		if !verified && deployment != "" && errors.As(err, &exit) {
-			exit.Err = fmt.Errorf("%w\nThe upload %s stays as the latest preview of branch %s, which the branch's preview URL serves; if Access did not deny an anonymous request, it is public. To remove the branch's preview with all of its uploads, run: cf previews delete %s --worker %s",
-				exit.Err, deployment, t.branch, url.PathEscape(t.branch), t.worker)
+		if verified || deployment == "" || !errors.As(err, &exit) {
+			return
 		}
+		served := ""
+		if checked {
+			served = ", which its branch URL serves; it is public unless Access denied an anonymous request"
+		}
+		if preview == "" {
+			preview = t.branch
+		}
+		exit.Err = fmt.Errorf("%w\npreview upload left in place: %s is the latest preview of branch %s%s; to remove the branch's preview with all of its uploads, run with a token that may delete previews: npx cf@%s previews delete %s --worker %s",
+			exit.Err, deployment, t.branch, served, manifest.Toolchain.CfVersion, shellQuote(preview), t.worker)
 	}()
 	var output bytes.Buffer
 	if err := run(upload, &output, opts.Stderr, extra, "node", args...); err != nil {
@@ -44,7 +52,7 @@ func (c *previewClient) publish(t *previewTarget, artifact string, manifest depl
 	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("decode cf preview result: %w", err)}
 	}
-	deployment = result.DeploymentID
+	deployment, preview = result.DeploymentID, result.PreviewID
 	if result.PreviewID == "" || result.DeploymentID == "" {
 		return &ExitError{Code: 3, Err: fmt.Errorf("cf omitted preview/deployment identifiers")}
 	}
@@ -52,6 +60,7 @@ func (c *previewClient) publish(t *previewTarget, artifact string, manifest depl
 	if len(result.PreviewURLs) == 0 || len(result.DeploymentURLs) == 0 {
 		return &ExitError{Code: 3, Err: fmt.Errorf("E_PREVIEW_ACCESS: provider returned no active branch or deployment URLs; configure Preview URL routing")}
 	}
+	checked = true
 	if err := c.verify(t, artifact, manifest, urls); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("E_PREVIEW_ACCESS: post-upload verification: %w", err)}
 	}
@@ -236,15 +245,21 @@ func (c *previewClient) probe(t *previewTarget, address string, expected preview
 		if !errors.As(err, &pending) || time.Until(deadline) < delay {
 			return err
 		}
-		timer := time.NewTimer(delay)
 		select {
 		case <-c.ctx.Done():
-			timer.Stop()
 			return errors.Join(err, c.ctx.Err())
-		case <-timer.C:
+		case <-time.After(delay):
 		}
-		delay = min(2*delay, 10*time.Second)
+		delay = min(2*delay, maxRetryDelay)
 	}
+}
+
+// shellQuote quotes s for a POSIX shell unless it needs no quoting.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@%+=:,./_-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // pendingResponseError is an authorized response that differs from the
