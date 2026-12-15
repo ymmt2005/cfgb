@@ -32,18 +32,24 @@ func newCloudflareClient(ctx context.Context) *previewClient {
 	return &previewClient{ctx: ctx, apiBase: "https://api.cloudflare.com/client/v4", http: &http.Client{
 		Timeout:       30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	}, settle: 2 * time.Minute, retryDelay: time.Second}
 }
 
 type previewClient struct {
 	ctx     context.Context
 	apiBase string
 	http    *http.Client
+	// settle is how long post-upload verification keeps retrying a preview
+	// host that does not serve the upload yet, first after retryDelay and then
+	// after twice the previous delay, up to maxRetryDelay. Zero checks once.
+	settle, retryDelay time.Duration
 }
 
+const maxRetryDelay = 10 * time.Second
+
 type previewTarget struct {
-	workerPath, branch, uploadToken, accessID, accessSecret string
-	hosts                                                   []string
+	worker, workerPath, branch, uploadToken, accessID, accessSecret string
+	hosts                                                           []string
 }
 
 type accessDestination struct {
@@ -248,6 +254,7 @@ func (c *previewClient) preflight(cfg *config.File, account, name, branch string
 	if worker.ID == "" || worker.Name != name || worker.References.Domains == nil {
 		return nil, previewAccess(fmt.Errorf("could not resolve the target Worker identity and custom-domain references"))
 	}
+	t.worker = name
 	t.workerPath = accountPath + "/workers/workers/" + url.PathEscape(worker.ID)
 	if worker.Subdomain.PreviewURLSuffix != "" {
 		t.hosts = append(t.hosts, "*"+worker.Subdomain.PreviewURLSuffix)

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,15 +30,18 @@ type previewHarness struct {
 		status   int
 		location string
 	}
-	serviceTokens                                         []map[string]any
-	group                                                 accessPolicy
-	requests                                              []string
-	files                                                 map[string]string
-	failPath, leakPath, wrongPath                         string
-	cleanupFail, noURLs, badJSON, uploadFail, noPreviewID bool
-	loginRedirect, authorizedRedirect, unexpectedHost     bool
-	uploads                                               int
-	branch                                                string // the expected preview name
+	serviceTokens                            []map[string]any
+	group                                    accessPolicy
+	requests                                 []string
+	files                                    map[string]string
+	failPath, leakPath, wrongPath            string
+	noURLs, badJSON, uploadFail, noPreviewID bool
+	// The number of authorized requests of a path that get HTTP 404, or the
+	// branch's previous upload, before the path serves this upload.
+	pending, stale                                    map[string]int
+	loginRedirect, authorizedRedirect, unexpectedHost bool
+	uploads                                           int
+	branch                                            string // the expected preview name
 }
 
 func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previewHarness) {
@@ -102,8 +106,17 @@ func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previ
 				return
 			}
 			if redirect, ok := h.redirects[r.URL.Path]; ok {
+				if h.stale[r.URL.Path] > 0 {
+					h.stale[r.URL.Path]--
+					redirect.location = "/blog%20space/previous/"
+				}
 				w.Header().Set("Location", redirect.location)
 				w.WriteHeader(redirect.status)
+				return
+			}
+			if h.pending[r.URL.Path] > 0 {
+				h.pending[r.URL.Path]--
+				http.NotFound(w, r)
 				return
 			}
 			data, ok := h.files[r.URL.Path]
@@ -113,6 +126,10 @@ func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previ
 			}
 			if r.URL.Path == h.wrongPath {
 				data = "login page masquerading as success"
+			}
+			if h.stale[r.URL.Path] > 0 {
+				h.stale[r.URL.Path]--
+				data = "the branch's previous upload"
 			}
 			if _, err := io.WriteString(w, data); err != nil {
 				t.Error(err)
@@ -166,12 +183,6 @@ func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previ
 			result = h.serviceTokens
 		case strings.Contains(r.URL.Path, "/access/groups/"):
 			result = h.group
-		case strings.HasSuffix(r.URL.Path, "/deployments/failed-deployment") && r.Method == "DELETE":
-			if h.cleanupFail {
-				http.Error(w, "cleanup error", 500)
-				return
-			}
-			result = map[string]any{}
 		case strings.Contains(r.URL.Path, "/previews/"):
 			result = map[string]string{"id": "preview-id"}
 		default:
@@ -360,8 +371,8 @@ func TestPreviewAccessFailuresBeforeMutation(t *testing.T) {
 	}
 }
 
-func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
-	for _, kind := range []string{"anonymous HTML", "anonymous media", "anonymous feed", "anonymous Pagefind", "authorized wrong bytes", "no active URLs", "invalid cf output", "missing preview ID", "upload error", "cleanup error", "unexpected host", "authorized redirect"} {
+func TestPreviewFailureLeavesUploadAndSaysHowToRemoveIt(t *testing.T) {
+	for _, kind := range []string{"anonymous HTML", "anonymous media", "anonymous feed", "anonymous Pagefind", "authorized wrong bytes", "no active URLs", "invalid cf output", "missing preview ID", "upload error", "unexpected host", "authorized redirect"} {
 		t.Run(kind, func(t *testing.T) {
 			opts, m, workspace, h := previewFixture(t)
 			var stdout bytes.Buffer
@@ -389,9 +400,6 @@ func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
 				h.noPreviewID = true
 			case "upload error":
 				h.uploadFail = true
-			case "cleanup error":
-				h.leakPath = "/blog space/en/"
-				h.cleanupFail = true
 			}
 			err := uploadArtifact(opts, h.run(t, m), h.client)
 			var exit *ExitError
@@ -401,27 +409,31 @@ func TestPreviewFailureRemovesOnlyAttemptDeployment(t *testing.T) {
 			if stdout.Len() != 0 {
 				t.Fatalf("failed preview printed readiness: %s", stdout.String())
 			}
-			if kind == "cleanup error" && (!strings.Contains(err.Error(), "post-upload verification") || !strings.Contains(err.Error(), "remove failed preview")) {
-				t.Fatalf("lost primary/cleanup failure: %v", err)
-			}
 			if _, err := os.Stat(workspace); !os.IsNotExist(err) {
 				t.Fatalf("upload did not consume session: %v", err)
 			}
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			deleted := false
 			for _, r := range h.requests {
 				if strings.HasPrefix(r, "DELETE ") {
-					if !strings.HasSuffix(r, "/deployments/failed-deployment") {
-						t.Fatalf("deleted unrelated preview/history: %s", r)
-					}
-					deleted = true
+					t.Fatalf("deleted a preview: %s", r)
 				}
 			}
-			// Without a reported deployment ID there is nothing to identify,
-			// so a failed upload or unreadable result deletes nothing.
-			if reported := kind != "upload error" && kind != "invalid cf output"; deleted != reported {
-				t.Fatalf("cleanup attempted %t, want %t", deleted, reported)
+			// Without a reported upload, there is nothing to tell about; without
+			// URLs to check, nothing says what serves it.
+			reported := kind != "upload error" && kind != "invalid cf output"
+			checked := reported && kind != "no active URLs" && kind != "missing preview ID"
+			preview := "preview-id"
+			if kind == "missing preview ID" {
+				preview = "feature/diagram"
+			}
+			told := strings.Contains(err.Error(), "preview upload left in place: failed-deployment is the latest preview of branch feature/diagram") &&
+				strings.Contains(err.Error(), "run with a token that may delete previews: npx cf@"+m.Toolchain.CfVersion+" previews delete "+preview+" --worker example-worker")
+			if told != reported {
+				t.Fatalf("told how to remove the upload %t, want %t: %v", told, reported, err)
+			}
+			if served := strings.Contains(err.Error(), "which its branch URL serves"); served != checked {
+				t.Fatalf("said the branch URL serves the upload %t, want %t: %v", served, checked, err)
 			}
 		})
 	}
@@ -798,6 +810,109 @@ func TestPreviewReadinessIncludeAlternatives(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// A new upload takes a while to be served everywhere, so the checks retry a
+// host that answers HTTP 404 or still serves the branch's previous upload,
+// until the time to settle runs out. An anonymous request that Access does
+// not deny fails at once.
+func TestPreviewVerificationWaitsForTheUpload(t *testing.T) {
+	const script, entry = "/blog space/pagefind/pagefind.js", "/blog space/"
+	for _, c := range []struct {
+		name, path     string
+		pending, stale int
+		settle         time.Duration
+		leak           bool
+		wantFailure    string // empty when the preview succeeds
+	}{
+		{name: "not served yet", path: script, pending: 3, settle: time.Minute},
+		{name: "previous upload", path: script, stale: 2, settle: time.Minute},
+		{name: "previous redirect target", path: entry, stale: 2, settle: time.Minute},
+		{name: "never served", path: script, pending: 1000, settle: 50 * time.Millisecond, wantFailure: "authorized request failed: https://branch.example.com/blog%20space/pagefind/pagefind.js (HTTP 404)"},
+		{name: "anonymous request not denied", path: script, leak: true, settle: time.Minute, wantFailure: "anonymous request was not denied by Access"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			opts, m, _, h := previewFixture(t)
+			var stdout bytes.Buffer
+			opts.Stdout = &stdout
+			h.client.settle, h.client.retryDelay = c.settle, time.Millisecond
+			h.pending = map[string]int{c.path: c.pending}
+			h.stale = map[string]int{c.path: c.stale}
+			if c.leak {
+				h.leakPath = c.path
+			}
+			err := uploadArtifact(opts, h.run(t, m), h.client)
+			if c.wantFailure == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), c.wantFailure) {
+				t.Fatalf("verification error: %v", err)
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			requests := 0
+			for _, r := range h.requests {
+				if r == "GET branch.example.com"+(&url.URL{Path: c.path}).EscapedPath() {
+					requests++
+				}
+			}
+			switch {
+			case c.leak && requests != 1:
+				t.Fatalf("the leaking host was requested %d times, want once", requests)
+			case c.wantFailure == "" && requests != 2+c.pending+c.stale:
+				t.Fatalf("requests of the waiting host: %d, want an anonymous one and %d authorized", requests, 1+c.pending+c.stale)
+			case !c.leak && c.wantFailure != "" && requests < 3:
+				t.Fatalf("the never served host was requested %d times, want retries", requests)
+			}
+		})
+	}
+}
+
+func TestPreviewVerificationStopsWaitingWhenCanceled(t *testing.T) {
+	const path = "/blog space/pagefind/pagefind.js"
+	opts, m, _, h := previewFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Cancel once the host answers that it does not serve the upload yet, so
+	// verification is canceled while it waits to retry.
+	transport := h.client.http.Transport
+	h.client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		resp, err := transport.RoundTrip(r)
+		if err == nil && resp.StatusCode == http.StatusNotFound {
+			cancel()
+		}
+		return resp, err
+	})
+	h.client.ctx, h.client.settle, h.client.retryDelay = ctx, 2*time.Hour, time.Hour
+	h.pending = map[string]int{path: 1000}
+	err := uploadArtifact(opts, h.run(t, m), h.client)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "authorized request failed: https://branch.example.com/blog%20space/pagefind/pagefind.js (HTTP 404)") {
+		t.Fatalf("canceled verification: %v", err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestCloudflareClientWaitsForUploads(t *testing.T) {
+	c := newCloudflareClient(context.Background())
+	if c.settle <= 0 || c.retryDelay <= 0 || c.retryDelay > maxRetryDelay {
+		t.Fatalf("Cloudflare client does not wait for uploads: settle %s, first retry after %s", c.settle, c.retryDelay)
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"feature/diagram": "feature/diagram",
+		"it's $HOME":      `'it'\''s $HOME'`,
+		"":                "''",
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
 		}
 	}
 }

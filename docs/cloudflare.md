@@ -134,10 +134,17 @@ the Cloudflare API, so it needs the API token and all three Access secrets. It
 changes nothing, and its local `cf` dry run checks only the upload's
 arguments. A real preview enables the Worker's
 preview URLs, uploads, and checks that every preview host refuses anonymous
-requests and serves the site to the service token. It prints the preview URLs
-only after those checks pass; when they fail, it deletes the upload. A later
+requests and serves the site to the service token. Cloudflare takes a while to
+serve a new upload, so for up to two minutes it retries a host that does not
+serve it yet. It prints the preview URLs only after those checks pass. A later
 production deploy disables preview URLs again, and the next preview re-enables
 them after the same checks.
+
+When the checks fail, `cfgb preview` leaves the upload as the branch's latest
+preview, which the branch URL serves until the branch's next preview. If Access
+did not deny an anonymous request, the upload is public. The error prints the
+command that [removes the preview](#removing-a-preview); run it when the upload
+must not stay.
 
 A preview prints two kinds of URL:
 
@@ -149,4 +156,22 @@ Private preview of this upload: https://1a2b3c4d-my-blog.example.workers.dev/
 The branch URL stays the same and serves the branch's latest preview. The
 upload URL serves only this upload, and the next push gets another one.
 
-Previews of merged or deleted branches are not cleaned up automatically.
+Previews of merged or deleted branches are not cleaned up automatically;
+[remove them](#removing-a-preview) when they are no longer needed.
+
+### Removing a preview
+
+`cf previews delete` removes a branch's preview with all of its uploads; `cf`
+has no command that removes one upload. Deleting a preview needs a token with Workers Admin, Workers Scripts Write, or Individual Workers Editor or Admin
+for the site's Worker. Workers Editor can upload a preview but cannot delete
+one, so the preview upload token may be refused. Run the `cf` version that CFGB
+pins in `renderer/package.json`:
+
+```sh
+CLOUDFLARE_ACCOUNT_ID=<account ID> CLOUDFLARE_API_TOKEN=<token> \
+  npx cf@<version> previews delete <preview> --worker <worker>
+```
+
+A failed `cfgb preview` prints this command with the version, its preview ID
+and the Worker. `<preview>` can also be the branch name. The command asks for
+confirmation; `--force` skips it.
