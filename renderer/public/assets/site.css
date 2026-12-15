@@ -600,8 +600,8 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
   font-size: 0.78rem;
 }
 
-/* The main column takes the page's width beside the table of contents and
-   the side column, up to the measure. */
+/* The main column takes the page's width beside the side column, and beside
+   the table of contents on wide windows, up to the measure. */
 .frame {
   display: grid;
   grid-template-columns: minmax(0, var(--measure)) var(--rail);
@@ -944,7 +944,7 @@ html:has(.diagram-viewer[open]) { overflow: hidden; }
 .diagram-canvas pre.mermaid svg { width: 100%; height: 100%; max-width: none !important; }
 .diagram-message { margin: 0; padding: 0.5rem 0.8rem; font: 0.85rem var(--sans); }
 
-.page-narrow { max-width: var(--measure); }
+.page-narrow { max-width: 40rem; }
 .page-narrow h1 { font-family: var(--serif); font-weight: 560; }
 
 .search-box, .filters {
@@ -1004,16 +1004,16 @@ footer.site a { color: var(--muted); }
   .frame-article.frame-no-rail {
     grid-template-columns: var(--toc) minmax(0, var(--measure));
   }
-  /* A collapsed table of contents goes above the column, and an article
-     without one has no column for it. */
+  /* A collapsed table of contents, or none on an article, gives its column
+     and gap to the article, so the page and the side column stay in place. */
   .frame-article:has(.toc-desktop:not([open])),
   .frame-wide {
-    grid-template-columns: minmax(0, var(--measure)) var(--rail);
+    grid-template-columns: minmax(0, calc(var(--measure) + var(--toc) + 2.5rem)) var(--rail);
     row-gap: 0.75rem;
   }
   .frame-article.frame-no-rail:has(.toc-desktop:not([open])),
   .frame-wide.frame-no-rail {
-    grid-template-columns: minmax(0, var(--measure));
+    grid-template-columns: minmax(0, calc(var(--measure) + var(--toc) + 2.5rem));
   }
   .frame-article:has(.toc-desktop:not([open])) .toc-desktop {
     grid-column: 1;
