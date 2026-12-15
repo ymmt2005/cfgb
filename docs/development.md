@@ -20,14 +20,16 @@ rules for errors, files and tests.
 | Path | Contents |
 | --- | --- |
 | `cmd/cfgb/` | Commands and flags |
-| `internal/build/` | Build, deploy and preview |
+| `internal/build/` | Build, deploy, preview and the editor's deployment |
 | `internal/config/`, `internal/frontmatter/` | `cfgb.yaml` and article front matter |
 | `internal/hatena/` | Hatena Blog migration |
 | `internal/worker/` | The generated Worker |
+| `internal/editorbuild/` | The editor build that release binaries embed |
 | `renderer/` | The embedded Astro project; see [its README](../renderer/README.md) |
 | `editor/` | The [browser editor](editor.md) |
 | `schemas/` | JSON Schemas for editors |
 | `scripts/` | Link checking and release helpers |
+| `docker/` | The release container image |
 | `docs/releases/` | Release notes |
 
 ## Testing
@@ -39,14 +41,20 @@ go build ./...
 go vet ./...
 go tool staticcheck ./...
 go tool errcheck -blank -ignore 'fmt:a^' ./...
+test -z "$(gofmt -l .)"
 go test ./... -skip '^(TestExample(Corpus|StaticHost)|TestHatenaCorpus(Plan|Apply))$'
 ```
+
+The schema tests also check the example's settings, topics and link cards
+against the [schemas](configuration.md#editor-support) when cfgb-example is
+checked out beside this repository or named by `CFGB_EXAMPLE`.
 
 The renderer tests:
 
 ```sh
 npm --prefix renderer ci
 node --test renderer/tests/*.test.mjs
+node --test scripts/tests/release.test.mjs
 ```
 
 The browser tests run Playwright with Chromium:
@@ -82,6 +90,7 @@ checksum:
 
 ```sh
 aqua install
+node --test scripts/tests/check-links.test.mjs
 node scripts/check-links.mjs /path/to/dist/site https://example.invalid --config .github/lychee.toml
 ```
 
@@ -91,6 +100,7 @@ The [editor](editor.md) has its own tests. Its browser tests use the renderer's
 Playwright installation above:
 
 ```sh
+npm --prefix editor ci
 npm --prefix editor test
 npm --prefix editor run build:local
 CFGB_EXAMPLE=/path/to/cfgb-example node --test editor/tests/browser.mjs
@@ -112,7 +122,6 @@ workerd, the Workers runtime, with Access and GitHub answered by fakes, and
 check that `deploy-editor` stages it with every setting:
 
 ```sh
-npm --prefix editor ci
 bash scripts/editor-archive.sh
 node --test editor/tests/runtime.mjs
 CFGB_REQUIRE_EDITOR=1 go test ./internal/build -run '^TestDeployEditor'

@@ -56,9 +56,42 @@ language.
 
 ## Editor support
 
-`schemas/cfgb.schema.json` and `schemas/article.schema.json` describe
-`cfgb.yaml` and article front matter for editors that validate YAML with JSON
-Schema. CFGB itself does not need them.
+Text editors that check YAML and JSON against a JSON Schema can complete
+settings, describe them and mark mistakes as you type: Visual Studio Code with
+the Red Hat YAML extension does, for example. CFGB comes with schemas for
+`cfgb.yaml`, the topics file and link cards. They accept what CFGB accepts. A
+file can still fail the build for a reason a schema does not know, such as an
+unknown time zone. CFGB itself does not read them.
+
+Use the schemas of the CFGB release that builds the site. Replace `<tag>` in
+these URLs with it, such as `v0.13.0`, and update them with the release:
+
+| File | Schema |
+| --- | --- |
+| `cfgb.yaml` | `https://raw.githubusercontent.com/ymmt2005/cfgb/<tag>/schemas/cfgb.schema.json` |
+| `src/data/topics.yaml` | `https://raw.githubusercontent.com/ymmt2005/cfgb/<tag>/schemas/topics.schema.json` |
+| `src/data/linkcards/*.json` | `https://raw.githubusercontent.com/ymmt2005/cfgb/<tag>/schemas/linkcard.schema.json` |
+
+Name the schema of a YAML file in its first line:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ymmt2005/cfgb/<tag>/schemas/cfgb.schema.json
+schemaVersion: 1
+```
+
+For link cards, map the directory to the schema in the editor's settings. In
+Visual Studio Code, that is `.vscode/settings.json` in the repository:
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["/src/data/linkcards/*.json"],
+      "url": "https://raw.githubusercontent.com/ymmt2005/cfgb/<tag>/schemas/linkcard.schema.json"
+    }
+  ]
+}
+```
 
 ## Environment variables
 

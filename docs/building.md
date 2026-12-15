@@ -41,7 +41,7 @@ Publish `dist/site/`. To build and publish to GitHub Pages from a workflow, see
 
 ## Building in a container
 
-Releases from v0.8.2 are also published as container images for
+Releases are also published as container images for
 `linux/amd64` and `linux/arm64`, tagged with the release:
 `ghcr.io/ymmt2005/cfgb:<tag>`. An image holds CFGB, the tested Node.js and npm,
 Git, and the renderer's packages, so builds need no other installation and no

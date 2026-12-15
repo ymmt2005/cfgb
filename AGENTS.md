@@ -44,11 +44,11 @@ package or renderer directory inside this one.
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, schemas, user documentation, implementation tests and fixtures (Hatena migration corpus) and build/link-check tooling | `cmd/cfgb/`, `internal/`, `renderer/`, `editor/`, `schemas/`, `docs/`, `scripts/`|
 | [ymmt2005/cfgb-example](https://github.com/ymmt2005/cfgb-example)   | Synthetic publishable content/assets, settings, and the expected articles, sitemap and search queries CFGB's corpus tests compare; consumes CFGB to check generated HTML | `cfgb.yaml`, `src/content/`, `src/data/`, `tests/README.md`, `tests/expected/`, `tests/search/`, `examples/ymmt2005.dev.yaml` |
-| `ymmt2005/ymmt2005.dev` (intended content repository)               | Personal articles/assets/settings for `https://ymmt2005.dev`, using the same CLI as the example                                                              | Its own `cfgb.yaml` and content/data; the complete configuration example lives in `cfgb-example/examples/ymmt2005.dev.yaml`                                                            |
+| `ymmt2005/ymmt2005.dev` (personal content repository)               | Personal articles/assets/settings for `https://ymmt2005.dev`, using the same CLI as the example                                                              | Its own `cfgb.yaml` and content/data                                                            |
 
-The personal repository is a design target; do not assume it exists or is
-available. Inspect current sources and PRs before claiming
-that an Action, command or later-phase integration is implemented.
+The personal repository may not be checked out locally. Inspect current
+sources and PRs before claiming that an Action, command or integration is
+implemented.
 
 In a conventional local workspace these are sibling checkouts: `cfgb/`,
 `cfgb-example/`, and optionally `ymmt2005.dev/`. Locate the actual
@@ -199,7 +199,7 @@ For changes crossing repositories, keep ownership explicit:
   and update timestamps. Browsers format the UTC instant in the reader's timezone
   using the shared language date formatter; static/no-JavaScript fallback is UTC.
   Never change machine timestamps, archive links or archive membership when
-  localizing display text. `new` uses UTC for creation timestamps and group names.
+  localizing display text. The editor's **New article** uses UTC for the folder date and publication time.
 - Supported content languages come from the shared release catalog and match
   exactly, case sensitively, without a separate syntax gate. Use own-property
   membership for JavaScript catalogs, not inherited object properties. A

@@ -75,7 +75,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview, editor-settings, deploy-editor, import hatena inventory)")
+			return fmt.Errorf("cfgb: a command is required (implemented: version, build, deploy, preview, editor-settings, deploy-editor, import hatena)")
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
