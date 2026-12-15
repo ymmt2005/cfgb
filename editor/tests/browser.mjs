@@ -1120,6 +1120,13 @@ test("New article starts an article in a folder named after today and saves it",
     await page.goto(server.origin);
     await page.getByRole("button", { name: /^09-19-autumn/ }).click();
     await page.getByRole("textbox", { name: "Title" }).waitFor();
+    // Without Workers AI, the editor offers no lead suggestions.
+    assert.equal(await page.getByRole("button", { name: "Suggest a lead" }).isVisible(), false);
+    const lead = await fetch(server.origin + "/api/lead", {
+      method: "POST", headers: { Origin: server.origin, "Content-Type": "application/json" }, body: "{}",
+    });
+    assert.equal(lead.status, 404);
+    assert.deepEqual(await lead.json(), { error: "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to use Workers AI." });
     await page.getByRole("button", { name: "+ New article" }).click();
     const dialog = page.getByRole("dialog", { name: "New article" });
     const folder = dialog.getByRole("textbox", { name: "Folder" });
@@ -1161,6 +1168,108 @@ test("New article starts an article in a folder named after today and saves it",
     await review.waitFor({ state: "hidden" });
     const saved = await readFile(path.join(repo, "src/content/posts/2026/2026-12-15-hello/ja.md"), "utf8");
     assert.match(saved, /^---\ntitle: こんにちは\nslug: hello\npublishedAt: "2026-12-15T18:00:\d\d\+09:00"\nlead: 新しい記事です。\n---\n本文。\n$/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Suggest a lead asks Workers AI in the author's voice and uses the lead only when asked", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-lead-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const posts = path.join(repo, "src/content/posts");
+  const articles = {
+    "2026/2026-09-19-autumn/ja.md": "---\ntitle: 秋\nlead: 秋の記事です。\n---\n秋の本文。\n",
+    "2026/2026-10-01-winter/ja.md": "---\ntitle: 冬\nlead: 冬のリード。\n---\n古い冬の本文\n",
+    "2026/2026-10-01-winter/en.md": "---\ntitle: Winter\nlead: An English lead.\n---\nWinter\n",
+    "2026/2026-10-15-moved/ja.md": "---\ntitle: 移動\nlead: 移動したリード。\n---\n移動\n",
+    "2026/2026-11-01-untitled/ja.md": "---\ntitle: 無題\n---\nリードなし\n",
+    "2025/2025-05-01-spring/ja.md": "---\ntitle: 春\nlead: 春のリード。\n---\n春\n",
+  };
+  for (const [name, text] of Object.entries(articles)) {
+    await mkdir(path.join(posts, path.dirname(name)), { recursive: true });
+    await writeFile(path.join(posts, name), text);
+  }
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { ja: { label: "日本語" }, en: { label: "English" } },
+  });
+  // The model fails once, then suggests one lead after another.
+  const calls = [];
+  const answers = [new Error("3046: Request timeout"), " 提案その一。 ", "提案その二。", "提案その三。", "提案その四。"];
+  const ai = { run: async (model, input) => {
+    calls.push({ model, input });
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return { choices: [{ message: { content: answer }, finish_reason: "stop" }] };
+  } };
+  const server = await startLocalEditor({ repo, cfgb, port: 0, ai });
+  t.after(() => server.close());
+  // Only the editor's own JSON requests reach the model.
+  const foreign = await fetch(server.origin + "/api/lead", {
+    method: "POST", headers: { Origin: server.origin, "Content-Type": "text/plain" }, body: "{}",
+  });
+  assert.equal(foreign.status, 403);
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    await page.getByRole("textbox", { name: "Title" }).waitFor();
+    // An article moved away after the page list loaded is one example fewer.
+    await rm(path.join(posts, "2026/2026-10-15-moved"), { recursive: true });
+    const suggest = page.getByRole("button", { name: "Suggest a lead" });
+    await suggest.click();
+    await page.locator("#status").getByText("Workers AI could not suggest a lead: 3046: Request timeout").waitFor();
+    assert.equal(await page.locator("#lead-suggestion").isVisible(), false);
+
+    await suggest.click();
+    const box = page.locator("#lead-suggestion");
+    const suggestion = page.locator("#lead-suggestion-text");
+    await suggestion.getByText("提案その一。").waitFor();
+    // Nothing changes until the author uses the suggestion.
+    const lead = page.getByRole("textbox", { name: "Lead" });
+    assert.equal(await lead.inputValue(), "秋の記事です。");
+    await page.waitForFunction(() => document.activeElement?.id === "lead-use");
+    const [{ model, input }] = calls.slice(-1);
+    assert.equal(model, "@cf/deepseek-ai/deepseek-v4.1-flash-1214");
+    assert.equal(input.reasoning_effort, "low");
+    const [system, user] = input.messages.map(({ content }) => content);
+    // The examples are the newest other Japanese articles' leads.
+    assert.deepEqual([...system.matchAll(/<lead>(.*?)<\/lead>/g)].map(([, text]) => text), ["冬のリード。", "春のリード。"]);
+    assert.match(system, /日本語 \(ja\)/);
+    assert.match(system, /文体/);
+    assert.equal(user, "Title: 秋\n\n<article>\n秋の本文。\n</article>");
+
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    assert.equal(await box.isVisible(), false);
+    assert.equal(await lead.inputValue(), "秋の記事です。");
+    assert.equal(await page.locator("#yaml").inputValue(), "title: 秋\nlead: 秋の記事です。\n");
+
+    // A suggestion can replace only a lead the form can show.
+    await suggest.click();
+    await suggestion.getByText("提案その二。").waitFor();
+    await page.locator("#metadata summary").click();
+    const yaml = page.getByLabel("Front matter YAML");
+    await yaml.fill("title: 秋\nlead: [途中");
+    assert.equal(await page.getByRole("button", { name: "Use it" }).isDisabled(), true);
+    assert.equal(await box.isVisible(), true);
+    await yaml.fill("title: 秋\nlead: 秋の記事です。\n");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await suggestion.getByText("提案その三。").waitFor();
+    await page.getByRole("button", { name: "Use it" }).click();
+    assert.equal(await lead.inputValue(), "提案その三。");
+    assert.equal(await box.isVisible(), false);
+    assert.equal(await yaml.inputValue(), "title: 秋\nlead: 提案その三。\n");
+
+    // Opening another page closes a suggestion, and the examples it read are
+    // read again from the checkout when that page opens.
+    await suggest.click();
+    await suggestion.getByText("提案その四。").waitFor();
+    await writeFile(path.join(posts, "2026/2026-10-01-winter/ja.md"), "---\ntitle: 冬\nlead: 冬のリード。\n---\n新しい冬の本文\n");
+    await page.getByRole("button", { name: /^10-01-winter/ }).click();
+    await page.locator("#milkdown .ProseMirror").getByText("新しい冬の本文").waitFor();
+    assert.equal(await box.isVisible(), false);
+    assert.equal(calls.length, 5);
   } finally {
     await browser.close();
   }

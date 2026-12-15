@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
 import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
+import { leadReply } from "./ai.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -82,11 +83,18 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       }
       if (!["GET", "POST"].includes(request.method)) return reply({ error: "Method not allowed." }, 405);
       if (request.method === "POST" && request.headers.get("Origin") !== url.origin)
-        return reply({ error: "Save requests must come from this editor." }, 403);
+        return reply({ error: "Requests must come from this editor." }, 403);
       try {
         // cfgb deploy-editor sets CFGB_SITE from cfgb.yaml.
         const site = siteSettings(env.CFGB_SITE);
         const base = env.CFGB_BASE_BRANCH || "main";
+        if (request.method === "POST" && url.pathname === "/api/lead") {
+          if (!env.AI) return reply({ error: "This editor has no Workers AI binding." }, 404);
+          const data = await request.json().catch(() => undefined);
+          if (data === undefined) return reply({ error: "Provide a JSON request." }, 400);
+          const { status, body } = await leadReply(env.AI, data, site.locales);
+          return reply(body, status);
+        }
         const repo = await connect(env);
         if (request.method === "GET" && url.pathname === "/api/session") {
           // Without a draft, start from the publication branch. The first save
@@ -111,7 +119,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
             cachedFacts(site, facts, FACTS, (path) => tree.get(path).sha, repo.texts));
           const files = pages.concat(topicsEntry(tree, site));
           const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
-          return reply({ index, base, branch, head, files, drafts });
+          return reply({ index, base, branch, head, files, drafts, ai: Boolean(env.AI) });
         }
         if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
           const path = url.searchParams.get("path");

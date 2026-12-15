@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetResponse, contentPath, readText } from "../src/content.mjs";
 import { factsFromTexts, siteIndex, siteSettings } from "../src/site-index.mjs";
 import { LocalError, localFiles } from "./files.mjs";
+import { leadReply, workersAI } from "../src/ai.mjs";
 
 const host = "127.0.0.1";
 const builtAssets = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -53,7 +54,9 @@ function editorSettings(cfgb, repo, config) {
   });
 }
 
-export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 5173 }) {
+// ai is Workers AI, as workersAI returns; without it, the editor offers no
+// writing aids.
+export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 5173, ai }) {
   try {
     for (const page of PAGES.values()) {
       if (!(await stat(path.join(builtAssets, page))).isFile())
@@ -86,7 +89,7 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
         const list = await files.list();
         const pages = list.filter(({ kind }) => kind === "article" || kind === "prose");
         const index = await siteIndex(site, pages, await files.linkcards(), factsFromTexts(site, files.texts));
-        return json({ mode: "local", branch: "Local checkout", index, files: list });
+        return json({ mode: "local", branch: "Local checkout", index, files: list, ai: Boolean(ai) });
       }
       if (url.pathname === "/api/file" || url.pathname === "/api/asset") {
         const relative = url.searchParams.get("path");
@@ -99,19 +102,22 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
       }
       return serveAsset(url.pathname, builtAssets);
     }
-    if (request.method === "POST" && url.pathname === "/api/save") {
+    if (request.method === "POST" && ["/api/save", "/api/lead"].includes(url.pathname)) {
       if (request.headers.origin !== origin ||
           request.headers["content-type"]?.split(";")[0] !== "application/json")
-        return json({ error: "Save requests must come from this editor." }, 403);
+        return json({ error: "Requests must come from this editor." }, 403);
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       let data;
       try {
         data = JSON.parse(Buffer.concat(chunks));
       } catch {
-        return json({ error: "Provide a JSON save request." }, 400);
+        return json({ error: "Provide a JSON request." }, 400);
       }
-      return json({ revisions: await files.save(data?.changes) });
+      if (url.pathname === "/api/save") return json({ revisions: await files.save(data?.changes) });
+      if (!ai) return json({ error: "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to use Workers AI." }, 404);
+      const { status, body } = await leadReply(ai, data, site.locales);
+      return json(body, status);
     }
     return json({ error: "Not found." }, 404);
   }
@@ -158,10 +164,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } });
     if (!values.repo || !/^\d+$/.test(values.port) || Number(values.port) > 65535)
       throw new Error("Usage: npm run local -- --repo DIR [--cfgb PATH] [--config FILE] [--port PORT]");
+    // The writing aids use Workers AI with the same variables as cfgb deploy-editor.
+    const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
     const { origin } = await startLocalEditor({
       repo: values.repo, cfgb: values.cfgb, config: values.config, port: Number(values.port),
+      ai: token && account ? workersAI(account, token) : undefined,
     });
     console.log(`CFGB Editor is listening at ${origin}/`);
+    if (!token || !account) console.log("Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to suggest leads with Workers AI.");
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

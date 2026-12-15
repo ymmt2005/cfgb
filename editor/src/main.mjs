@@ -16,6 +16,7 @@ import { editorPreviewName, previewChannel, previewWindowName } from "./preview-
 import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { contentFile } from "./content.mjs";
+import { LEAD_EXAMPLES, LEAD_LENGTH } from "./ai.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
@@ -202,6 +203,7 @@ async function open(lang, { remember = true } = {}) {
   newTranslationTemplate = !existing && isArticle() ? "---\n---\n" : undefined;
   const opened = text || newTranslationTemplate || "";
   await dispose();
+  $("lead-suggestion").hidden = true;
   locale = lang;
   initial = splitArticle(opened, isArticle());
   if (initial.incomplete) sourceMode = true;
@@ -303,6 +305,9 @@ function drawFields({ keep } = {}) {
     item.append(remove);
     return item;
   }));
+  $("lead-suggest").hidden = !session.ai;
+  // A suggestion can replace only a lead the form can show.
+  $("lead-suggest").disabled = $("lead-use").disabled = $("lead-field").disabled;
   $("fields-note").textContent = !fields ? "The editor cannot read the front matter; edit it as YAML."
     : unreadable.length ? `Edit ${unreadable.join(", ")} in the front matter YAML.` : "";
   $("heading-note").textContent = fields?.title === null ? "Edit the title in the front matter YAML." : "";
@@ -318,9 +323,53 @@ function countLead() {
   const text = $("lead-field").value.trim();
   const characters = /^(?:ja|zh)\b/.test(locale);
   const count = characters ? [...text.replace(/\s+/g, "")].length : text ? text.split(/\s+/).length : 0;
-  const advice = { ja: "about 160–320 reads well", en: "about 50–100 reads well" }[locale];
+  const length = Object.hasOwn(LEAD_LENGTH, locale) ? LEAD_LENGTH[locale] : undefined;
+  const advice = length && `about ${length.from}–${length.to} reads well`;
   $("lead-count").textContent = `${count} ${characters ? "characters" : "words"}${advice ? ` · ${advice}` : ""}`;
 }
+
+// The leads of the newest other articles in this language, up to
+// LEAD_EXAMPLES, which show the model how the author writes leads.
+async function exampleLeads() {
+  const others = session.files
+    .filter(({ path, kind }) => kind === "article" && localeOf(path) === locale && groupPath(path) !== group)
+    .map(({ path }) => path).sort().reverse();
+  // Articles without a lead do not count, so read a few more than needed. The
+  // texts are not kept as the articles' bases, which load() reads when the
+  // author opens them. An article that cannot be read, such as one removed
+  // from the checkout, is only one example fewer.
+  const texts = await Promise.all(others.slice(0, LEAD_EXAMPLES * 3).map((path) =>
+    changes.get(path)?.content ?? originals.get(path) ??
+      readFile(path, session.head).then(({ text }) => text, () => undefined)));
+  return texts.flatMap((text) => {
+    const lead = text === undefined ? undefined : readFields(splitArticle(text, true).yaml ?? "")?.lead;
+    return lead?.trim() ? [lead.trim()] : [];
+  }).slice(0, LEAD_EXAMPLES);
+}
+
+// Asks Workers AI for a lead for the open article, and shows it to use or
+// dismiss.
+async function suggestLead() {
+  capture();
+  const { body } = splitArticle(editedText(), true);
+  const title = readFields($("yaml").value)?.title ?? "";
+  const { lead } = await api("lead", { language: locale, title, article: body, examples: await exampleLeads() });
+  $("lead-suggestion-text").textContent = lead;
+  $("lead-suggestion").hidden = false;
+}
+for (const id of ["lead-suggest", "lead-retry"]) {
+  $(id).onclick = () => run(suggestLead, { message: "Suggesting a lead…", control: $(id) })
+    .then(() => { if (!$("lead-suggestion").hidden) $("lead-use").focus(); });
+}
+$("lead-use").onclick = () => {
+  changeField("lead", $("lead-suggestion-text").textContent);
+  $("lead-suggestion").hidden = true;
+  $("lead-field").focus();
+};
+$("lead-dismiss").onclick = () => {
+  $("lead-suggestion").hidden = true;
+  $("lead-field").focus();
+};
 
 function changeField(key, value, { keep } = {}) {
   try {

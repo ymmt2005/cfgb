@@ -77,7 +77,7 @@ func editorArchive(t *testing.T, env map[string]any) []byte {
 
 // releaseEnv is the editor's bindings, as cloudflare.config.ts declares them.
 func releaseEnv() map[string]any {
-	env := map[string]any{"ASSETS": map[string]any{"type": "assets"}, editorSecret: map[string]any{"type": "secret"}}
+	env := map[string]any{"ASSETS": map[string]any{"type": "assets"}, editorSecret: map[string]any{"type": "secret"}, "AI": map[string]any{"type": "ai"}}
 	for _, name := range []string{"CFGB_ACCESS_ISSUER", "CFGB_ACCESS_AUD", "CFGB_REPOSITORY", "CFGB_BASE_BRANCH", "CFGB_APP_ID", "CFGB_INSTALLATION_ID", "CFGB_SITE"} {
 		env[name] = map[string]any{"type": "text", "value": "placeholder"}
 	}
@@ -338,7 +338,7 @@ func TestDeployEditorFirstDeploymentNeedsTheKey(t *testing.T) {
 		site["linkcardsDir"] != "src/data/linkcards" || site["baseUrl"] != "https://example.invalid" || site["cfgbVersion"] != version.Version {
 		t.Fatalf("CFGB_SITE = %v", site)
 	}
-	if worker.Env[editorSecret]["type"] != "secret" || worker.Env["ASSETS"]["type"] != "assets" {
+	if worker.Env[editorSecret]["type"] != "secret" || worker.Env["ASSETS"]["type"] != "assets" || worker.Env["AI"]["type"] != "ai" {
 		t.Fatalf("staged bindings = %v", worker.Env)
 	}
 	if !strings.Contains(out.String(), "as it is not deployed") || !strings.HasSuffix(out.String(), "deployed editor cfgb-editor to https://edit.example.invalid/\n") {

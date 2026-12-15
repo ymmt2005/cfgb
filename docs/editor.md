@@ -43,7 +43,8 @@ has the **Draft** menu and **Open draft PR**.
 8. **Settings.** The rest of the article's
    [front matter](writing.md#articles): its lead, with its length in words,
    or in characters for Japanese and Chinese, and the length the
-   [writing guide](writing.md#the-lead) suggests; its URL slug, publication
+   [writing guide](writing.md#the-lead) suggests, and
+   [**Suggest a lead**](#lead-suggestions); its URL slug, publication
    and update times, topics, social image and old URLs. **Now** sets a time to
    the current time in your time zone. **Front matter YAML** at the bottom
    shows the YAML itself, for anything the form does not cover.
@@ -81,6 +82,26 @@ writes the time once it is complete; without an offset, it takes your
 browser's offset on that date. When an entry is written in a form the
 settings cannot show, such as a list where text belongs, the setting is
 disabled; edit it in the front matter YAML.
+
+### Lead suggestions
+
+**Suggest a lead** asks Cloudflare Workers AI to write a lead for the open
+article, in its language and in your voice. It sends Workers AI the article's
+title and Markdown, with the leads of up to four other articles in the same
+language as examples of how you write them. These come from the last article
+folders in name order, as the page list shows them, so a folder named for its
+creation date counts by that date, not by its publication time. The
+suggestion appears under the field: **Use it** replaces the lead, **Try again**
+asks for another and **Dismiss** keeps your lead. Nothing changes until you
+use a suggestion; edit it like any lead before saving.
+
+The editor uses DeepSeek V4.1 Flash
+(`@cf/deepseek-ai/deepseek-v4.1-flash-1214`) at low reasoning effort, which
+answers in a few seconds. Workers AI bills the Cloudflare account the editor
+uses; this model needs the Workers Paid plan or prepaid AI Gateway credits.
+See [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+The deployed editor uses its Worker's AI binding. The local editor offers the
+button only when it has an [API token](#workers-ai-in-the-local-editor).
 
 ### Topics
 
@@ -149,6 +170,19 @@ Restart the editor after changing `cfgb.yaml`. The pages' URLs and the link
 cards are read from the checkout each time the editor loads, so new articles
 and slugs need no restart.
 
+### Workers AI in the local editor
+
+To [suggest leads](#lead-suggestions) locally, start the editor with a
+Cloudflare API token that may use Workers AI, such as one from the **Workers
+AI** token template, and the account to bill:
+
+```sh
+export CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account ID>
+npm --prefix editor run local -- --repo /path/to/blog --cfgb /tmp/cfgb
+```
+
+Without both variables, the editor works without lead suggestions.
+
 ## Drafts on Cloudflare
 
 Opening the deployed editor starts a new draft from the production branch. The
@@ -189,6 +223,9 @@ You need:
   with Zone → Workers Routes → Edit for the editor's zone. The first deploy
   creates the editor's Worker and its custom domain, so it needs Workers →
   Admin.
+
+The editor's Worker has a Workers AI binding for
+[lead suggestions](#lead-suggestions), billed to the account it runs on.
 
 To list the URLs, the Worker reads the front matter of every article it has
 not read since it started. On the Workers Free plan, which allows 10 ms of CPU

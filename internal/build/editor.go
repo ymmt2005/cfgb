@@ -379,13 +379,14 @@ func writeEditorOutput(archive []byte, upload string, cfg *config.File, account 
 		values[setting.name] = setting.value
 		env[setting.name] = map[string]string{"type": "text", "value": setting.value}
 	}
-	// Every text setting of the editor's build must come from cfgb.yaml.
+	// Every text setting of the editor's build must come from cfgb.yaml. The
+	// static assets, the App's key and Workers AI need no value.
 	for name, binding := range env {
 		if _, ok := values[name]; ok {
 			continue
 		}
 		fields, _ := binding.(map[string]any)
-		if kind := fields["type"]; kind != "assets" && kind != "secret" {
+		if kind := fields["type"]; kind != "assets" && kind != "secret" && kind != "ai" {
 			return &ExitError{Code: 3, Err: fmt.Errorf("the embedded editor has a setting %s that cfgb deploy-editor does not set", name)}
 		}
 	}

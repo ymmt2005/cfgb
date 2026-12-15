@@ -76,7 +76,12 @@
 #fields > label, .field-label, fieldset legend, .lead label { font-weight: 600; font-size: .93rem; }
 .lead { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .45rem; }
 #lead-count { font-size: .8rem; color: var(--muted); text-align: end; }
-#lead-field, .lead .hint { grid-column: 1 / -1; }
+#lead-field, .lead .hint, .lead .suggest, .lead .suggestion { grid-column: 1 / -1; }
+.lead .suggest { justify-self: start; min-height: 2rem; font-size: .88rem; color: var(--accent-hover); border-color: var(--accent-line); }
+.lead .suggest:hover:enabled { background: var(--accent-soft); }
+.suggestion { padding: .7rem .8rem; border: 1px dashed var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); }
+.suggestion p { margin: 0 0 .65rem; font-family: var(--serif); line-height: 1.55; overflow-wrap: anywhere; }
+.suggestion .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 #lead-field { width: 100%; min-height: 6.5rem; field-sizing: content; resize: vertical; padding: .55rem .7rem; border: 1px solid var(--line-strong); border-radius: var(--radius); font-family: var(--serif); font-size: 1rem; line-height: 1.55; }
 #lead-field:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgb(31 92 74 / 16%); }
 #fields > label, #fields > fieldset, #fields > .topics, #fields > .aliases { margin-top: .9rem; }
