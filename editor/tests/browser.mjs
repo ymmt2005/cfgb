@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
+import { crc32, deflateSync } from "node:zlib";
 import { json } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -650,7 +651,8 @@ test("the settings form and the title and lead rewrite only their front matter f
     await page.getByText("This page has no settings.").waitFor();
     assert.equal(await page.locator("#heading").isHidden(), true);
     const prose = page.locator(".ProseMirror");
-    for (const button of await page.locator(".toolbar [data-format]").all()) {
+    const formatting = page.getByRole("toolbar", { name: "Formatting" });
+    for (const button of await formatting.locator("[data-format]:not([data-format=undo], [data-format=redo])").all()) {
       // A new paragraph after the first, which stays a plain paragraph.
       await prose.getByText("Home text").click();
       await page.keyboard.press("End");
@@ -662,6 +664,12 @@ test("the settings form and the title and lead rewrite only their front matter f
       await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML !== html, before, { timeout: 5000 })
         .catch(async (error) => { throw new Error(`${await button.textContent()} changed nothing: ${await prose.innerHTML()}`, { cause: error }); });
     }
+    // Undo takes back the last format, and Redo makes it again.
+    const last = await prose.innerHTML();
+    await formatting.getByRole("button", { name: "Undo" }).click();
+    await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML !== html, last);
+    await formatting.getByRole("button", { name: "Redo" }).click();
+    await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML === html, last);
 
     await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByRole("button", { name: "Markdown source" }).click();
@@ -1155,6 +1163,486 @@ test("an image deleted from the page after adding it is neither reviewed nor sav
     const markdown = await readFile(path.join(directory, "en.md"), "utf8");
     assert.match(markdown, /Text edited\n+!\[\]\(<?\.\/assets\/[^\n]+\)\n$/);
     assert.ok(markdown.includes(saved[0].slice(0, 36)), markdown);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the rich-text editor links, inserts blocks, finds and replaces, and captions and resizes images", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-rich-text-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const posts = path.join(repo, "src/content/posts/2026");
+  const article = path.join(posts, "2026-09-19-autumn/en.md");
+  await mkdir(path.dirname(article), { recursive: true });
+  await mkdir(path.join(posts, "2026-09-20-winter"), { recursive: true });
+  await writeFile(article, "---\ntitle: Autumn\n---\nLeaves fall in autumn. Leaves are red.\n\n```go\nfmt.Println(\"hi\")\n```\n\nThe end.\n");
+  await writeFile(path.join(posts, "2026-09-20-winter/en.md"), "---\ntitle: Winter\nslug: winter\n---\nSnow.\n");
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    const prose = page.locator("#milkdown .ProseMirror");
+    await prose.getByText("The end.").waitFor();
+    // Words of the text and the code, each block apart.
+    await page.getByText("10 words").waitFor();
+
+    // The handle beside a block inserts a block below it.
+    const end = await prose.getByText("The end.").boundingBox();
+    await page.mouse.move(end.x + 40, end.y + end.height / 2, { steps: 5 });
+    const insert = page.getByRole("button", { name: "Insert a block below" });
+    await page.waitForFunction(({ top, bottom }) => {
+      const handle = document.querySelector(".block-handle[data-show=true]")?.getBoundingClientRect();
+      return handle && handle.top < bottom && handle.bottom > top;
+    }, { top: end.y, bottom: end.y + end.height });
+    await insert.click();
+    await page.keyboard.type("div");
+    await page.keyboard.press("Enter");
+    await prose.locator("hr").waitFor();
+
+    // Ctrl+K links the selected word, suggesting the site's other articles.
+    // Select a text in the editor, as the reader would by dragging over it.
+    const select = (text) => prose.evaluate((root, text) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const at = walker.currentNode.data.indexOf(text);
+        if (at < 0) continue;
+        root.focus();
+        getSelection().setBaseAndExtent(walker.currentNode, at, walker.currentNode, at + text.length);
+        return;
+      }
+      throw new Error(`No text ${text}`);
+    }, text);
+    await select("Leaves");
+    const bubble = page.getByRole("toolbar", { name: "Selected text" });
+    await bubble.getByRole("button", { name: "Bold" }).waitFor();
+    await page.keyboard.press("Control+k");
+    const linkForm = page.getByRole("form", { name: "Link" });
+    const address = linkForm.getByLabel("Link to");
+    await address.waitFor();
+    assert.deepEqual(await page.locator("#link-pages option").evaluateAll((options) => options.map(({ value, label }) => [value, label])),
+      [["../2026-09-20-winter/en.md", "/en/posts/winter/"]]);
+    await address.fill("../2026-09-20-winter/en.md");
+    await address.press("Enter");
+    await prose.getByRole("link", { name: "Leaves" }).waitFor();
+    // At the link, the bubble shows its address.
+    await prose.getByRole("link", { name: "Leaves" }).click();
+    await bubble.getByText("../2026-09-20-winter/en.md").waitFor();
+    // Pasting an address over selected text links it.
+    await select("red");
+    // The editor reads the selection before the paste.
+    await bubble.getByRole("button", { name: "Link" }).waitFor();
+    await prose.evaluate((target) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "https://example.org/red");
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await prose.getByRole("link", { name: "red" }).waitFor();
+
+    // A code block's language is a field above it.
+    const language = prose.getByRole("combobox", { name: "Code language" });
+    assert.equal(await language.inputValue(), "go");
+    assert.equal(await page.locator("#code-languages option[value=python]").count(), 1);
+    await language.fill("python");
+    await language.press("Enter");
+    // The block is drawn again with its new language.
+    await page.waitForFunction(() => document.querySelector(".code-language").value === "python" &&
+      document.activeElement === document.querySelector(".ProseMirror"));
+
+    // The slash menu inserts a block in an empty paragraph.
+    await prose.getByText("The end.").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" Run ");
+    await page.keyboard.type("`make`");
+    await prose.locator("code", { hasText: "make" }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/warn");
+    const menu = page.getByRole("listbox", { name: "Insert" });
+    assert.deepEqual(await menu.getByRole("option").allTextContents(), ["Warning alert"]);
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("Careful.");
+    await prose.locator("blockquote.alert-warning", { hasText: "Careful." }).waitFor();
+    await prose.getByText("The end.").click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.type("/tab");
+    await page.keyboard.press("Enter");
+    const tableTools = page.getByRole("toolbar", { name: "Table" });
+    await tableTools.waitFor();
+    await page.keyboard.insertText("Name");
+    await tableTools.getByRole("button", { name: "Column right" }).click();
+    await tableTools.getByRole("button", { name: "Align center" }).click();
+    await page.keyboard.press("Tab");
+    await page.keyboard.insertText("Value");
+
+    // Find and replace highlights every match and replaces them.
+    await page.keyboard.press("Control+f");
+    const find = page.getByRole("search", { name: "Find and replace" });
+    await find.getByLabel("Find", { exact: true }).fill("leaves");
+    await find.getByText("2 found").waitFor();
+    assert.equal(await prose.locator(".find-match").count(), 2);
+    await find.getByLabel("Find", { exact: true }).press("Enter");
+    await find.getByText("1 of 2").waitFor();
+    await find.getByLabel("Replace with").fill("Trees");
+    await find.getByRole("button", { name: "Replace all" }).click();
+    await find.getByText("Replaced 2").waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await find.isVisible(), false);
+    assert.equal(await prose.locator(".find-match").count(), 0);
+
+    // A pasted image goes after the cursor's paragraph. Its panel sets its
+    // alt text and caption and resizes it. The page escapes the parentheses
+    // in the name of the image's file.
+    await prose.getByText("fall in autumn").click();
+    await prose.evaluate(async (target) => {
+      const canvas = new OffscreenCanvas(40, 20);
+      canvas.getContext("2d").fillRect(0, 0, 40, 20);
+      const data = new DataTransfer();
+      data.items.add(new File([await canvas.convertToBlob({ type: "image/png" })], "photo (1).png", { type: "image/png" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    const image = prose.locator("img[src^='blob:']");
+    await image.click();
+    const panel = page.getByRole("group", { name: "Image" });
+    await panel.getByText("of 40 × 20 px").waitFor();
+    await panel.getByLabel("Alt text").fill("A dark box");
+    await panel.getByLabel("Alt text").press("Tab");
+    await panel.getByLabel("Caption").fill("The box");
+    await panel.getByLabel("Caption").press("Tab");
+    await prose.locator("p.figure .caption", { hasText: "The box" }).waitFor();
+    await panel.getByLabel("Width").fill("20");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await panel.getByText("of 20 × 10 px").waitFor();
+    await page.getByText("Resized photo (1).png to 20 pixels wide.").waitFor();
+
+    // The Markdown source counts the same text, and has its own find.
+    const length = await page.locator("#body-count").textContent();
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    const source = page.locator(".cm-content");
+    await source.waitFor();
+    assert.equal(await page.locator("#body-count").textContent(), length);
+    await source.click();
+    await page.keyboard.press("Control+f");
+    await find.getByLabel("Find", { exact: true }).fill("Trees");
+    await find.getByText("2 found").waitFor();
+    await find.getByLabel("Find", { exact: true }).press("Enter");
+    await find.getByText("1 of 2").waitFor();
+    await find.getByLabel("Replace with").fill("Woods");
+    await find.getByRole("button", { name: "Replace all" }).click();
+    await find.getByText("Replaced 2").waitFor();
+    await page.keyboard.press("Escape");
+    // An image added with the cursor in the front matter goes at the end.
+    await source.press("Control+Home");
+    await source.evaluate((target) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'], "dot.svg", { type: "image/svg+xml" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await page.getByText("Added dot.svg to this draft.").waitFor();
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 2 images");
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await review.waitFor({ state: "hidden" });
+    const files = await readdir(path.join(path.dirname(article), "assets"));
+    const saved = files.find((name) => name.endsWith("photo (1).png"));
+    const dot = files.find((name) => name.endsWith("dot.svg"));
+    assert.equal(files.length, 2);
+    assert.match(saved, /^[\w-]{36}-photo \(1\)\.png$/);
+    const png = await readFile(path.join(path.dirname(article), "assets", saved));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [20, 10]);
+    assert.equal(await readFile(article, "utf8"), [
+      "---", "title: Autumn", "---",
+      "[Woods](../2026-09-20-winter/en.md) fall in autumn. Woods are [red](https://example.org/red).",
+      "",
+      `![A dark box](./assets/${saved.replaceAll(" ", "%20").replace(/[()]/g, "\\$&")} "The box")`,
+      "",
+      "```python", 'fmt.Println("hi")', "```",
+      "",
+      "| Name | Value |    |    |", "| :--: | :---- | :- | :- |", "|      |       |    |    |", "|      |       |    |    |",
+      "",
+      "The end. Run `make`",
+      "",
+      "> [!WARNING]", ">", "> Careful.",
+      "",
+      "***",
+      "",
+      `![](<./assets/${dot}>)`,
+      "",
+    ].join("\n"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// A PNG image of a size, filled with black.
+function png(width, height) {
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width + 1) * height);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("the rich-text editor leaves the rest of the page as it is when adding blocks and images", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-rich-text-places-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const posts = path.join(repo, "src/content/posts/2026");
+  const article = path.join(posts, "2026-09-19-autumn/en.md");
+  await mkdir(path.join(path.dirname(article), "assets"), { recursive: true });
+  await writeFile(path.join(path.dirname(article), "assets/a.png"), png(8, 4));
+  await writeFile(path.join(path.dirname(article), "assets/b.png"), png(6, 4));
+  await writeFile(path.join(path.dirname(article), "assets/tall.png"), png(300, 3000));
+  await writeFile(article, [
+    "---", "title: Autumn", "---",
+    "Intro.", "", "![A](./assets/a.png)", "", "![B](./assets/b.png)", "",
+    "Keep these words here.", "",
+    "- first", "- second", "",
+    "| Name |", "| ---- |", "| Cell |", "",
+    "```", "alpha", "", "beta", "```", "",
+    "![Tall](./assets/tall.png)", "",
+    "## Head", "After head.", "",
+  ].join("\n"));
+  // Pages that a relative Markdown link does not reach.
+  await mkdir(path.join(repo, "src/content/home"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/home/en.md"), "Home.\n");
+  await mkdir(path.join(repo, "src/content/pages/about"), { recursive: true });
+  await writeFile(path.join(repo, "src/content/pages/about/en.md"), "About.\n");
+  // Folder names with characters that a link's URL escapes.
+  for (const [folder, slug] of [["2026-09-20-50%off", "sale"], ["2026-09-21-c#notes", "notes"]]) {
+    await mkdir(path.join(posts, folder), { recursive: true });
+    await writeFile(path.join(posts, folder, "en.md"), `---\ntitle: Other\nslug: ${slug}\n---\nText.\n`);
+  }
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    const prose = page.locator("#milkdown .ProseMirror");
+    await prose.getByText("Keep these words here.").waitFor();
+    const menu = page.getByRole("listbox", { name: "Insert" });
+
+    // Link suggestions are the articles, escaping the characters that end a
+    // URL's path.
+    await prose.getByText("Intro.").click();
+    await page.keyboard.press("Control+k");
+    const linkForm = page.getByRole("form", { name: "Link" });
+    await linkForm.waitFor();
+    assert.deepEqual(await page.locator("#link-pages option").evaluateAll((options) => options.map(({ value }) => value)),
+      ["../2026-09-20-50%25off/en.md", "../2026-09-21-c%23notes/en.md"]);
+    await page.keyboard.press("Escape");
+    await linkForm.waitFor({ state: "hidden" });
+    // An edit to the page closes the link editor, whose text it moves.
+    await page.keyboard.press("Control+k");
+    await linkForm.waitFor();
+    await prose.getByText("Intro.").click();
+    await page.keyboard.press("Home");
+    await page.keyboard.insertText("x");
+    await linkForm.waitFor({ state: "hidden" });
+    await page.keyboard.press("Backspace");
+
+    // A slash after an image in its paragraph is text, not the slash menu.
+    const imageA = prose.locator("img[alt=A]");
+    await imageA.click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("/");
+    assert.equal(await menu.isVisible(), false);
+    await page.keyboard.press("Backspace");
+    assert.equal(await prose.locator(".image-node img").count(), 3);
+
+    // + beside a list item adds an item below it.
+    const first = await prose.getByText("first").boundingBox();
+    await page.mouse.move(first.x + 20, first.y + first.height / 2, { steps: 5 });
+    await page.waitForFunction(({ top, bottom }) => {
+      const handle = document.querySelector(".block-handle[data-show=true]")?.getBoundingClientRect();
+      return handle && handle.top < bottom && handle.bottom > top;
+    }, { top: first.y, bottom: first.y + first.height });
+    await page.getByRole("button", { name: "Insert a block below" }).click();
+    await menu.waitFor();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.insertText("middle");
+    assert.deepEqual(await prose.locator("ul > li").allTextContents(), ["first", "middle", "second"]);
+
+    // An image dropped on a table cell goes into the cell, leaving the
+    // selected text elsewhere.
+    await prose.getByText("Keep these words here.").click();
+    await prose.evaluate((root) => {
+      const text = [...root.querySelectorAll("p")].find((p) => p.textContent.startsWith("Keep")).firstChild;
+      getSelection().setBaseAndExtent(text, 5, text, 16);
+    });
+    await prose.locator("td", { hasText: "Cell" }).scrollIntoViewIfNeeded();
+    const cell = await prose.locator("td", { hasText: "Cell" }).boundingBox();
+    await prose.evaluate((target, { x, y }) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'], "cell.svg", { type: "image/svg+xml" }));
+      target.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    }, { x: cell.x + cell.width - 2, y: cell.y + cell.height / 2 });
+    await page.getByText("Added cell.svg to this draft.").waitFor();
+    await prose.locator("td .image-node img").waitFor();
+    await prose.getByText("Keep these words here.").waitFor();
+
+    // Edits made while an image is resized move it, and the new file goes to
+    // the same image.
+    const held = Promise.withResolvers();
+    const requested = Promise.withResolvers();
+    await page.route((url) => url.pathname === "/api/asset" && url.searchParams.get("path")?.endsWith("/a.png"), async (route) => {
+      requested.resolve();
+      await held.promise;
+      await route.continue();
+    });
+    await imageA.click();
+    const panel = page.getByRole("group", { name: "Image" });
+    await panel.getByText("of 8 × 4 px").waitFor();
+    await panel.getByLabel("Width").fill("4");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await requested.promise;
+    // The panel takes no other change of a file until this one is done.
+    assert.equal(await panel.getByRole("button", { name: "Resize" }).isDisabled(), true);
+    assert.equal(await panel.getByRole("button", { name: "Replace…" }).isDisabled(), true);
+    await prose.getByText("Intro.").click();
+    await page.keyboard.press("End");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+    held.resolve();
+    await page.getByText("Resized a.png to 4 pixels wide.").waitFor();
+    assert.match(await imageA.getAttribute("src"), /^blob:/);
+    assert.doesNotMatch(await prose.locator("img[alt=B]").getAttribute("src"), /^blob:/);
+
+    // Find counts matches as the text changes, and Replace changes only the
+    // match it selected.
+    await page.keyboard.press("Control+f");
+    const find = page.getByRole("search", { name: "Find and replace" });
+    await find.getByLabel("Find", { exact: true }).fill("Winter");
+    await find.getByText("No results").waitFor();
+    await prose.getByText("Keep these words here.").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" Winter Winter");
+    await find.getByText("2 found").waitFor();
+    await find.getByLabel("Find", { exact: true }).press("Enter");
+    await find.getByText("1 of 2").waitFor();
+    await prose.getByText("first").click();
+    await find.getByLabel("Replace with").fill("Summer");
+    await find.getByRole("button", { name: "Replace", exact: true }).click();
+    await find.getByText("1 of 2").waitFor();
+    await prose.getByText("Keep these words here. Winter Winter").waitFor();
+    await find.getByRole("button", { name: "Replace", exact: true }).click();
+    await prose.getByText("Keep these words here. Summer Winter").waitFor();
+    await page.keyboard.press("Escape");
+
+    // The panel of an image taller than the window stays in the window.
+    // Resizing keeps the alt text typed just before it.
+    await prose.locator("img[alt=Tall]").click();
+    const box = await panel.boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, JSON.stringify(box));
+    await panel.getByLabel("Width").fill("30");
+    await panel.getByLabel("Alt text").fill("Tall image");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await page.getByText("Resized tall.png to 30 pixels wide.").waitFor();
+    await prose.locator("img[alt='Tall image']").waitFor();
+    await page.keyboard.press("Escape");
+    await prose.getByText("first").click();
+    await panel.waitFor({ state: "hidden" });
+
+    // A resize that finishes after another page opened changes neither page.
+    const heldB = Promise.withResolvers();
+    const requestedB = Promise.withResolvers();
+    await prose.locator("img[alt=B]").click();
+    await panel.getByText("of 6 × 4 px").waitFor();
+    await page.route((url) => url.pathname === "/api/asset" && url.searchParams.get("path")?.endsWith("/b.png"), async (route) => {
+      requestedB.resolve();
+      await heldB.promise;
+      await route.continue();
+    });
+    await panel.getByLabel("Width").fill("3");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await requestedB.promise;
+    await page.getByRole("button", { name: /^09-21-c#notes/ }).click();
+    await prose.getByText("Text.").waitFor();
+    heldB.resolve();
+    await page.getByText("Another page opened before the image's new file was ready.").waitFor();
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    await prose.getByText("Keep these words here.").waitFor();
+    assert.doesNotMatch(await prose.locator("img[alt=B]").getAttribute("src"), /^blob:/);
+
+    // In the Markdown source, an image goes after the code block at the
+    // cursor, or after the paragraph where it was dropped.
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    const source = page.locator(".cm-content");
+    await source.locator(".cm-line", { hasText: /^alpha$/ }).click();
+    const svg = (name) => ({ name, text: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' });
+    await source.evaluate((target, { name, text }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], name, { type: "image/svg+xml" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, svg("code.svg"));
+    await page.getByText("Added code.svg to this draft.").waitFor();
+    const keep = await source.locator(".cm-line", { hasText: /^Keep/ }).boundingBox();
+    await source.evaluate((target, { name, text, x, y }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], name, { type: "image/svg+xml" }));
+      target.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    }, { ...svg("keep.svg"), x: keep.x + 10, y: keep.y + keep.height / 2 });
+    await page.getByText("Added keep.svg to this draft.").waitFor();
+    // An image after a heading parts it from the next paragraph.
+    await source.locator(".cm-line", { hasText: /^## Head$/ }).click();
+    await source.evaluate((target, { name, text }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], name, { type: "image/svg+xml" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, svg("head.svg"));
+    await page.getByText("Added head.svg to this draft.").waitFor();
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 6 images");
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await review.waitFor({ state: "hidden" });
+    const files = await readdir(path.join(path.dirname(article), "assets"));
+    const resized = files.find((name) => name.endsWith("-a.png"));
+    const named = (suffix) => files.find((name) => name.endsWith(suffix));
+    const cellText = `Cell![](./assets/${named("-cell.svg")})`;
+    assert.equal(await readFile(article, "utf8"), [
+      "---", "title: Autumn", "---",
+      "Int", "", `![A](./assets/${resized})`, "", "![B](./assets/b.png)", "",
+      "Keep these words here. Summer Winter", "", `![](<./assets/${named("-keep.svg")}>)`, "",
+      "- first", "- middle", "- second", "",
+      `| ${"Name".padEnd(cellText.length)} |`, `| ${"-".repeat(cellText.length)} |`, `| ${cellText} |`, "",
+      "```", "alpha", "", "beta", "```", "", `![](<./assets/${named("-code.svg")}>)`, "",
+      `![Tall image](./assets/${named("-tall.png")})`, "",
+      "## Head", "", `![](<./assets/${named("-head.svg")}>)`, "", "After head.", "",
+    ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

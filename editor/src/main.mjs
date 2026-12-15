@@ -4,11 +4,9 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { callCommand } from "@milkdown/kit/utils";
-import {
-  createCodeBlockCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, wrapInBlockquoteCommand,
-  wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
-} from "@milkdown/kit/preset/commonmark";
+import { ACTIONS, FIND_KEYS, LINK_KEYS, runAction, titled } from "./commands.mjs";
+import { findBar, sourceFinder } from "./find.mjs";
+import { resizeImage } from "./images.mjs";
 import { fieldChanges, now, offset, readFields, readSettings, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, commitCache } from "./preview.mjs";
@@ -21,8 +19,9 @@ import {
 } from "./ai.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
-import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
+import { assetPath, relativeSource, resolveSource } from "../../renderer/src/markdown/paths.mjs";
 import { postUrl } from "../../renderer/src/markdown/site-index.mjs";
+import { markdownSyntax, walk } from "../../renderer/src/markdown/syntax.mjs";
 
 const $ = (id) => document.getElementById(id);
 let session, groups, group, locale, editing, code, initial, originalBody, originalSource, newTranslationTemplate, sourceMode = false;
@@ -42,18 +41,6 @@ const revisions = new Map();
 const isLocal = () => session?.mode === "local";
 const changes = new Map();
 const assets = new Map();
-// Milkdown sets each command's key when an editor starts, so look it up on use.
-const formats = {
-  heading2: [wrapInHeadingCommand, 2],
-  heading3: [wrapInHeadingCommand, 3],
-  bold: [toggleStrongCommand],
-  italic: [toggleEmphasisCommand],
-  code: [toggleInlineCodeCommand],
-  list: [wrapInBulletListCommand],
-  ordered: [wrapInOrderedListCommand],
-  quote: [wrapInBlockquoteCommand],
-  codeBlock: [createCodeBlockCommand],
-};
 
 // The backend's successful reply to a request, or its error thrown with the
 // reply's status.
@@ -183,9 +170,12 @@ function capture() {
 }
 
 async function dispose() {
-  if (editing) await editing.close();
-  code?.destroy();
+  // Changes to the page while the editors close, which the preview and the
+  // word count observe, find no editor.
+  const [closing, closingCode] = [editing, code];
   editing = code = undefined;
+  if (closing) await closing.close();
+  closingCode?.destroy();
   $("milkdown").replaceChildren();
   $("source").replaceChildren();
 }
@@ -196,7 +186,11 @@ function codeMirror(text) {
     parent: $("source"),
     state: EditorState.create({
       doc: text,
-      extensions: [markdown(), history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorState.lineSeparator.of(separator)],
+      extensions: [
+        markdown(), history(), keymap.of([{ key: FIND_KEYS, run: (view) => openFind(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)) },
+          ...defaultKeymap, ...historyKeymap]),
+        EditorState.lineSeparator.of(separator),
+      ],
     }),
   });
 }
@@ -221,14 +215,17 @@ async function open(lang, { remember = true } = {}) {
   $("source-toggle").setAttribute("aria-pressed", String(sourceMode));
   $("milkdown").hidden = sourceMode;
   $("source").hidden = !sourceMode;
-  for (const button of document.querySelectorAll("[data-format]")) button.disabled = sourceMode;
+  for (const button of document.querySelectorAll("[data-format], #block-type, #link")) button.disabled = sourceMode;
+  $("table-tools").hidden = true;
   if (sourceMode) {
     code = codeMirror(opened);
     originalSource = { text: opened, normalized: code.state.sliceDoc() };
   }
   else {
     try {
-      editing = await openMilkdown($("milkdown"), initial.body, assetURL, session.index.linkcards);
+      editing = await openMilkdown($("milkdown"), initial.body, assetURL, session.index.linkcards, {
+        pages: linkPages, onFormat: showFormat, image: imageHooks,
+      });
       originalBody = editing.markdown();
     }
     catch {
@@ -250,6 +247,8 @@ async function open(lang, { remember = true } = {}) {
   drawPages();
   drawFields();
   await drawTopics();
+  find.refresh();
+  countBody();
   schedulePreview(0);
 }
 
@@ -343,15 +342,22 @@ function drawFields({ keep } = {}) {
   countLead();
 }
 
-// Characters for Japanese and Chinese, words otherwise, with the length
-// docs/writing.md suggests for Japanese and English under "The lead".
-function countLead() {
-  const text = $("lead-field").value.trim();
+// The length of a text in the open language: characters for Japanese and
+// Chinese, words otherwise.
+function textLength(text) {
   const characters = /^(?:ja|zh)\b/.test(locale);
-  const count = characters ? [...text.replace(/\s+/g, "")].length : text ? text.split(/\s+/).length : 0;
+  const trimmed = text.trim();
+  const count = characters ? [...trimmed.replace(/\s+/g, "")].length : trimmed ? trimmed.split(/\s+/).length : 0;
+  return { count, unit: characters ? "characters" : "words" };
+}
+
+// The lead's length, with the length docs/writing.md suggests for Japanese
+// and English under "The lead".
+function countLead() {
+  const { count, unit } = textLength($("lead-field").value);
   const length = Object.hasOwn(LEAD_LENGTH, locale) ? LEAD_LENGTH[locale] : undefined;
   const advice = length && `about ${length.from}–${length.to} reads well`;
-  $("lead-count").textContent = `${count} ${characters ? "characters" : "words"}${advice ? ` · ${advice}` : ""}`;
+  $("lead-count").textContent = `${count} ${unit}${advice ? ` · ${advice}` : ""}`;
 }
 
 // A file's text as edited, or as the loaded head has it. The text is not kept
@@ -606,11 +612,17 @@ async function changeTopics(ids) {
   await drawTopics();
 }
 
+// The repository path of the file in the open page's assets/ directory that
+// a src names, or undefined for any other src.
+function assetFile(url) {
+  if (!url.startsWith("./assets/")) return;
+  try { return resolveSource(file(), "assets/" + assetPath(url, file())); }
+  catch { return; }
+}
+
 function assetURL(url) {
-  if (!url.startsWith("./assets/")) return url;
-  let path;
-  try { path = resolveSource(file(), "assets/" + assetPath(url, file())); }
-  catch { return url; }
+  const path = assetFile(url);
+  if (!path) return url;
   return assets.get(path)?.url ?? "/api/asset?" + new URLSearchParams({ path, ...(session.head ? { head: session.head } : {}) });
 }
 
@@ -705,7 +717,11 @@ addEventListener("pagehide", () => previews.postMessage({ type: "closed" }));
 $("open-preview").onclick = () =>
   window.open(`/preview#${previewName}`, previewWindowName(previewName), "popup,width=1024,height=800");
 // Any change to the text shown in the editor updates the preview.
-const textChanges = new MutationObserver(() => schedulePreview());
+const textChanges = new MutationObserver(() => {
+  schedulePreview();
+  countBody();
+  find.update();
+});
 for (const id of ["milkdown", "source"]) textChanges.observe($(id), { childList: true, subtree: true, characterData: true });
 
 // Pages by section: articles by year, then the home page, About and the side
@@ -857,18 +873,166 @@ function usedAssets() {
   });
 }
 
-async function addImage(image) {
-  if (!image.type.startsWith("image/")) throw new Error("Select an image.");
-  const baseName = image.name || "image.png";
-  const path = `${group}/assets/${crypto.randomUUID()}-${baseName}`;
-  const name = path.split("/").at(-1);
+// A new image file in the page's assets/ directory, named so that it
+// differs from every other, and the src that refers to it from the page.
+async function addAsset(image, name, page = group) {
+  const path = `${page}/assets/${crypto.randomUUID()}-${name}`;
+  const fileName = path.split("/").at(-1);
   assets.set(path, { url: URL.createObjectURL(image), mime: image.type, path, encoding: "base64", content: new Uint8Array(await image.arrayBuffer()).toBase64() });
-  const markdown = `![](<./assets/${encodeURIComponent(name)}>)`;
-  capture();
-  const text = changes.get(file())?.content ?? newTranslationTemplate ?? originals.get(file());
-  changes.set(file(), { path: file(), content: text + "\n\n" + markdown + "\n", encoding: "utf-8" });
-  await open(locale, { remember: false });
-  status(`Added ${baseName} to this draft.`);
+  return `./assets/${encodeURIComponent(fileName)}`;
+}
+
+// The name of an image file without the UUID that addAsset gives it.
+const assetName = (path) => path.split("/").at(-1).replace(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/, "");
+
+// The image in a file the author chose, or the error that it is none.
+function chosenImage(file) {
+  if (!file.type.startsWith("image/")) throw new Error("Select an image.");
+  return { image: file, name: file.name || "image.png" };
+}
+
+// The last line of the Markdown source's block at a position, such as a
+// whole list or fenced code block, after which an image goes; the blank line
+// there; or the page's last line when the position is in the front matter.
+function sourceBlockEnd(doc, pos) {
+  const line = doc.lineAt(pos);
+  let first = 1;
+  if (isArticle() && doc.line(1).text === "---") {
+    let closing = 2;
+    while (closing <= doc.lines && doc.line(closing).text !== "---") closing++;
+    if (line.number <= closing || closing >= doc.lines) return doc.line(doc.lines);
+    first = closing + 1;
+  }
+  const number = line.number - first + 1;
+  const block = markdownSyntax().parse(doc.sliceString(doc.line(first).from)).children
+    .find(({ position }) => position.start.line <= number && number <= position.end.line);
+  return block ? doc.line(block.position.end.line + first - 1) : line;
+}
+
+// Add an image where the cursor is, or where it was dropped: in the rich-text
+// editor, a document position; in the Markdown source, an offset.
+async function addImage(file, at) {
+  const { image, name } = chosenImage(file);
+  const page = group;
+  const src = await addAsset(image, name, page);
+  if (group !== page) throw new Error(`Another page opened before ${name} was added.`);
+  if (editing) editing.insertImage(src, at);
+  else if (code) {
+    const line = sourceBlockEnd(code.state.doc, at ?? code.state.selection.main.head);
+    const markdown = `![](<${src}>)`;
+    const br = code.state.lineBreak;
+    // Blank lines part the image from the blocks around it.
+    const { doc } = code.state;
+    const next = line.number < doc.lines ? doc.line(line.number + 1) : undefined;
+    const change = line.text.trim()
+      ? { from: line.to, insert: br + br + markdown + (!next || next.text.trim() ? br : "") }
+      : { from: line.from, insert: br + markdown + br };
+    code.dispatch({ changes: change, selection: { anchor: change.from + change.insert.length } });
+    code.focus();
+  }
+  status(`Added ${name} to this draft.`);
+}
+
+// The image file a page's src names, as its bytes and type. The page's
+// draft images are read from their content, as the editor's content
+// security policy does not let it fetch their blob: URLs.
+async function imageFile(src) {
+  const path = assetFile(src);
+  if (!path) throw new Error("Only images in the page's assets/ directory can be changed here.");
+  const draft = assets.get(path);
+  if (draft) return { path, blob: new Blob([Uint8Array.fromBase64(draft.content)], { type: draft.mime }) };
+  const response = await fetch(assetURL(src));
+  if (!response.ok) throw new Error(`The editor could not read ${path}.`);
+  return { path, blob: await response.blob() };
+}
+
+// What the image panel does with the files of images. A resized image is a
+// new file for this image, leaving the original to the other pages and
+// languages that use it; an original added in this draft and used nowhere
+// else is then not saved.
+const imageHooks = {
+  addImage: () => $("image").click(),
+  // The new file goes to the page of the image, though another page opened
+  // meanwhile.
+  async resize(src, width) {
+    if (!Number.isInteger(width) || width < 1) throw new Error("Enter the width in pixels.");
+    const page = group;
+    const { path, blob } = await imageFile(src);
+    const resized = await resizeImage(blob, width);
+    const name = assetName(path);
+    return { src: await addAsset(resized, name, page), message: `Resized ${name} to ${width} pixels wide.` };
+  },
+  replace() {
+    const page = group;
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    const { promise, resolve } = Promise.withResolvers();
+    input.onchange = () => {
+      const [file] = input.files;
+      resolve(file && (async () => {
+        const { image, name } = chosenImage(file);
+        return { src: await addAsset(image, name, page), message: `Replaced the image with ${name}.` };
+      })());
+    };
+    input.oncancel = () => resolve(undefined);
+    input.click();
+    return promise;
+  },
+  report: (message) => status(message),
+};
+
+// Addresses of the site's other articles, relative to the open page, to
+// suggest for links. A relative Markdown link reaches only an article.
+function linkPages() {
+  // The characters that end or escape the path of a link's URL.
+  const escape = (link) => link.replace(/[%#?]/g, encodeURIComponent);
+  return Object.entries(session.index.entries).filter(([path, { url, kind }]) => url && !kind && path !== file()).map(([path, { url }]) => {
+    return { value: escape(relativeSource(file(), path)), label: url };
+  }).sort((a, b) => a.value.localeCompare(b.value));
+}
+
+// The toolbar shows the formatting at the selection.
+function showFormat(state) {
+  for (const name of ["bold", "italic", "strike", "code"])
+    document.querySelector(`[data-format="${name}"]`).setAttribute("aria-pressed", String(state.marks[name]));
+  $("link").setAttribute("aria-pressed", String(state.marks.link));
+  for (const [name, on] of [["list", state.list === "bullet"], ["ordered", state.list === "ordered"], ["task", state.list === "task"], ["quote", state.quote]])
+    document.querySelector(`[data-format="${name}"]`).setAttribute("aria-pressed", String(on));
+  $("block-type").value = state.block;
+  $("table-tools").hidden = !state.table;
+}
+
+// The length of the page's text: characters for Japanese and Chinese, words
+// otherwise, as the lead counts it.
+function countBody() {
+  const text = editing ? editing.text() : code ? markdownText(splitArticle(code.state.sliceDoc(), isArticle()).body) : "";
+  const { count, unit } = textLength(text);
+  $("body-count").textContent = `${count.toLocaleString("en")} ${count === 1 ? unit.slice(0, -1) : unit}`;
+}
+
+// The text of Markdown as the rich-text editor shows it, without its markup:
+// each block on a line of its own, the text of a paragraph joined, and a
+// space for an image or a break.
+const INLINE_PARENTS = new Set(["emphasis", "strong", "delete", "link", "linkReference"]);
+function markdownText(markdown) {
+  const parts = [];
+  walk(markdownSyntax().parse(markdown), (node) => {
+    if (node.type === "text" || node.type === "inlineCode") parts.push(node.value);
+    else if (node.type === "code") parts.push("\n", node.value, "\n");
+    else if (!node.children) parts.push(" ");
+    else if (!INLINE_PARENTS.has(node.type)) parts.push("\n");
+  });
+  return parts.join("");
+}
+
+const find = findBar({
+  bar: $("find-bar"), find: $("find-text"), replace: $("replace-text"), count: $("find-count"), caseSensitive: $("find-case"),
+  previous: $("find-previous"), next: $("find-next"), replaceOne: $("replace-one"), replaceAll: $("replace-all"), close: $("find-close"),
+}, () => editing ? editing.finder() : code ? sourceFinder(code) : undefined);
+function openFind(selected = "") {
+  find.open(selected);
+  return true;
 }
 
 $("filter").oninput = drawPages;
@@ -990,25 +1154,40 @@ $("image").onchange = () => run(async () => {
   if (image) await addImage(image);
   $("image").value = "";
 }, { message: "Adding the image…" });
-$("milkdown").addEventListener("paste", (event) => {
-  const image = [...event.clipboardData.files].find((file) => file.type.startsWith("image/"));
-  if (!image) return;
-  event.preventDefault();
-  void run(() => addImage(image), { message: "Adding the image…" });
-}, true);
-$("milkdown").addEventListener("drop", (event) => {
-  const image = [...event.dataTransfer.files].find((file) => file.type.startsWith("image/"));
-  if (!image) return;
-  event.preventDefault();
-  void run(() => addImage(image), { message: "Adding the image…" });
-}, true);
-for (const button of document.querySelectorAll("[data-format]")) {
-  button.onmousedown = (event) => event.preventDefault();
-  button.onclick = () => {
-    const [command, payload] = formats[button.dataset.format];
-    editing?.editor.action(callCommand(command.key, payload));
-  };
+// A pasted or dropped image file goes into the page, where it was dropped.
+for (const id of ["milkdown", "source"]) {
+  for (const [type, data] of [["paste", "clipboardData"], ["drop", "dataTransfer"]]) {
+    $(id).addEventListener(type, (event) => {
+      const image = [...event[data].files].find((file) => file.type.startsWith("image/"));
+      if (!image) return;
+      event.preventDefault();
+      const coordinates = { x: event.clientX, y: event.clientY };
+      const at = type !== "drop" ? undefined : editing ? editing.posAt(coordinates.x, coordinates.y) : code?.posAtCoords(coordinates) ?? undefined;
+      void run(() => addImage(image, at), { message: "Adding the image…" });
+    }, true);
+  }
 }
+// Each button shows its shortcut, and leaves the focus in the text.
+for (const button of document.querySelectorAll("[data-format]")) {
+  const { label, keys } = ACTIONS[button.dataset.format];
+  button.type = "button";
+  button.title = titled(label, keys);
+  button.onmousedown = (event) => event.preventDefault();
+  button.onclick = () => { if (editing) runAction(editing.editor, button.dataset.format); };
+}
+$("block-type").onchange = () => {
+  if (editing && $("block-type").value) runAction(editing.editor, $("block-type").value);
+};
+$("link").title = titled("Link", LINK_KEYS);
+$("link").onmousedown = (event) => event.preventDefault();
+$("link").onclick = () => editing?.editLink();
+$("find").title = titled("Find and replace", FIND_KEYS);
+$("find").onclick = () => openFind(editing?.selectedText() ?? "");
+$("milkdown").addEventListener("keydown", (event) => {
+  if (event.key.toLowerCase() !== "f" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  openFind(editing?.selectedText() ?? "");
+});
 
 // The topics file change for the page under review: the new topics any of
 // its languages use, edited or not, added to the current topics file.

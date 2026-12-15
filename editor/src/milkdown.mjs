@@ -1,15 +1,23 @@
 import {
-  Editor, defaultValueCtx, preserveSourceCtx, remarkPluginsCtx,
+  Editor, defaultValueCtx, editorViewCtx, preserveSourceCtx, remarkPluginsCtx,
   remarkStringifyOptionsCtx, rootCtx,
 } from "@milkdown/kit/core";
-import { codeBlockSchema, commonmark, blockquoteSchema, imageSchema, paragraphSchema } from "@milkdown/kit/preset/commonmark";
+import { codeBlockSchema, commonmark, blockquoteSchema, paragraphSchema } from "@milkdown/kit/preset/commonmark";
 import { gfm, remarkGFMPlugin } from "@milkdown/kit/preset/gfm";
+import { block } from "@milkdown/kit/plugin/block";
 import { history } from "@milkdown/kit/plugin/history";
-import { $view, getMarkdown } from "@milkdown/kit/utils";
+import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
+import { $prose, $view, getMarkdown } from "@milkdown/kit/utils";
+import { codeLanguages } from "../../renderer/src/markdown/code-languages.mjs";
 import { remarkCfgbSyntax, remarkGfm } from "../../renderer/src/markdown/syntax.mjs";
 import { alertHandlers } from "../../renderer/src/markdown/serialize.mjs";
 import { cardForLink } from "../../renderer/src/markdown/site-index.mjs";
+import { bubble } from "./bubble.mjs";
+import { blockPlace, formatState } from "./commands.mjs";
+import { findHighlight, proseFinder } from "./find.mjs";
+import { figureImage, imagePanel, imageView } from "./images.mjs";
 import { drawDiagrams } from "./preview.mjs";
+import { blockHandle, slashMenu } from "./slash.mjs";
 
 const codeWithMeta = codeBlockSchema.extendSchema((original) => (ctx) => {
   const schema = original(ctx);
@@ -55,14 +63,6 @@ const alertQuote = blockquoteSchema.extendSchema((original) => (ctx) => {
   };
 });
 
-const imageView = (assetURL) => $view(imageSchema.node, () => (node) => {
-  const dom = document.createElement("img");
-  dom.src = assetURL(node.attrs.src);
-  dom.alt = node.attrs.alt ?? "";
-  if (node.attrs.title) dom.title = node.attrs.title;
-  return { dom };
-});
-
 function paragraphCard(paragraph, cards) {
   const linkMark = (node) => node.marks.find((mark) => mark.type.name === "link");
   const meaningful = (node) => !node.isText || node.text.trim() || linkMark(node);
@@ -84,6 +84,7 @@ const cardView = (cards) => $view(paragraphSchema.node, () => (node) => {
   card.contentEditable = "false";
   dom.append(paragraph, card);
   const update = (value) => {
+    paragraph.classList.toggle("figure", figureImage(value));
     const metadata = paragraphCard(value, cards);
     card.hidden = !metadata;
     card.textContent = metadata ? [metadata.siteName, metadata.title, metadata.description].filter(Boolean).join(" · ") : "";
@@ -100,19 +101,66 @@ const cardView = (cards) => $view(paragraphSchema.node, () => (node) => {
   };
 });
 
-const codeView = $view(codeWithMeta.node, () => (node) => {
+// The languages a code block can take, suggested to the language field of
+// every code block.
+let languageList;
+function languages() {
+  if (languageList?.isConnected) return languageList.id;
+  languageList = document.createElement("datalist");
+  languageList.id = "code-languages";
+  languageList.append(...codeLanguages().map(({ id, name }) => {
+    const option = document.createElement("option");
+    option.value = id;
+    option.label = name;
+    return option;
+  }));
+  document.body.append(languageList);
+  return languageList.id;
+}
+
+// A code block with a field for its language above it, and the title from
+// its fence's metadata. A Mermaid block shows its diagram below it.
+const codeView = $view(codeWithMeta.node, () => (node, view, getPos) => {
   const dom = document.createElement("div");
+  dom.className = "code-node";
   const pre = document.createElement("pre");
   const code = document.createElement("code");
   pre.append(code);
-  dom.append(pre);
+  const header = document.createElement("div");
+  header.contentEditable = "false";
+  header.className = "code-header";
+  const language = document.createElement("input");
+  language.className = "code-language";
+  language.setAttribute("list", languages());
+  language.setAttribute("aria-label", "Code language");
+  language.placeholder = "Language";
+  language.spellcheck = false;
+  language.autocomplete = "off";
+  language.value = node.attrs.language ?? "";
+  header.append(language);
+  const setLanguage = () => {
+    const value = language.value.trim();
+    const pos = getPos();
+    if (pos === undefined || value === node.attrs.language) return;
+    view.dispatch(view.state.tr.setNodeAttribute(pos, "language", value));
+  };
+  language.addEventListener("change", setLanguage);
+  language.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Enter" || event.key === "Escape") {
+      event.preventDefault();
+      if (event.key === "Enter") setLanguage();
+      else language.value = node.attrs.language ?? "";
+      view.focus();
+    }
+  });
   if (node.attrs.meta) {
-    const title = document.createElement("div");
-    title.contentEditable = "false";
+    const title = document.createElement("span");
     title.className = "code-meta";
     title.textContent = node.attrs.meta.match(/(?:^|\s)title=(?:"([^"]*)"|'([^']*)'|(\S+))/)?.slice(1).find(Boolean) ?? node.attrs.meta;
-    dom.prepend(title);
+    header.append(title);
   }
+  dom.append(header, pre);
   let diagram;
   const update = (value) => {
     if (!diagram) return;
@@ -135,18 +183,37 @@ const codeView = $view(codeWithMeta.node, () => (node) => {
     update(next) {
       if (next.type !== node.type || next.attrs.language !== node.attrs.language || next.attrs.meta !== node.attrs.meta)
         return false;
+      node = next;
       update(next);
       return true;
     },
+    stopEvent(event) { return header.contains(event.target); },
     ignoreMutation(record) {
-      return Boolean(diagram?.contains(record.target));
+      return header.contains(record.target) || Boolean(diagram?.contains(record.target));
     },
   };
 });
 
-export async function openMilkdown(root, markdown, assetURL = (url) => url, cards = {}) {
+// Tells the toolbar the formatting at the selection after every change.
+const formatReport = (onFormat) => $prose((ctx) => new Plugin({
+  key: new PluginKey("cfgbFormat"),
+  view: (view) => {
+    const report = () => onFormat(formatState(ctx, view.state));
+    report();
+    return { update: report };
+  },
+}));
+
+// The rich-text editor. Options: assetURL maps an image's src to the URL it
+// loads from; cards are the link cards; pages() suggests link addresses;
+// onFormat hears the formatting at the selection; and image holds the
+// editor's image actions: addImage, resize, replace and report.
+export async function openMilkdown(root, markdown, assetURL = (url) => url, cards = {}, options = {}) {
+  const { pages = () => [], onFormat = () => {}, image = {} } = options;
+  const holder = {};
   const editor = await Editor.make()
     .config((ctx) => {
+      ctx.set(block.key, blockHandle(ctx));
       ctx.set(rootCtx, root);
       ctx.set(defaultValueCtx, markdown);
       ctx.set(preserveSourceCtx, true);
@@ -170,10 +237,51 @@ export async function openMilkdown(root, markdown, assetURL = (url) => url, card
     .use(imageView(assetURL))
     .use(cardView(cards))
     .use(history)
+    .use(block)
+    .use(bubble(holder, pages))
+    .use(slashMenu({ addImage: () => image.addImage?.() }))
+    .use(findHighlight)
+    .use(imagePanel({
+      resize: (src, width) => image.resize(src, width),
+      replace: (src) => image.replace(src),
+      report: (error) => image.report(error),
+    }))
+    .use(formatReport(onFormat))
     .create();
+  const view = () => editor.action((ctx) => ctx.get(editorViewCtx));
   return {
     markdown: () => editor.action(getMarkdown()),
     editor,
+    editLink: () => holder.editLink?.(),
+    finder: () => proseFinder(view()),
+    selectedText: () => {
+      const { state } = view();
+      return state.doc.textBetween(state.selection.from, state.selection.to, "\n");
+    },
+    // The page's text, with its blocks and inline images apart.
+    text: () => {
+      const { doc } = view().state;
+      return doc.textBetween(0, doc.content.size, "\n", " ");
+    },
+    // Add an image where the cursor is, or where it was dropped: in place of
+    // an empty paragraph, or in a paragraph of its own after the cursor's.
+    insertImage(src, at) {
+      const current = view();
+      const { state } = current;
+      const { schema } = state;
+      const pos = at ?? state.selection.from;
+      const $pos = state.doc.resolve(pos);
+      const image = schema.nodes.image.create({ src });
+      const tr = state.tr;
+      // A table cell holds one paragraph, which takes the image at the
+      // position; elsewhere the image is a paragraph of its own.
+      const place = $pos.node(-1)?.type.spec.tableRole?.endsWith("cell") ? undefined : blockPlace(state.doc, pos, schema.nodes.paragraph);
+      if (place) tr.replaceWith(place.from, place.to, schema.nodes.paragraph.create(null, image));
+      else tr.insert(pos, image);
+      current.dispatch(tr.scrollIntoView());
+      current.focus();
+    },
+    posAt: (x, y) => view().posAtCoords({ left: x, top: y })?.pos,
     close: () => editor.destroy(),
   };
 }

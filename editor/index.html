@@ -38,20 +38,61 @@
             </div>
           </div>
           <div class="toolbar" role="toolbar" aria-label="Formatting">
-            <button data-format="heading2" title="Heading">H2</button>
-            <button data-format="heading3" title="Subheading">H3</button>
+            <button data-format="undo" aria-label="Undo">↶</button>
+            <button data-format="redo" aria-label="Redo">↷</button>
+            <span class="separator" aria-hidden="true"></span>
+            <select id="block-type" aria-label="Text style">
+              <option value="paragraph">Text</option>
+              <option value="heading2">Heading</option>
+              <option value="heading3">Subheading</option>
+              <option value="heading4">Minor heading</option>
+              <option value="" hidden>Other block</option>
+            </select>
             <span class="separator" aria-hidden="true"></span>
             <button data-format="bold" aria-label="Bold">B</button>
             <button data-format="italic" aria-label="Italic">I</button>
+            <button data-format="strike" aria-label="Strikethrough">S</button>
             <button data-format="code" aria-label="Inline code"><code>&lt;/&gt;</code></button>
+            <button id="link" type="button">Link</button>
             <span class="separator" aria-hidden="true"></span>
-            <button data-format="list">List</button>
-            <button data-format="ordered">Numbered list</button>
+            <button data-format="list" aria-label="Bulleted list">List</button>
+            <button data-format="ordered" aria-label="Numbered list">Numbered</button>
+            <button data-format="task" aria-label="Task list">Tasks</button>
             <button data-format="quote">Quote</button>
-            <button data-format="codeBlock">Code block</button>
+            <button data-format="codeBlock" aria-label="Code block">Code</button>
+            <button data-format="table">Table</button>
+            <button data-format="divider">Divider</button>
             <span class="separator" aria-hidden="true"></span>
-            <button id="add-image" type="button">Add image</button>
+            <button id="add-image" type="button" aria-label="Add image">Image</button>
             <input id="image" type="file" accept="image/*" hidden>
+            <span class="spacer"></span>
+            <button id="find" type="button">Find</button>
+          </div>
+          <div id="table-tools" class="toolbar table-tools" role="toolbar" aria-label="Table" hidden>
+            <span class="toolbar-label">Table</span>
+            <button data-format="rowAbove">Row above</button>
+            <button data-format="rowBelow">Row below</button>
+            <button data-format="columnLeft">Column left</button>
+            <button data-format="columnRight">Column right</button>
+            <span class="separator" aria-hidden="true"></span>
+            <button data-format="alignLeft">Align left</button>
+            <button data-format="alignCenter">Align center</button>
+            <button data-format="alignRight">Align right</button>
+            <span class="separator" aria-hidden="true"></span>
+            <button data-format="deleteRow">Delete row</button>
+            <button data-format="deleteColumn">Delete column</button>
+            <button data-format="deleteTable">Delete table</button>
+          </div>
+          <div id="find-bar" class="find-bar" role="search" aria-label="Find and replace" hidden>
+            <input id="find-text" type="search" aria-label="Find" placeholder="Find" autocomplete="off">
+            <span id="find-count" class="note" aria-live="polite"></span>
+            <button id="find-previous" type="button" aria-label="Previous match">↑</button>
+            <button id="find-next" type="button" aria-label="Next match">↓</button>
+            <label class="check"><input id="find-case" type="checkbox"> Match case</label>
+            <input id="replace-text" aria-label="Replace with" placeholder="Replace with" autocomplete="off">
+            <button id="replace-one" type="button">Replace</button>
+            <button id="replace-all" type="button">Replace all</button>
+            <button id="find-close" type="button" aria-label="Close find">×</button>
           </div>
         </div>
         <article class="paper">
@@ -63,6 +104,7 @@
           <div id="milkdown"></div>
           <div id="source" hidden></div>
         </article>
+        <p id="body-count" class="note body-count" aria-live="off"></p>
       </div>
     </section>
     <aside id="inspector" class="inspector" aria-label="Page panel">

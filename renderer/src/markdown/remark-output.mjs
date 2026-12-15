@@ -80,6 +80,7 @@ export function remarkCfgbOutput({ index: indexData, sourcePath, mapAsset, prepa
       if (node.type === "paragraph" && parent) {
         const card = cardBlock(node, indexData.linkcards);
         if (card) parent.children[index] = html(card);
+        else markFigure(node);
         return;
       }
     });
@@ -130,6 +131,37 @@ function textOf(node) {
     return node.value || "";
   if (!node.children) return "";
   return node.children.map(textOf).join("");
+}
+
+// An image alone in its paragraph, or alone in a link there, is a figure,
+// which the site centers. The image's title is its caption.
+function markFigure(node) {
+  const meaningful = (node.children || []).filter(
+    (child) => !(child.type === "text" && !child.value.trim()),
+  );
+  if (meaningful.length !== 1) return;
+  let image = meaningful[0];
+  if (image.type === "link") {
+    const inner = image.children.filter(
+      (child) => !(child.type === "text" && !child.value.trim()),
+    );
+    if (inner.length !== 1) return;
+    image = inner[0];
+  }
+  if (image.type !== "image") return;
+  node.data = {
+    ...(node.data || {}),
+    hName: "figure",
+    hProperties: { className: ["image"] },
+  };
+  node.children = [meaningful[0]];
+  if (!image.title) return;
+  node.children.push({
+    type: "paragraph",
+    children: [{ type: "text", value: image.title }],
+    data: { hName: "figcaption" },
+  });
+  image.title = null;
 }
 
 function cardBlock(node, cards) {

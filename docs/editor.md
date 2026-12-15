@@ -34,11 +34,11 @@ has the **Draft** menu and **Open draft PR**.
 4. **Markdown source.** Switches between the rich-text editor and the Markdown
    itself, front matter included. With Workers AI, **Check Markdown** beside it
    [finds Markdown mistakes](#markdown-check).
-5. **Toolbar.** Headings, bold, italic, inline code, lists, quotes and code
-   blocks for the rich-text editor. **Add image** picks an image file; images
-   pasted or dropped into the page are added too. Every image goes into the
-   page's `assets/` directory. An image you delete from the page again is
-   neither reviewed nor saved; undo the deletion to keep it.
+5. **Toolbar.** Undo and redo; the text style (text or a heading); bold,
+   italic, strikethrough, inline code and links; lists, task lists, quotes,
+   code blocks, tables and dividers; **Image**, which picks an image file;
+   and **Find**. Each button's tooltip names its keyboard shortcut, if it has one. See
+   [Rich-text editing](#rich-text-editing).
 6. **Title.** The article's `title`, edited where readers see it. The line
    above it is the article's address.
 7. **The page.** The rich-text editor, with images, link cards and diagrams
@@ -71,6 +71,66 @@ has the **Draft** menu and **Open draft PR**.
     where they differ.
     Locally, **Save to checkout** writes the files. On Cloudflare, saving
     commits them to the [draft's branch](#drafts-on-cloudflare).
+
+### Rich-text editing
+
+- **Selected text** shows a bubble with bold, italic, strikethrough, inline
+  code and **Link**. Typing text between backticks, such as `` `make` ``,
+  also makes inline code; with a Japanese input method on, the backtick key
+  may type the full-width `｀`, so use `</>` or Ctrl+E (⌘E) instead.
+- **Links.** **Link** or Ctrl+K (⌘K) opens the link editor at the selection:
+  the address, and the text to show when nothing is selected. It suggests the
+  site's other articles by the address of their Markdown file, relative to
+  the page, as [links to other articles](writing.md#links) use them. Editing
+  the page closes the link editor. With the
+  cursor in a link, the bubble shows its address, **Edit** and **Remove**.
+  Pasting a web address over selected text links the text.
+- **Blocks.** Type `/` in an empty paragraph to choose a block to insert:
+  headings, lists, a task list, a quote, a note, tip, important, warning or
+  caution [alert](writing.md#markdown), a code block, a Mermaid diagram, a
+  table, a divider or an image. Type after the slash to narrow the list; Enter
+  inserts and Escape keeps the slash. Beside the block under the pointer,
+  **+** opens the same list for a new block below, or a new item below a list
+  item, and dragging **⠿** moves the block.
+- **Code blocks** have a field for their language above them, suggesting the
+  languages the build highlights, and `mermaid` for a diagram. The title of a
+  code block, such as `title="main.go"`, is shown beside it; edit it in the
+  Markdown source.
+- **Tables.** With the cursor in a table, a second toolbar adds rows and
+  columns, aligns the column, and deletes the row, the column or the table.
+  Tab moves to the next cell. The header row cannot be deleted alone.
+- **Find and replace.** **Find** or Ctrl+F (⌘F) in the editor opens the find
+  bar, which marks every match. Enter goes to the next match and Shift+Enter
+  to the previous one; **Replace** changes the selected match and
+  **Replace all** every one. It works in the Markdown source too.
+- **Length.** Under the page, the length of its text in words, or in
+  characters for Japanese and Chinese, without its Markdown markup.
+
+#### Images
+
+**Image** picks an image file, and images pasted or dropped into the page are
+added too: each goes after the paragraph at the cursor or where it was
+dropped, or in place of an empty paragraph, and into the page's `assets/`
+directory. In a table cell, it goes into the cell. In the Markdown source,
+an image goes after the block at the cursor or where it was dropped, such as
+a paragraph, a whole list or a code block, or at the end of the page from the
+front matter. An image you delete from the page again is neither reviewed nor
+saved; undo the deletion to keep it.
+
+Click an image to edit it:
+
+- **Alt text** describes the image for readers who cannot see it.
+- **Caption** is the image's title, shown under an image alone in its
+  paragraph, which the site [centers as a figure](writing.md#images).
+- **Width** and **Resize** scale a PNG, JPEG or WebP image to that many
+  pixels wide, keeping its proportions and format, such as a screenshot
+  taken at twice the screen's resolution. The resized image is a new file
+  for this image; an original that you added in this draft and the page no
+  longer uses is not saved, and one in the repository stays for the pages
+  and languages that use it. SVG and GIF images are not resized, and a
+  resized animated PNG or WebP image keeps only its first frame.
+- **Replace…** puts another image file in its place, keeping its alt text
+  and caption. **Remove** deletes the image from the page.
 
 ### Settings
 
