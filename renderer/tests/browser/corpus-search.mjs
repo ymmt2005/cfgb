@@ -49,6 +49,17 @@ async function search(page, locale, query, filters = {}) {
   }, { basePath, locale, query, filters });
 }
 
+// A search loads only the filter data that its own filters need. When Pagefind
+// UI's first result arrives before the UI's own load of every filter, the UI
+// lists only that result's filters until the next search. Loading every filter
+// in the shared Pagefind instance before typing makes each result list them all.
+async function loadFilters(page) {
+  await page.evaluate(async (basePath) => {
+    const pagefind = await import(`${basePath}/pagefind/pagefind.js`);
+    await pagefind.filters();
+  }, basePath);
+}
+
 async function setFilter(page, name, value, checked = true) {
   const input = page.locator(`.pagefind-ui__filter-checkbox[name="${name}"][value="${value}"]`);
   const group = input.locator("xpath=ancestor::details");
@@ -109,6 +120,7 @@ try {
           for (const route of item.expected) assert(paths.slice(0, item.topK).includes(route), `${route} missing from top ${item.topK}: ${JSON.stringify(paths)}`);
 
           await page.goto(searchURL);
+          if (item.filters) await loadFilters(page);
           await page.getByRole("textbox").fill(item.query);
           await waitForSearch(page, item.query);
           for (const [name, value] of Object.entries(item.filters || {})) await setFilter(page, name, value);
