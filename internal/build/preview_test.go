@@ -38,7 +38,10 @@ type previewHarness struct {
 	noURLs, badJSON, uploadFail, noPreviewID bool
 	// The number of authorized requests of a path that get HTTP 404, or the
 	// branch's previous upload, before the path serves this upload.
-	pending, stale                                    map[string]int
+	pending, stale map[string]int
+	// The number of anonymous requests of a path that get HTTP 404, as a new
+	// branch's host gives before Access protects it.
+	unprotected                                       map[string]int
 	loginRedirect, authorizedRedirect, unexpectedHost bool
 	uploads                                           int
 	branch                                            string // the expected preview name
@@ -99,6 +102,11 @@ func previewFixture(t *testing.T) (DeployOptions, deployManifest, string, *previ
 			if !authorized && h.loginRedirect {
 				w.Header().Set("Location", "https://team.cloudflareaccess.com/cdn-cgi/access/login/preview")
 				w.WriteHeader(http.StatusFound)
+				return
+			}
+			if !authorized && h.unprotected[r.URL.Path] > 0 {
+				h.unprotected[r.URL.Path]--
+				http.NotFound(w, r)
 				return
 			}
 			if !authorized && r.URL.Path != h.leakPath {
@@ -816,21 +824,24 @@ func TestPreviewReadinessIncludeAlternatives(t *testing.T) {
 
 // A new upload takes a while to be served everywhere, so the checks retry a
 // host that answers HTTP 404 or still serves the branch's previous upload,
-// until the time to settle runs out. An anonymous request that Access does
-// not deny fails at once.
+// until the time to settle runs out. They also retry an anonymous HTTP 404,
+// which a new branch's host gives before Access protects it; any other
+// anonymous response that Access does not deny fails at once.
 func TestPreviewVerificationWaitsForTheUpload(t *testing.T) {
 	const script, entry = "/blog space/pagefind/pagefind.js", "/blog space/"
 	for _, c := range []struct {
-		name, path     string
-		pending, stale int
-		settle         time.Duration
-		leak           bool
-		wantFailure    string // empty when the preview succeeds
+		name, path                  string
+		pending, stale, unprotected int
+		settle                      time.Duration
+		leak                        bool
+		wantFailure                 string // empty when the preview succeeds
 	}{
 		{name: "not served yet", path: script, pending: 3, settle: time.Minute},
 		{name: "previous upload", path: script, stale: 2, settle: time.Minute},
 		{name: "previous redirect target", path: entry, stale: 2, settle: time.Minute},
 		{name: "never served", path: script, pending: 1000, settle: 50 * time.Millisecond, wantFailure: "authorized request failed: https://branch.example.com/blog%20space/pagefind/pagefind.js (HTTP 404)"},
+		{name: "new host not protected yet", path: script, unprotected: 2, settle: time.Minute},
+		{name: "new host never protected", path: script, unprotected: 1000, settle: 50 * time.Millisecond, wantFailure: "anonymous request was not denied by Access: https://branch.example.com/blog%20space/pagefind/pagefind.js (HTTP 404)"},
 		{name: "anonymous request not denied", path: script, leak: true, settle: time.Minute, wantFailure: "anonymous request was not denied by Access"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -840,6 +851,7 @@ func TestPreviewVerificationWaitsForTheUpload(t *testing.T) {
 			h.client.settle, h.client.retryDelay = c.settle, time.Millisecond
 			h.pending = map[string]int{c.path: c.pending}
 			h.stale = map[string]int{c.path: c.stale}
+			h.unprotected = map[string]int{c.path: c.unprotected}
 			if c.leak {
 				h.leakPath = c.path
 			}
@@ -862,8 +874,8 @@ func TestPreviewVerificationWaitsForTheUpload(t *testing.T) {
 			switch {
 			case c.leak && requests != 1:
 				t.Fatalf("the leaking host was requested %d times, want once", requests)
-			case c.wantFailure == "" && requests != 2+c.pending+c.stale:
-				t.Fatalf("requests of the waiting host: %d, want an anonymous one and %d authorized", requests, 1+c.pending+c.stale)
+			case c.wantFailure == "" && requests != 2+c.pending+c.stale+c.unprotected:
+				t.Fatalf("requests of the waiting host: %d, want %d anonymous and %d authorized", requests, 1+c.unprotected, 1+c.pending+c.stale)
 			case !c.leak && c.wantFailure != "" && requests < 3:
 				t.Fatalf("the never served host was requested %d times, want retries", requests)
 			}
