@@ -63,10 +63,13 @@ runs:
       with:
         path: ~/.cache/cfgb-chromium-debs
         key: chromium-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.image }}-${{ hashFiles('renderer/tests/browser/package-lock.json', '.github/actions/toolchain/action.yml') }}
-    # With the cache, dpkg installs the packages, so apt does not update its
+    # With the cache, apt installs the cached packages without updating its
     # package lists from every source of the runner image, any of which can
-    # be down. Without it, Playwright runs apt with only the Ubuntu sources:
-    # Microsoft's, which the image adds, has refused apt with HTTP 403.
+    # be down. Unlike dpkg, apt orders the packages that upgrade the image's,
+    # and it checks that it can install them all before it changes anything,
+    # so the fallback starts clean if it cannot. Without the cache, Playwright
+    # runs apt with only the Ubuntu sources: Microsoft's, which the image
+    # adds, has refused apt with HTTP 403.
     - name: Install Chromium
       if: inputs.browser == 'true'
       shell: bash
@@ -79,12 +82,15 @@ runs:
         shopt -s nullglob
         cached=("$debs"/*.deb)
         echo "${#cached[@]} cached packages"
+        if ((${#cached[@]})); then
+          sudo cp -- "${cached[@]}" /var/cache/apt/archives/
+        fi
         if [[ $CACHE_HIT == true ]]; then
-          if ((${#cached[@]} == 0)) || sudo dpkg -i -- "${cached[@]}"; then
+          if ((${#cached[@]} == 0)) || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-download --no-install-recommends -- "${cached[@]}"; then
             npx --no-install playwright install chromium
             exit 0
           fi
-          echo "::warning::dpkg could not install the cached packages; installing them with apt"
+          echo "::warning::apt could not install the cached packages; installing them with Playwright"
         fi
         hidden=$(mktemp -d)
         restore() {
@@ -101,9 +107,6 @@ runs:
           fi
         done
         echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99cfgb-keep-debs > /dev/null
-        if ((${#cached[@]})); then
-          sudo cp -- "${cached[@]}" /var/cache/apt/archives/
-        fi
         npx --no-install playwright install --with-deps chromium
         downloaded=(/var/cache/apt/archives/*.deb)
         echo "${#downloaded[@]} packages to cache"
