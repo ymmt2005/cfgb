@@ -1,5 +1,5 @@
 ---
-import { absolute, sitePath, formatDate, loadSite } from "../lib/load-site.mjs";
+import { absolute, sitePath, formatDate, loadSite, topicName } from "../lib/load-site.mjs";
 import type { PostEntry } from "../lib/content";
 
 interface Props {
@@ -19,7 +19,7 @@ const { topics, site } = loadSite();
         {post.data.lead && <p class="lead">{post.data.lead}</p>}
         <p class="topics">
           {post.data.topics.map((topic: string) => (
-            <a href={sitePath(site, `/${locale}/topics/${topic}/`)}>{topics[topic]?.[locale] || topic}</a>
+            <a href={sitePath(site, `/${locale}/topics/${topic}/`)}>{topicName(topics, topic, locale)}</a>
           ))}
         </p>
       </li>

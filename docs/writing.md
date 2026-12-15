@@ -57,7 +57,7 @@ aliases: [/en/posts/old-protobuf-guide/]
 | Field | Meaning |
 | --- | --- |
 | `title` | The article title. |
-| `slug` | The URL: `/<locale>/posts/<slug>/`. Each slug is used once per language; translations may have different slugs. |
+| `slug` | The URL: `/<locale>/posts/<slug>/`. Each slug is used once per language; translations may have different slugs. A slug of `index.html` collides with the post list and fails the build. |
 | `publishedAt` | Publication time in RFC 3339 with a time zone offset. Quote it. It orders the lists and places the article in a monthly archive in `site.timezone`. Production deploys refuse articles dated in the future; previews allow them. |
 | `updatedAt` | Optional last update, used in page metadata and the sitemap. It does not change the order. |
 | `topics` | Optional topic IDs from `topics.yaml`. |
@@ -90,9 +90,12 @@ oss:
   en: Open Source
 ```
 
-Each topic used by an article gets a page at `/<locale>/topics/<id>/`. An
-article with a topic that the file does not list fails the build with
-`E_TOPIC`. A topic without a name in some language shows its ID there.
+Each topic used by an article gets a page at `/<locale>/topics/<id>/`. The
+header's **Topics** opens `/<locale>/topics/`, which lists the topics of that
+language's articles in the order of their names, each with its number of
+articles. An article with a topic that the file does not list fails the build
+with `E_TOPIC`. A topic without a name in some language shows its ID there.
+A topic ID of `index.html` collides with the list page and fails the build.
 
 ## Home, About and the side column
 

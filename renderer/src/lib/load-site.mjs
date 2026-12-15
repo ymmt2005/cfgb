@@ -85,6 +85,7 @@ function buildRoutes(site, posts, topics) {
     routes.add(`/${locale}/`);
     routes.add(`/${locale}/posts/`);
     routes.add(`/${locale}/archive/`);
+    routes.add(`/${locale}/topics/`);
     routes.add(`/${locale}/search/`);
     routes.add(`/${locale}/about/`);
     routes.add(`/${locale}/feed.xml`);
@@ -107,6 +108,11 @@ function buildRoutes(site, posts, topics) {
   routes.add("/sitemap-index.xml");
   routes.add("/sitemap-0.xml");
   return routes;
+}
+
+// A topic's name in a language, or its ID when it has none there.
+export function topicName(topics, topic, locale) {
+  return topics[topic]?.[locale] || topic;
 }
 
 export function archiveTitle(year, month, locale) {
