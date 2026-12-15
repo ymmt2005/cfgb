@@ -2,7 +2,6 @@ package build
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -20,20 +19,16 @@ import (
 )
 
 func (c *previewClient) publish(t *previewTarget, artifact string, manifest deployManifest, upload string, args []string, opts DeployOptions, run toolCommand, extra []string) (err error) {
-	// Cleanup removes only the deployment cf reports for this attempt, so
-	// earlier branch history survives. If cf fails before reporting it, the
-	// deployment cannot be identified and is left in place.
+	// Cloudflare offers no way to remove one upload of a preview, and the
+	// failed upload is the branch's latest. Say what was left and how to
+	// remove the branch's preview, which deletes all of its uploads.
 	var deployment string
 	verified := false
 	defer func() {
-		if !verified && deployment != "" {
-			cleanupClient := *c
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), time.Minute)
-			defer cancel()
-			cleanupClient.ctx = ctx
-			if cleanupErr := cleanupClient.cleanup(t, deployment); cleanupErr != nil {
-				err = errors.Join(err, &ExitError{Code: 3, Err: fmt.Errorf("remove failed preview deployment: %w", cleanupErr)})
-			}
+		var exit *ExitError
+		if !verified && deployment != "" && errors.As(err, &exit) {
+			exit.Err = fmt.Errorf("%w\nThe upload %s stays as the latest preview of branch %s, which the branch's preview URL serves; if Access did not deny an anonymous request, it is public. To remove the branch's preview with all of its uploads, run: cf previews delete %s --worker %s",
+				exit.Err, deployment, t.branch, url.PathEscape(t.branch), t.worker)
 		}
 	}()
 	var output bytes.Buffer
@@ -85,19 +80,6 @@ func (c *previewClient) publish(t *previewTarget, artifact string, manifest depl
 				return &ExitError{Code: 3, Err: fmt.Errorf("write preview result: %w", err)}
 			}
 		}
-	}
-	return nil
-}
-
-// cleanup deletes one preview deployment; an already absent one is not an error.
-func (c *previewClient) cleanup(t *previewTarget, deployment string) error {
-	path := t.workerPath + "/previews/" + url.PathEscape(t.branch) + "/deployments/" + url.PathEscape(deployment)
-	if _, err := c.api("DELETE", path, t.uploadToken, nil, nil); err != nil {
-		var apiErr *cfAPIError
-		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
-			return nil
-		}
-		return err
 	}
 	return nil
 }
@@ -205,6 +187,9 @@ func (c *previewClient) verify(t *previewTarget, artifact string, manifest deplo
 	if err != nil {
 		return err
 	}
+	// Cloudflare takes a while to serve a new upload on every host, so the
+	// checks share one deadline for retries.
+	deadline := time.Now().Add(c.settle)
 	seen := map[string]bool{}
 	for _, address := range addresses {
 		origin, err := url.Parse(address)
@@ -229,7 +214,7 @@ func (c *previewClient) verify(t *previewTarget, artifact string, manifest deplo
 		seen[origin.Host] = true
 		for _, probe := range probes {
 			address := (&url.URL{Scheme: origin.Scheme, Host: origin.Host, Path: probe.path}).String()
-			if err := c.probe(t, address, probe); err != nil {
+			if err := c.probe(t, address, probe, deadline); err != nil {
 				return err
 			}
 		}
@@ -237,67 +222,98 @@ func (c *previewClient) verify(t *previewTarget, artifact string, manifest deplo
 	return nil
 }
 
-func (c *previewClient) probe(t *previewTarget, address string, expected previewProbe) (err error) {
-	for _, authorized := range []bool{false, true} {
-		if err := func() (err error) {
-			req, err := http.NewRequestWithContext(c.ctx, "GET", address, nil)
-			if err != nil {
-				return err
-			}
-			if authorized {
-				req.Header.Set("CF-Access-Client-Id", t.accessID)
-				req.Header.Set("CF-Access-Client-Secret", t.accessSecret)
-			}
-			resp, err := c.http.Do(req)
-			if err != nil {
-				return err
-			}
-			defer func() { err = errors.Join(err, resp.Body.Close()) }()
-			if !authorized {
-				denied := resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
-				if resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusTemporaryRedirect {
-					login, err := url.Parse(resp.Header.Get("Location"))
-					if err != nil {
-						return err
-					}
-					denied = login.Scheme == "https" && strings.HasSuffix(login.Hostname(), ".cloudflareaccess.com") && strings.HasPrefix(login.Path, "/cdn-cgi/access/login")
-				}
-				if !denied {
-					return fmt.Errorf("anonymous request was not denied by Access: %s (HTTP %d)", address, resp.StatusCode)
-				}
-				return nil
-			}
-			if resp.StatusCode != expected.status {
-				return fmt.Errorf("authorized request failed: %s (HTTP %d)", address, resp.StatusCode)
-			}
-			if len(expected.locations) > 0 {
-				actual, err := req.URL.Parse(resp.Header.Get("Location"))
-				if err != nil {
-					return err
-				}
-				for _, location := range expected.locations {
-					target, err := url.Parse(location)
-					if err != nil {
-						return err
-					}
-					wanted := req.URL.ResolveReference(target)
-					if actual.String() == wanted.String() {
-						return nil
-					}
-				}
-				return fmt.Errorf("authorized redirect has an unexpected target: %s", address)
-			}
-			hash := sha256.New()
-			if _, err := io.Copy(hash, resp.Body); err != nil {
-				return fmt.Errorf("read authorized response: %w", err)
-			}
-			if !bytes.Equal(hash.Sum(nil), expected.hash[:]) {
-				return fmt.Errorf("authorized response differs from supplied artifact: %s", address)
-			}
-			return nil
-		}(); err != nil {
+// probe checks that an anonymous request is denied, then that the service
+// token gets the supplied response. Until the deadline, it retries an
+// authorized response that is not the upload's yet.
+func (c *previewClient) probe(t *previewTarget, address string, expected previewProbe, deadline time.Time) error {
+	if err := c.probeAnonymous(address); err != nil {
+		return err
+	}
+	delay := c.retryDelay
+	for {
+		err := c.probeAuthorized(t, address, expected)
+		var pending *pendingResponseError
+		if !errors.As(err, &pending) || time.Until(deadline) < delay {
 			return err
 		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-c.ctx.Done():
+			timer.Stop()
+			return errors.Join(err, c.ctx.Err())
+		case <-timer.C:
+		}
+		delay = min(2*delay, 10*time.Second)
+	}
+}
+
+// pendingResponseError is an authorized response that differs from the
+// upload, which a host still serving an earlier state gives.
+type pendingResponseError struct{ msg string }
+
+func (e *pendingResponseError) Error() string { return e.msg }
+
+func (c *previewClient) probeAnonymous(address string) (err error) {
+	req, err := http.NewRequestWithContext(c.ctx, "GET", address, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, resp.Body.Close()) }()
+	denied := resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
+	if resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusTemporaryRedirect {
+		login, err := url.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			return err
+		}
+		denied = login.Scheme == "https" && strings.HasSuffix(login.Hostname(), ".cloudflareaccess.com") && strings.HasPrefix(login.Path, "/cdn-cgi/access/login")
+	}
+	if !denied {
+		return fmt.Errorf("anonymous request was not denied by Access: %s (HTTP %d)", address, resp.StatusCode)
+	}
+	return nil
+}
+
+func (c *previewClient) probeAuthorized(t *previewTarget, address string, expected previewProbe) (err error) {
+	req, err := http.NewRequestWithContext(c.ctx, "GET", address, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("CF-Access-Client-Id", t.accessID)
+	req.Header.Set("CF-Access-Client-Secret", t.accessSecret)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, resp.Body.Close()) }()
+	if resp.StatusCode != expected.status {
+		return &pendingResponseError{fmt.Sprintf("authorized request failed: %s (HTTP %d)", address, resp.StatusCode)}
+	}
+	if len(expected.locations) > 0 {
+		actual, err := req.URL.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			return err
+		}
+		for _, location := range expected.locations {
+			target, err := url.Parse(location)
+			if err != nil {
+				return err
+			}
+			if actual.String() == req.URL.ResolveReference(target).String() {
+				return nil
+			}
+		}
+		return &pendingResponseError{fmt.Sprintf("authorized redirect has an unexpected target: %s", address)}
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, resp.Body); err != nil {
+		return fmt.Errorf("read authorized response: %w", err)
+	}
+	if !bytes.Equal(hash.Sum(nil), expected.hash[:]) {
+		return &pendingResponseError{fmt.Sprintf("authorized response differs from supplied artifact: %s", address)}
 	}
 	return nil
 }

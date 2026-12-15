@@ -134,10 +134,18 @@ the Cloudflare API, so it needs the API token and all three Access secrets. It
 changes nothing, and its local `cf` dry run checks only the upload's
 arguments. A real preview enables the Worker's
 preview URLs, uploads, and checks that every preview host refuses anonymous
-requests and serves the site to the service token. It prints the preview URLs
-only after those checks pass; when they fail, it deletes the upload. A later
+requests and serves the site to the service token. Cloudflare takes a while to
+serve a new upload, so for up to two minutes it retries a host that does not
+serve it yet. It prints the preview URLs only after those checks pass. A later
 production deploy disables preview URLs again, and the next preview re-enables
 them after the same checks.
+
+When the checks fail, the upload stays: Cloudflare cannot remove one upload of
+a preview, and the branch URL serves the failed one until the branch's next
+preview. The error names the upload and gives the command that removes the
+branch's preview with all of its uploads, `cf previews delete <branch> --worker
+<worker>`. Run it when the failed upload must not stay, for example because
+Access did not protect it.
 
 A preview prints two kinds of URL:
 
