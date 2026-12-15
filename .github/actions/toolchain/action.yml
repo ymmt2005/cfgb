@@ -49,8 +49,8 @@ runs:
       working-directory: renderer/tests/browser
       run: npm ci
     # Chromium's system packages come from the Ubuntu mirror, which can serve
-    # them at tens of kB/s. The cache keeps them for each runner image and
-    # Playwright version; apt downloads only what the cache lacks.
+    # them at tens of kB/s. The cache keeps the packages that a successful run
+    # downloaded for each runner image and Playwright version.
     - name: Name the runner image
       if: inputs.browser == 'true'
       id: runner-image
@@ -58,21 +58,49 @@ runs:
       run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
     - name: Cache Chromium's system packages
       if: inputs.browser == 'true'
+      id: chromium-debs
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: ~/.cache/cfgb-chromium-debs
         key: chromium-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.image }}-${{ hashFiles('renderer/tests/browser/package-lock.json', '.github/actions/toolchain/action.yml') }}
+    # With the cache, dpkg installs the packages, so apt does not update its
+    # package lists from every source of the runner image, any of which can
+    # be down. Without it, Playwright runs apt with only the Ubuntu sources:
+    # Microsoft's, which the image adds, has refused apt with HTTP 403.
     - name: Install Chromium
       if: inputs.browser == 'true'
       shell: bash
       working-directory: renderer/tests/browser
+      env:
+        CACHE_HIT: ${{ steps.chromium-debs.outputs.cache-hit }}
       run: |
         debs=~/.cache/cfgb-chromium-debs
         mkdir -p "$debs"
-        echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99cfgb-keep-debs > /dev/null
         shopt -s nullglob
         cached=("$debs"/*.deb)
         echo "${#cached[@]} cached packages"
+        if [[ $CACHE_HIT == true ]]; then
+          if ((${#cached[@]} == 0)) || sudo dpkg -i -- "${cached[@]}"; then
+            npx --no-install playwright install chromium
+            exit 0
+          fi
+          echo "::warning::dpkg could not install the cached packages; installing them with apt"
+        fi
+        hidden=$(mktemp -d)
+        restore() {
+          local moved=("$hidden"/*)
+          if ((${#moved[@]})); then
+            sudo mv -- "${moved[@]}" /etc/apt/sources.list.d/
+          fi
+        }
+        trap restore EXIT
+        for source in /etc/apt/sources.list.d/*; do
+          if grep -q 'packages\.microsoft\.com' -- "$source"; then
+            echo "Leaving out $source"
+            sudo mv -- "$source" "$hidden"/
+          fi
+        done
+        echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99cfgb-keep-debs > /dev/null
         if ((${#cached[@]})); then
           sudo cp -- "${cached[@]}" /var/cache/apt/archives/
         fi
