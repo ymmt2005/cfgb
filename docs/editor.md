@@ -122,8 +122,9 @@ not work next to Japanese, such as `_強調_` or `**重要。**と`. Each findin
 shows its line, the text and its correction. **Fix** makes that change in the
 page, and **Ignore** drops the finding. The findings are the model's
 judgement: it can miss mistakes, and a correction can be wrong, so review
-each one. A finding whose text has since changed cannot be fixed; check
-again. Opening another page drops the findings.
+each one. The findings are for the page as it was checked: after you edit it
+yourself, **Fix** drops them, and you check again. Opening another page drops
+them too.
 
 #### Translation
 

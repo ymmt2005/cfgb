@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   aidOf, checkInput, checkOutput, checkProblem, checkReply, LEAD_EXAMPLES, leadInput, leadOutput, leadProblem, leadReply,
   locateFinding, MODEL, SAMPLE_LENGTH, streamedText, styleSample, translateInput, translateProblem, translateReply,
-  TRANSLATION_SAMPLES, translationOutput, workersAI,
+  TRANSLATION_SAMPLES, translationOutput, translationText, workersAI,
 } from "../src/ai.mjs";
 import { delta, events } from "./sse.mjs";
 
@@ -131,12 +131,24 @@ test("findings apply only where the page has their text", () => {
 });
 
 test("a finding's text is found on its line, or where it occurs only once", () => {
-  assert.equal(locateFinding("x\ny\nx\n", "x", 3), 4);
-  assert.equal(locateFinding("x\ny\nx\n", "x", 1), 0);
-  assert.equal(locateFinding("x\ny\nx\n", "x", 2), -1);
-  assert.equal(locateFinding("a\ny\n", "y", 7), 2);
-  assert.equal(locateFinding("a\ny\n", "z", 2), -1);
-  assert.equal(locateFinding("a\r\nb c\r\n", "c", 2), 5);
+  assert.deepEqual(locateFinding("x\ny\nx\n", "x", 3), { at: 4, length: 1, line: 3 });
+  assert.deepEqual(locateFinding("x\ny\nx\n", "x", 1), { at: 0, length: 1, line: 1 });
+  assert.equal(locateFinding("x\ny\nx\n", "x", 2), undefined);
+  // The model's line can be wrong; the place has the text's own line.
+  assert.deepEqual(locateFinding("a\ny\n", "y", 7), { at: 2, length: 1, line: 2 });
+  assert.equal(locateFinding("a\ny\n", "z", 2), undefined);
+  assert.deepEqual(locateFinding("a\r\nb c\r\n", "c", 2), { at: 5, length: 1, line: 2 });
+  // Line breaks match CRLF or LF, even in a text that mixes them.
+  assert.deepEqual(locateFinding("a\r\nb\nc\r\nd\n", "b\nc\nd", 2), { at: 3, length: 6, line: 2 });
+  assert.deepEqual(locateFinding("a.b\na*b\n", "a*b", 2), { at: 4, length: 3, line: 2 });
+});
+
+test("finding a common text on a long page takes one pass", () => {
+  const page = "**a** b\n\n".repeat(20000);
+  const started = performance.now();
+  for (let i = 0; i < 10; i++) assert.equal(locateFinding(page, "**", 2), undefined);
+  // Scanning the page again for each occurrence took seconds.
+  assert.ok(performance.now() - started < 1000);
 });
 
 test("a check reply carries the findings, or why there are none", async () => {
@@ -158,8 +170,15 @@ test("a check reply carries the findings, or why there are none", async () => {
 test("a style sample is the lead and the first paragraphs of prose", () => {
   const prose = "あ".repeat(SAMPLE_LENGTH - 3);
   const body = `\`\`\`go\ncode\n\`\`\`\n\n${prose}\n\n<div>html</div>\n\n![図](./assets/a.png)\n\n| a |\n| - |\n\n    indented\n\n二段落目。\n\n三段落目。\n`;
-  assert.equal(styleSample(" リード。 ", body), `Lead: リード。\n\n${prose}\n\n二段落目。`);
+  // The paragraph that reaches the limit is cut there.
+  assert.equal(styleSample(" リード。 ", body), `Lead: リード。\n\n${prose}\n\n二段落`);
   assert.equal(styleSample("", "一つ。\r\n\r\n二つ。"), "一つ。\n\n二つ。");
+  // Code with blank lines inside stays out.
+  assert.equal(styleSample("", "```go\nfunc a() {}\n\nfunc b() {}\n```\n\nProse.\n"), "Prose.");
+  assert.equal(styleSample("", "~~~\na\n\n```\n\nb\n~~~\n\nProse.\n"), "Prose.");
+  // A long paragraph is cut at the limit.
+  assert.equal(styleSample("", "行。\n".repeat(1000)), "行。\n".repeat(1000).slice(0, SAMPLE_LENGTH));
+  assert.equal(styleSample("", "あ".repeat(SAMPLE_LENGTH) + "\n\n次。"), "あ".repeat(SAMPLE_LENGTH));
 });
 
 const translation = { from: "ja", to: "en", title: "題", lead: "リード。", article: "本文。\n", samples: [] };
@@ -211,6 +230,55 @@ test("streamed answers arrive as text, and stream errors end them", async () => 
     ["日本", "語。"]);
   await assert.rejects(read(events(delta("a"), delta("b", "length"), "[DONE]")), /cut off/);
   await assert.rejects(read(events(delta("a"), { errors: [{ message: "3046: Request timeout" }] })), /3046: Request timeout/);
+});
+
+// A model's stream that sends one piece and then waits, and says when it is
+// cancelled.
+function waiting() {
+  const cancelled = Promise.withResolvers();
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta("<title>"))}\n\n`));
+    },
+    cancel: cancelled.resolve,
+  });
+  return { stream, cancelled: cancelled.promise };
+}
+
+test("a reader that stops early stops the model's stream", async () => {
+  const model = waiting();
+  for await (const text of streamedText(model.stream)) {
+    assert.equal(text, "<title>");
+    break;
+  }
+  await model.cancelled;
+
+  const reply = waiting();
+  const { stream } = await translateReply({ run: async () => reply.stream }, translation, locales);
+  const logged = [];
+  const log = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    const reader = stream.getReader();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), '{"text":"<title>"}\n');
+    await reader.cancel();
+    await reply.cancelled;
+  } finally {
+    console.error = log;
+  }
+  assert.deepEqual(logged, []);
+});
+
+test("the browser reads a translation until its end, or its error", async () => {
+  const reply = (...lines) => new Response(lines.map((line) => JSON.stringify(line) + "\n").join("")).body;
+  const read = async (stream) => {
+    let text = "";
+    for await (const piece of translationText(stream)) text += piece;
+    return text;
+  };
+  assert.equal(await read(reply({ text: "日本" }, { text: "語" }, { done: true })), "日本語");
+  await assert.rejects(read(reply({ text: "a" }, { error: "Workers AI could not translate the article: 3046" })), /could not translate the article: 3046/);
+  await assert.rejects(read(reply({ text: "a" })), /stopped before its end/);
 });
 
 test("a translation reply streams the text as lines of JSON", async () => {

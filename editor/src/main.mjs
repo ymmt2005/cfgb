@@ -9,14 +9,16 @@ import {
   createCodeBlockCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, wrapInBlockquoteCommand,
   wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
-import { fieldChanges, now, offset, readFields, setField, splitTime } from "./frontmatter.mjs";
+import { eolOf, fieldChanges, now, offset, readFields, readSettings, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, commitCache } from "./preview.mjs";
 import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
 import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { contentFile } from "./content.mjs";
-import { LEAD_EXAMPLES, LEAD_LENGTH, locateFinding, styleSample, TRANSLATION_SAMPLES, translationOutput } from "./ai.mjs";
+import {
+  LEAD_EXAMPLES, LEAD_LENGTH, locateFinding, styleSample, TRANSLATION_SAMPLES, translationOutput, translationText,
+} from "./ai.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
 import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
@@ -25,8 +27,9 @@ import { postUrl } from "../../renderer/src/markdown/site-index.mjs";
 const $ = (id) => document.getElementById(id);
 let session, groups, group, locale, editing, code, initial, originalBody, originalSource, newTranslationTemplate, sourceMode = false;
 // The Markdown check's findings that the author has not fixed or ignored yet,
-// and the file they are for.
-let findings = [], findingsFile, found = 0;
+// each with where its text is in the body the check saw; the file and that
+// body; and how many the check found.
+let findings = [], findingsFile, checkedBody, found = 0;
 let busy = false;
 // The topics file at the loaded head: "absent", "editable", or "unavailable"
 // when it exists but the editor cannot change it (a symlink).
@@ -52,18 +55,18 @@ const formats = {
   codeBlock: [createCodeBlockCommand],
 };
 
-async function api(path, body) {
+// The backend's successful reply to a request, or its error thrown with the
+// reply's status.
+async function request(path, body) {
   const response = await fetch("/api/" + path, body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : {});
-  const result = await response.json();
-  if (!response.ok) {
-    const error = new Error(result.error);
-    error.status = response.status;
-    throw error;
-  }
-  return result;
+  if (response.ok) return response;
+  const error = new Error((await response.json()).error);
+  error.status = response.status;
+  throw error;
 }
+const api = async (path, body) => (await request(path, body)).json();
 
 function status(message) { $("status").textContent = message; }
 
@@ -351,15 +354,13 @@ function countLead() {
   $("lead-count").textContent = `${count} ${characters ? "characters" : "words"}${advice ? ` · ${advice}` : ""}`;
 }
 
-// The leads of the newest other articles in this language, up to
-// LEAD_EXAMPLES, which show the model how the author writes leads.
 // A file's text as edited, or as the loaded head has it. The text is not kept
 // as the file's base, which load() reads when the author opens it.
 const currentText = async (path) => changes.get(path)?.content ?? originals.get(path) ?? (await readFile(path, session.head)).text;
 
-// The front matter fields and body of up to count of the last other articles
-// in lang that pass keep, as examples of the author's style. The page list
-// shows the same order.
+// The settings and body of up to count of the last other articles in lang
+// that pass keep, as examples of the author's style. The page list shows the
+// same order.
 async function otherArticles(lang, count, keep) {
   const others = session.files
     .filter(({ path, kind }) => kind === "article" && localeOf(path) === lang && groupPath(path) !== group)
@@ -371,13 +372,15 @@ async function otherArticles(lang, count, keep) {
   return texts.flatMap((text) => {
     if (text === undefined) return [];
     const { yaml, body } = splitArticle(text, true);
-    const article = { fields: readFields(yaml ?? "") ?? {}, body };
+    const article = { fields: readSettings(yaml ?? ""), body };
     return keep(article) ? [article] : [];
   }).slice(0, count);
 }
 
+// The leads of the newest other articles in this language, up to
+// LEAD_EXAMPLES, which show the model how the author writes leads.
 async function exampleLeads() {
-  const articles = await otherArticles(locale, LEAD_EXAMPLES, ({ fields }) => fields.lead?.trim());
+  const articles = await otherArticles(locale, LEAD_EXAMPLES, ({ fields }) => fields.lead.trim());
   return articles.map(({ fields }) => fields.lead.trim());
 }
 
@@ -386,7 +389,7 @@ async function exampleLeads() {
 async function suggestLead() {
   capture();
   const { body } = splitArticle(editedText(), true);
-  const title = readFields($("yaml").value)?.title ?? "";
+  const { title } = readSettings($("yaml").value);
   const { lead } = await api("lead", { language: locale, title, article: body, examples: await exampleLeads() });
   $("lead-suggestion-text").textContent = lead;
   $("lead-suggestion").hidden = false;
@@ -400,16 +403,20 @@ async function checkMarkdown() {
   capture();
   const { body } = splitArticle(editedText(), isArticle());
   const result = await api("check", { language: locale, markdown: body });
-  showFindings(result.findings);
+  showFindings(result.findings.flatMap((finding) => {
+    const place = locateFinding(body, finding.original, finding.line);
+    return place ? [{ ...finding, ...place }] : [];
+  }), body);
 }
 $("check").onclick = () => run(checkMarkdown, { message: "Checking the Markdown…", control: $("check") })
   .then(() => { if (!$("findings").hidden) $("findings-title").focus(); });
 
-// Shows the check's findings for the open file, or hides them.
-function showFindings(list) {
+// Shows the check's findings in body, the open file's, or hides them.
+function showFindings(list, body) {
   findings = list ?? [];
   found = findings.length;
   findingsFile = list ? file() : undefined;
+  checkedBody = body;
   $("findings").hidden = !list;
   drawFindings();
 }
@@ -450,21 +457,27 @@ function drawFindings() {
   }));
 }
 
-// Replaces a finding's text in the open file, where the check found it, and
-// moves the later findings' lines with it.
+// Replaces a finding's text where the check found it, and moves the later
+// findings with it. The findings are only for the body the check saw: after
+// any other change to it, they are dropped.
 async function fixFinding(finding) {
   capture();
   const parts = splitArticle(editedText(), isArticle());
-  const eol = parts.body.includes("\r\n") ? "\r\n" : "\n";
-  const [original, replacement] = [finding.original, finding.replacement].map((text) => text.replaceAll("\n", eol));
-  const at = locateFinding(parts.body, original, finding.line);
-  if (at < 0) throw new Error("The page no longer has this text. Check the Markdown again.");
-  const body = parts.body.slice(0, at) + replacement + parts.body.slice(at + original.length);
+  if (parts.body !== checkedBody) {
+    showFindings(undefined);
+    throw new Error("The page changed after the check. Check the Markdown again.");
+  }
+  const { at, length } = finding;
+  // The correction's line breaks are the ones the text has there.
+  const replacement = finding.replacement.replace(/\r?\n/g, eolOf(parts.body.slice(at, at + length) || parts.body));
+  const body = parts.body.slice(0, at) + replacement + parts.body.slice(at + length);
+  const breaks = (text) => text.split("\n").length - 1;
+  const shift = { at: replacement.length - length, line: breaks(replacement) - breaks(parts.body.slice(at, at + length)) };
+  // A finding whose text overlaps the fixed text cannot apply any more.
+  findings = findings.filter((other) => other !== finding && (other.at + other.length <= at || other.at >= at + length))
+    .map((other) => other.at > at ? { ...other, at: other.at + shift.at, line: other.line + shift.line } : other);
+  checkedBody = body;
   changes.set(file(), { path: file(), content: joinArticle({ ...parts, body }), encoding: "utf-8" });
-  const lines = (text) => text.split("\n").length;
-  const shift = lines(finding.replacement) - lines(finding.original);
-  findings = findings.filter((other) => other !== finding)
-    .map((other) => other.line > finding.line ? { ...other, line: other.line + shift } : other);
   await open(locale, { remember: false });
   drawFindings();
   status(`Fixed line ${finding.line}.`);
@@ -476,40 +489,24 @@ async function translate(from) {
   capture();
   if (changes.has(file())) throw new Error("This translation already has text. Translate only into an empty translation.");
   const source = splitArticle(await currentText(file(from)), true);
-  const fields = readFields(source.yaml ?? "") ?? {};
+  // The original's settings as cfgb build reads them, such as slug: 2024.
+  const fields = readSettings(source.yaml ?? "");
   const samples = (await otherArticles(locale, TRANSLATION_SAMPLES, ({ body }) => body.trim()))
-    .map(({ fields: { lead }, body }) => styleSample(lead ?? "", body));
-  const response = await fetch("/api/translate", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: locale, title: fields.title ?? "", lead: fields.lead ?? "", article: source.body, samples }),
-  });
-  if (!response.ok) throw new Error((await response.json()).error);
-  let answer = "", buffer = "", done = false;
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  for (;;) {
-    const { value, done: ended } = await reader.read();
-    if (ended) break;
-    buffer += value;
-    const lines = buffer.split("\n");
-    buffer = lines.pop();
-    for (const line of lines.filter(Boolean)) {
-      const event = JSON.parse(line);
-      if (event.error) throw new Error(event.error);
-      if (event.done) done = true;
-      if (event.text) {
-        answer += event.text;
-        status(`Translating from ${language(from)}… ${[...answer].length} characters`);
-      }
-    }
+    .map(({ fields: { lead }, body }) => styleSample(lead, body));
+  const response = await request("translate", { from, to: locale, title: fields.title, lead: fields.lead, article: source.body, samples });
+  let answer = "", characters = 0;
+  for await (const text of translationText(response.body)) {
+    answer += text;
+    characters += [...text].length;
+    status(`Translating from ${language(from)}… ${characters} characters`);
   }
-  if (!done) throw new Error("The translation stopped before its end. Try again.");
   const { title, lead, body } = translationOutput(answer);
   // The translation is published when it is saved; the other fields are
   // the source's, except its old URLs.
   let yaml = setField("", "title", title);
   if (fields.slug) yaml = setField(yaml, "slug", fields.slug);
   yaml = setField(yaml, "publishedAt", now());
-  if (fields.topics?.length) yaml = setField(yaml, "topics", fields.topics);
+  if (fields.topics.length) yaml = setField(yaml, "topics", fields.topics);
   if (lead) yaml = setField(yaml, "lead", lead);
   if (fields.ogImage) yaml = setField(yaml, "ogImage", fields.ogImage);
   changes.set(file(), { path: file(), content: `---\n${yaml}---\n${body}`, encoding: "utf-8" });

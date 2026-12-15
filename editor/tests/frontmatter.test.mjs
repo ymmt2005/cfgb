@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fieldChanges, now, readFields, setField, splitTime } from "../src/frontmatter.mjs";
+import { fieldChanges, now, readFields, readSettings, readSlug, setField, splitTime } from "../src/frontmatter.mjs";
 
 const lead = "lead: >-\n  A long lead\n  on two lines.\n";
 
@@ -139,4 +139,12 @@ test("a comment on a block value's first line stays when the value is written ag
   assert.equal(setField("topics: # tags\n  - a\n", "topics", ["a", "b"]), "topics: [a, b] # tags\n");
   assert.equal(setField("lead: # description\n  Old\n", "lead", "New"), "lead: New # description\n");
   assert.equal(setField("lead: \"Old # not a comment\n  text\"\n", "lead", "New"), "lead: New\n");
+});
+
+test("settings read as cfgb build reads them, numbers and nulls as text", () => {
+  assert.deepEqual(readSettings("title: 1984\nslug: 2024\ntopics: [2026, go]\nlead: ~\nogImage: ./assets/a.png\n"),
+    { title: "1984", slug: "2024", lead: "", ogImage: "./assets/a.png", topics: ["2026", "go"] });
+  assert.deepEqual(readSettings("title: [a]\ntopics: x\n"), { title: "", slug: "", lead: "", ogImage: "", topics: [] });
+  assert.deepEqual(readSettings("title: [\n"), { title: "", slug: "", lead: "", ogImage: "", topics: [] });
+  assert.equal(readSlug("slug: 2024\n"), "2024");
 });

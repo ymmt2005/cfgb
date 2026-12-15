@@ -136,8 +136,19 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
     }
     try {
       response.writeHead(result.status, Object.fromEntries(result.headers));
-      // A streamed reply, such as a translation, reaches the browser as it comes.
-      if (result.body) for await (const chunk of result.body) response.write(chunk);
+      // A streamed reply, such as a translation, reaches the browser as it
+      // comes, and a browser that goes away stops it.
+      if (result.body) {
+        const reader = result.body.getReader();
+        const stop = () => reader.cancel().catch((error) => console.error(`Could not stop a reply: ${error.message}`));
+        response.once("close", stop);
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          response.write(value);
+        }
+        response.off("close", stop);
+      }
       response.end();
     } catch (error) {
       response.destroy(error);
