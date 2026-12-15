@@ -29,9 +29,11 @@ has the **Draft** menu and **Open draft PR**.
    pages** to narrow the list to the pages whose path or name contains the
    text, in every year.
 3. **Languages.** A tab per configured language. A tab marked `+` has no file
-   yet; open it to start that translation.
+   yet; open it to start that translation, or
+   [translate the article](#translation) into it.
 4. **Markdown source.** Switches between the rich-text editor and the Markdown
-   itself, front matter included.
+   itself, front matter included. With Workers AI, **Check Markdown** beside it
+   [finds Markdown mistakes](#markdown-check).
 5. **Toolbar.** Headings, bold, italic, inline code, lists, quotes and code
    blocks for the rich-text editor. **Add image** picks an image file; images
    pasted or dropped into the page are added too. Every image goes into the
@@ -83,9 +85,24 @@ browser's offset on that date. When an entry is written in a form the
 settings cannot show, such as a list where text belongs, the setting is
 disabled; edit it in the front matter YAML.
 
-### Lead suggestions
+### Writing aids
 
-**Suggest a lead** asks Cloudflare Workers AI to write a lead for the open
+With Cloudflare Workers AI, the editor suggests leads, checks the Markdown of
+a page and translates articles. Each aid changes the page only when you ask it
+to, and you review every change before saving it.
+
+The editor uses DeepSeek V4.1 Flash
+(`@cf/deepseek-ai/deepseek-v4.1-flash-1214`) at low reasoning effort, which
+answers in seconds, or for a long translation in a minute or two. Workers AI
+bills the Cloudflare account the editor uses; this model needs the Workers
+Paid plan or prepaid AI Gateway credits. See
+[Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+The deployed editor uses its Worker's AI binding. The local editor offers the
+aids only when it has an [API token](#workers-ai-in-the-local-editor).
+
+#### Lead suggestions
+
+**Suggest a lead** asks Workers AI to write a lead for the open
 article, in its language and in your voice. It sends Workers AI the article's
 title and Markdown, with the leads of up to four other articles in the same
 language as examples of how you write them. These come from the last article
@@ -95,13 +112,33 @@ suggestion appears under the field: **Use it** replaces the lead, **Try again**
 asks for another and **Dismiss** keeps your lead. Nothing changes until you
 use a suggestion; edit it like any lead before saving.
 
-The editor uses DeepSeek V4.1 Flash
-(`@cf/deepseek-ai/deepseek-v4.1-flash-1214`) at low reasoning effort, which
-answers in a few seconds. Workers AI bills the Cloudflare account the editor
-uses; this model needs the Workers Paid plan or prepaid AI Gateway credits.
-See [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
-The deployed editor uses its Worker's AI binding. The local editor offers the
-button only when it has an [API token](#workers-ai-in-the-local-editor).
+#### Markdown check
+
+**Check Markdown** sends the Markdown of the open page, without its front
+matter, and lists what will not render as you meant: for example an unclosed
+link or code fence, a heading without a space after `##`, a table row with
+more cells than its header, leftover Hatena notation, or emphasis that does
+not work next to Japanese, such as `_強調_` or `**重要。**と`. Each finding
+shows its line, the text and its correction. **Fix** makes that change in the
+page, and **Ignore** drops the finding. The findings are the model's
+judgement: it can miss mistakes, and a correction can be wrong, so review
+each one. A finding whose text has since changed cannot be fixed; check
+again. Opening another page drops the findings.
+
+#### Translation
+
+When you open a new translation of an article, a `+` tab with nothing written
+yet, **Translate from** each language the article has fills it with the
+article translated by Workers AI. It sends the article's title, lead and
+Markdown, with the lead and first paragraphs of up to two other articles you
+wrote in the new language, chosen as for lead suggestions, as samples of your
+style. Code, URLs, link and image destinations, raw HTML and diagrams are kept
+as they are, so a link to another article still points at its file in the
+original language. The translation gets the title and lead from the model,
+the original's slug, topics and social image, and the current time as its
+publication time; old URLs are not copied. A new translation in which you
+have already written is not replaced. Read the translation through and edit
+it before saving.
 
 ### Topics
 
@@ -172,7 +209,7 @@ and slugs need no restart.
 
 ### Workers AI in the local editor
 
-To [suggest leads](#lead-suggestions) locally, start the editor with a
+To use the [writing aids](#writing-aids) locally, start the editor with a
 Cloudflare API token that may use Workers AI, such as one from the **Workers
 AI** token template, and the account to bill:
 
@@ -181,7 +218,7 @@ export CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account ID>
 npm --prefix editor run local -- --repo /path/to/blog --cfgb /tmp/cfgb
 ```
 
-Without both variables, the editor works without lead suggestions.
+Without both variables, the editor works without the writing aids.
 
 ## Drafts on Cloudflare
 
@@ -224,8 +261,8 @@ You need:
   creates the editor's Worker and its custom domain, so it needs Workers →
   Admin.
 
-The editor's Worker has a Workers AI binding for
-[lead suggestions](#lead-suggestions), billed to the account it runs on.
+The editor's Worker has a Workers AI binding for the
+[writing aids](#writing-aids), billed to the account it runs on.
 
 To list the URLs, the Worker reads the front matter of every article it has
 not read since it started. On the Workers Free plan, which allows 10 ms of CPU

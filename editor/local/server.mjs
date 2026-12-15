@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetResponse, contentPath, readText } from "../src/content.mjs";
 import { factsFromTexts, siteIndex, siteSettings } from "../src/site-index.mjs";
 import { LocalError, localFiles } from "./files.mjs";
-import { leadReply, workersAI } from "../src/ai.mjs";
+import { aidOf, AI_REPLIES, STREAM_HEADERS, workersAI } from "../src/ai.mjs";
 
 const host = "127.0.0.1";
 const builtAssets = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -102,7 +102,8 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
       }
       return serveAsset(url.pathname, builtAssets);
     }
-    if (request.method === "POST" && ["/api/save", "/api/lead"].includes(url.pathname)) {
+    const aid = aidOf(url.pathname);
+    if (request.method === "POST" && (url.pathname === "/api/save" || aid)) {
       if (request.headers.origin !== origin ||
           request.headers["content-type"]?.split(";")[0] !== "application/json")
         return json({ error: "Requests must come from this editor." }, 403);
@@ -116,8 +117,8 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
       }
       if (url.pathname === "/api/save") return json({ revisions: await files.save(data?.changes) });
       if (!ai) return json({ error: "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to use Workers AI." }, 404);
-      const { status, body } = await leadReply(ai, data, site.locales);
-      return json(body, status);
+      const { status, body, stream } = await AI_REPLIES[aid](ai, data, site.locales);
+      return stream ? new Response(stream, { headers: STREAM_HEADERS }) : json(body, status);
     }
     return json({ error: "Not found." }, 404);
   }
@@ -135,7 +136,9 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
     }
     try {
       response.writeHead(result.status, Object.fromEntries(result.headers));
-      response.end(Buffer.from(await result.arrayBuffer()));
+      // A streamed reply, such as a translation, reaches the browser as it comes.
+      if (result.body) for await (const chunk of result.body) response.write(chunk);
+      response.end();
     } catch (error) {
       response.destroy(error);
     }
@@ -171,7 +174,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       ai: token && account ? workersAI(account, token) : undefined,
     });
     console.log(`CFGB Editor is listening at ${origin}/`);
-    if (!token || !account) console.log("Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to suggest leads with Workers AI.");
+    if (!token || !account) console.log("Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to use the writing aids of Workers AI.");
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

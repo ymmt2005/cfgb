@@ -34,6 +34,9 @@
 #page-title { color: var(--muted); margin: 4rem auto; max-width: 58rem; text-align: center; font-size: 1.05rem; }
 .bar { position: sticky; top: 0; z-index: 2; max-width: 58rem; margin: 0 auto; padding: .9rem 0 .7rem; background: var(--bg); display: grid; gap: .55rem; }
 .bar-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; justify-content: space-between; }
+.aids { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+#translate { display: contents; }
+#translate[hidden] { display: none; }
 .mode[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-hover); font-weight: 600; }
 .toolbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .toolbar button { min-height: 2rem; border: 0; padding: 0 .6rem; border-radius: 6px; background: transparent; }
@@ -71,7 +74,15 @@
 .cm-scroller { overflow: auto; font-family: var(--mono); }
 
 /* Settings */
-#settings > h2 { font-size: 1.1rem; margin: 0 0 1rem; }
+#settings > h2, #findings > h2 { font-size: 1.1rem; margin: 0 0 1rem; }
+#findings { margin-bottom: 1.6rem; padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
+#finding-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.finding { padding: .7rem .8rem; border: 1px dashed var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); }
+.finding p { margin: 0 0 .5rem; line-height: 1.45; overflow-wrap: anywhere; }
+.finding pre { margin: 0 0 .5rem; padding: .35rem .5rem; border-radius: 4px; font-size: .82rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); }
+.finding del { text-decoration: line-through; color: var(--muted); }
+.finding ins { text-decoration: none; }
+.finding .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 #fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; }
 #fields > label, .field-label, fieldset legend, .lead label { font-weight: 600; font-size: .93rem; }
 .lead { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .45rem; }
