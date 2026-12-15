@@ -680,7 +680,40 @@ describe(
           assert.equal(await page.locator(".rail").count(), rail ? 1 : 0);
         });
       });
+
+      test(`a wide window widens the article, and collapsing its table of contents keeps the page in place (${locale})`, async () => {
+        await withPage(site, { viewport: { width: 1716, height: 900 } }, async (page) => {
+          const box = async (selector) => {
+            const { x, width } = await page.locator(selector).first().boundingBox();
+            return { left: Math.round(x), right: Math.round(x + width), width: Math.round(width) };
+          };
+          await page.goto(`${site.origin}${withTOC}`);
+          const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+          const toc = await box(".toc-desktop");
+          const open = await box(".frame-main");
+          const railOpen = rail && await box(".rail");
+          assert.ok(open.width > 40 * rem, `the article column is wider than 40rem: ${open.width}`);
+          if (rail) assert.equal(railOpen.right, (await box(".wrap.frame")).right, "the page fills the width beside the table of contents and side column");
+
+          await page.locator(".toc-desktop summary").click();
+          const collapsed = await box(".frame-main");
+          assert.equal(collapsed.left, toc.left, "the article takes the table of contents' place");
+          assert.equal(collapsed.right, open.right, "the article keeps its right edge");
+          if (rail) assert.deepEqual(await box(".rail"), railOpen, "the side column stays in place");
+        });
+      });
     }
+
+    test("a post list fills the main column on a wide window", async () => {
+      await withPage(site, { viewport: { width: 1716, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        const main = await page.locator(".frame-main").boundingBox();
+        const list = await page.locator(".post-list").boundingBox();
+        const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+        assert.ok(main.width > 46 * rem, `the main column is wider than 46rem: ${main.width}`);
+        assert.equal(Math.round(list.width), Math.round(main.width));
+      });
+    });
 
     test("theme menu dismisses on outside pointer and keyboard focus departure", async () => {
       await withPage(site, {}, async (page) => {

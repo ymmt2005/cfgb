@@ -71,10 +71,10 @@
   --serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", "Noto Serif JP", "Iowan Old Style", "Palatino Linotype", Palatino, serif;
   --sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic Medium", "Yu Gothic", "YuGothic", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Source Code Pro", Menlo, Consolas, monospace;
-  --measure: 40rem;
+  --measure: 60rem;
   --toc: 15rem;
   --rail: 13.5rem;
-  --page: 78rem;
+  --page: 90rem;
   --pad: 1.25rem;
 }
 
@@ -556,7 +556,6 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
 }
 
 .home-intro {
-  max-width: var(--measure);
   margin: 0 0 2.5rem;
 }
 .home-intro p { margin: 0 0 0.8rem; }
@@ -569,7 +568,7 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
   margin: 0 0 1rem;
 }
 
-.post-list { list-style: none; margin: 0; padding: 0; max-width: 46rem; }
+.post-list { list-style: none; margin: 0; padding: 0; }
 .post-list li {
   padding: 1.15rem 0;
   border-top: 1px solid var(--line);
@@ -601,6 +600,8 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
   font-size: 0.78rem;
 }
 
+/* The main column takes the page's width beside the side column, and beside
+   the table of contents on wide windows, up to the measure. */
 .frame {
   display: grid;
   grid-template-columns: minmax(0, var(--measure)) var(--rail);
@@ -943,7 +944,7 @@ html:has(.diagram-viewer[open]) { overflow: hidden; }
 .diagram-canvas pre.mermaid svg { width: 100%; height: 100%; max-width: none !important; }
 .diagram-message { margin: 0; padding: 0.5rem 0.8rem; font: 0.85rem var(--sans); }
 
-.page-narrow { max-width: var(--measure); }
+.page-narrow { max-width: 40rem; }
 .page-narrow h1 { font-family: var(--serif); font-weight: 560; }
 
 .search-box, .filters {
@@ -1003,7 +1004,8 @@ footer.site a { color: var(--muted); }
   .frame-article.frame-no-rail {
     grid-template-columns: var(--toc) minmax(0, var(--measure));
   }
-  /* A collapsed table of contents, or none on an article, widens the column. */
+  /* A collapsed table of contents, or none on an article, gives its column
+     and gap to the article, so the page and the side column stay in place. */
   .frame-article:has(.toc-desktop:not([open])),
   .frame-wide {
     grid-template-columns: minmax(0, calc(var(--measure) + var(--toc) + 2.5rem)) var(--rail);
