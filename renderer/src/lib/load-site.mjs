@@ -110,6 +110,11 @@ function buildRoutes(site, posts, topics) {
   return routes;
 }
 
+// A topic's name in a language, or its ID when it has none there.
+export function topicName(topics, topic, locale) {
+  return topics[topic]?.[locale] || topic;
+}
+
 export function archiveTitle(year, month, locale) {
   const entry = localeEntry(locale);
   if (entry.date.archive === "ymd-kanji") return `${year}年${Number(month)}月`;

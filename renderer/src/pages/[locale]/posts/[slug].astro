@@ -3,7 +3,7 @@ import { render } from "astro:content";
 import Base from "../../../layouts/Base.astro";
 import { groupCounterparts } from "../../../lib/locale-link.mjs";
 import { posts, renderedProse } from "../../../lib/content";
-import { absolute, sitePath, formatDate, loadSite } from "../../../lib/load-site.mjs";
+import { absolute, sitePath, formatDate, loadSite, topicName } from "../../../lib/load-site.mjs";
 import { socialImageFor } from "../../../lib/social-images.mjs";
 
 export async function getStaticPaths() {
@@ -57,7 +57,7 @@ const jsonLd = {
     <div class="meta-row">
       <p class="topics">
         {post.data.topics.map((topic) => (
-          <a href={sitePath(site, `/${locale}/topics/${topic}/`)} data-pagefind-filter={`topic:${topic}`}>{topics[topic]?.[locale] || topic}</a>
+          <a href={sitePath(site, `/${locale}/topics/${topic}/`)} data-pagefind-filter={`topic:${topic}`}>{topicName(topics, topic, locale)}</a>
         ))}
       </p>
     </div>

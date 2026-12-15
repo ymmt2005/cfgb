@@ -2,7 +2,7 @@
 import Base from "../../../layouts/Base.astro";
 import PostList from "../../../components/PostList.astro";
 import { posts, renderedProse } from "../../../lib/content";
-import { loadSite } from "../../../lib/load-site.mjs";
+import { loadSite, topicName } from "../../../lib/load-site.mjs";
 
 export async function getStaticPaths() {
   const { topics } = loadSite();
@@ -21,7 +21,7 @@ export async function getStaticPaths() {
 }
 const { locale, topic } = Astro.params;
 const { topics } = loadSite();
-const label = topics[topic]?.[locale] || topic;
+const label = topicName(topics, topic, locale);
 const list = (await posts()).filter((post) => post.locale === locale && post.data.topics.includes(topic));
 const aside = await renderedProse("aside", locale);
 ---

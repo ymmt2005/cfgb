@@ -63,6 +63,7 @@ test(
                 publishedAt: "2026-09-20T00:00:00Z",
                 topics: [
                   "constructor",
+                  "constructor",
                   "__proto__",
                   "toString",
                   "hasOwnProperty",
@@ -109,7 +110,14 @@ test(
         );
         assert.ok(html.includes(label));
         assert.ok(html.includes("Visible article"));
+        assert.ok(html.includes('<a href="/en/topics/" aria-current="page">'), "the header marks Topics on a topic page");
       }
+      // The topic list counts an article once for each topic it lists, even
+      // a topic listed twice, and leaves out names that are not topics.
+      const list = readFileSync(path.join(dist, "en", "topics", "index.html"), "utf8");
+      assert.ok(list.includes('<a href="/en/topics/constructor/">Registered constructor</a> (1)'), "a repeated topic counts the article once");
+      assert.ok(list.includes('<a href="/en/topics/__proto__/">Registered prototype</a> (1)'));
+      assert.equal(list.includes("toString"), false);
       for (const name of ["toString", "hasOwnProperty"]) {
         assert.equal(
           existsSync(path.join(dist, "en", "topics", name)),
