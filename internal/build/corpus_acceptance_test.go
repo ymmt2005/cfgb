@@ -75,7 +75,7 @@ func loadCorpusExpectations(root, out, baseURL string) (corpusExpectations, erro
 	}
 	slices.Sort(want.Locales)
 	for name, dest := range map[string]any{"articles.json": &want.Articles, "sitemap.json": &want.Sitemap} {
-		raw, err := os.ReadFile(filepath.Join(root, "tests", "expected", name))
+		raw, err := os.ReadFile(filepath.Join("testdata", "example", name))
 		if err != nil {
 			return want, err
 		}

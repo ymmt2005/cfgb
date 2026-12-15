@@ -12,8 +12,8 @@ rules for errors, files and tests.
 
 | Repository | Contents |
 | --- | --- |
-| [cfgb](https://github.com/ymmt2005/cfgb) | The CLI, renderer, Worker, editor and schemas |
-| [cfgb-example](https://github.com/ymmt2005/cfgb-example) | An example blog, and the expected pages, sitemap and search results that CFGB's tests compare against |
+| [cfgb](https://github.com/ymmt2005/cfgb) | The CLI, renderer, Worker, editor and schemas, and the expected results of building the example |
+| [cfgb-example](https://github.com/ymmt2005/cfgb-example) | An example blog that CFGB's tests build |
 
 ## Layout
 
@@ -65,7 +65,8 @@ node --test renderer/tests/browser/*.test.mjs
 ```
 
 The example acceptance test builds cfgb-example and compares its pages,
-sitemap and search index with the expected results stored there. CI checks out
+sitemap and search index with the expected results in
+[`internal/build/testdata/example/`](../internal/build/testdata/example/README.md). CI checks out
 the commit in `CFGB_EXAMPLE_REF` of `.github/workflows/ci.yml`; move that pin
 when a change needs a new example.
 
