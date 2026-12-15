@@ -1211,17 +1211,27 @@ test("the rich-text editor links, inserts blocks, finds and replaces, and captio
 
     // Ctrl+K links the selected word, suggesting the site's other articles.
     // Select a text in the editor, as the reader would by dragging over it.
-    const select = (text) => prose.evaluate((root, text) => {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode()) {
-        const at = walker.currentNode.data.indexOf(text);
-        if (at < 0) continue;
-        root.focus();
-        getSelection().setBaseAndExtent(walker.currentNode, at, walker.currentNode, at + text.length);
-        return;
-      }
-      throw new Error(`No text ${text}`);
-    }, text);
+    const select = async (text) => {
+      const box = await prose.evaluate((root, text) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const at = walker.currentNode.data.indexOf(text);
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(walker.currentNode, at);
+          range.setEnd(walker.currentNode, at + text.length);
+          const { left, right, top, height } = range.getBoundingClientRect();
+          return { left, right, y: top + height / 2 };
+        }
+        throw new Error(`No text ${text}`);
+      }, text);
+      // Press inside the first character and release inside the last one,
+      // each before and past its middle.
+      await page.mouse.move(box.left + 1, box.y);
+      await page.mouse.down();
+      await page.mouse.move(box.right - 1, box.y, { steps: 5 });
+      await page.mouse.up();
+    };
     await select("Leaves");
     const bubble = page.getByRole("toolbar", { name: "Selected text" });
     await bubble.getByRole("button", { name: "Bold" }).waitFor();
