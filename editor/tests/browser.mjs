@@ -1386,17 +1386,33 @@ test("the local editor streams a translation as it comes and stops the model whe
   }) };
   const server = await startLocalEditor({ repo, cfgb, port: 0, ai });
   t.after(() => server.close());
-  const abort = new AbortController();
-  const response = await fetch(server.origin + "/api/translate", {
-    method: "POST", signal: abort.signal,
+  const ask = (signal) => fetch(server.origin + "/api/translate", {
+    method: "POST", signal,
     headers: { Origin: server.origin, "Content-Type": "application/json" },
     body: JSON.stringify({ from: "ja", to: "en", title: "秋", lead: "", article: "本文。", samples: [] }),
   });
+  const abort = new AbortController();
+  const response = await ask(abort.signal);
   assert.equal(response.status, 200);
   const reader = response.body.getReader();
   assert.equal(new TextDecoder().decode((await reader.read()).value), '{"text":"<title>"}\n');
   abort.abort();
   await cancelled.promise;
+
+  // A browser that goes away while the model starts stops it too.
+  const started = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  ai.run = async (model, input, { signal }) => {
+    started.resolve();
+    await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    return new ReadableStream({ cancel: stopped.resolve });
+  };
+  const early = new AbortController();
+  const asked = ask(early.signal);
+  await started.promise;
+  early.abort();
+  await assert.rejects(asked, { name: "AbortError" });
+  await stopped.promise;
 });
 
 test("Translate fills a new translation from another language in the author's voice", async (t) => {

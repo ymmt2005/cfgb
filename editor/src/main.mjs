@@ -9,7 +9,7 @@ import {
   createCodeBlockCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, wrapInBlockquoteCommand,
   wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
-import { eolOf, fieldChanges, now, offset, readFields, readSettings, setField, splitTime } from "./frontmatter.mjs";
+import { fieldChanges, now, offset, readFields, readSettings, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, commitCache } from "./preview.mjs";
 import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
@@ -17,7 +17,7 @@ import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
 import { contentFile } from "./content.mjs";
 import {
-  LEAD_EXAMPLES, LEAD_LENGTH, locateFinding, styleSample, TRANSLATION_SAMPLES, translationOutput, translationText,
+  applyFix, LEAD_EXAMPLES, LEAD_LENGTH, locateFinding, styleSample, TRANSLATION_SAMPLES, translationOutput, translationText,
 } from "./ai.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
@@ -468,11 +468,7 @@ async function fixFinding(finding) {
     throw new Error("The page changed after the check. Check the Markdown again.");
   }
   const { at, length } = finding;
-  // The correction's line breaks are the ones the text has there.
-  const replacement = finding.replacement.replace(/\r?\n/g, eolOf(parts.body.slice(at, at + length) || parts.body));
-  const body = parts.body.slice(0, at) + replacement + parts.body.slice(at + length);
-  const breaks = (text) => text.split("\n").length - 1;
-  const shift = { at: replacement.length - length, line: breaks(replacement) - breaks(parts.body.slice(at, at + length)) };
+  const { text: body, shift } = applyFix(parts.body, finding);
   // A finding whose text overlaps the fixed text cannot apply any more.
   findings = findings.filter((other) => other !== finding && (other.at + other.length <= at || other.at >= at + length))
     .map((other) => other.at > at ? { ...other, at: other.at + shift.at, line: other.line + shift.line } : other);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  aidOf, checkInput, checkOutput, checkProblem, checkReply, LEAD_EXAMPLES, leadInput, leadOutput, leadProblem, leadReply,
+  aidOf, applyFix, checkInput, checkOutput, checkProblem, checkReply, LEAD_EXAMPLES, leadInput, leadOutput, leadProblem, leadReply,
   locateFinding, MODEL, SAMPLE_LENGTH, streamedText, styleSample, translateInput, translateProblem, translateReply,
   TRANSLATION_SAMPLES, translationOutput, translationText, workersAI,
 } from "../src/ai.mjs";
@@ -141,6 +141,21 @@ test("a finding's text is found on its line, or where it occurs only once", () =
   // Line breaks match CRLF or LF, even in a text that mixes them.
   assert.deepEqual(locateFinding("a\r\nb\nc\r\nd\n", "b\nc\nd", 2), { at: 3, length: 6, line: 2 });
   assert.deepEqual(locateFinding("a.b\na*b\n", "a*b", 2), { at: 4, length: 3, line: 2 });
+  // Occurrences can overlap, as two of three equal lines do.
+  assert.deepEqual(locateFinding("a\na\na\n", "a\na", 2), { at: 2, length: 3, line: 2 });
+  assert.equal(locateFinding("a\na\na\n", "a\na", 9), undefined);
+});
+
+test("a fix keeps the page's line breaks and says how far later places move", () => {
+  // A correction of one line takes the page's line breaks.
+  assert.deepEqual(applyFix("```go\r\nx\r\n", { at: 7, length: 1, replacement: "x\n```" }),
+    { text: "```go\r\nx\r\n```\r\n", shift: { at: 5, line: 1 } });
+  assert.deepEqual(applyFix("a\nb\n", { at: 2, length: 1, replacement: "b\r\n\r\nc" }),
+    { text: "a\nb\n\nc\n", shift: { at: 3, line: 2 } });
+  // Text across lines keeps the line breaks it has.
+  assert.deepEqual(applyFix("a\r\nb\nc\r\n", { at: 3, length: 3, replacement: "B\nC" }),
+    { text: "a\r\nB\nC\r\n", shift: { at: 0, line: 0 } });
+  assert.deepEqual(applyFix("x", { at: 0, length: 1, replacement: "x\ny" }), { text: "x\ny", shift: { at: 2, line: 1 } });
 });
 
 test("finding a common text on a long page takes one pass", () => {
@@ -307,8 +322,16 @@ test("the REST API passes a streamed answer through", async () => {
     sent.push(JSON.parse(init.body));
     return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
   };
-  const stream = await workersAI("a", "t", send).run(MODEL, { stream: true });
+  const stop = new AbortController();
+  const signals = [];
+  const watched = async (url, init) => {
+    signals.push(init.signal);
+    return send(url, init);
+  };
+  const stream = await workersAI("a", "t", watched).run(MODEL, { stream: true }, { signal: stop.signal });
   assert.deepEqual(sent, [{ stream: true }]);
+  // The request stops with the signal, such as for a browser that went away.
+  assert.equal(signals[0], stop.signal);
   let text = "";
   for await (const piece of streamedText(stream)) text += piece;
   assert.equal(text, "x");

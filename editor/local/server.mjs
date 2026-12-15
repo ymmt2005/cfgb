@@ -80,7 +80,8 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
   await files.list();
 
   let origin;
-  async function handle(request) {
+  // gone stops the work of a request whose browser has gone away.
+  async function handle(request, gone) {
     if (request.headers.host !== new URL(origin).host)
       return json({ error: "Use the editor's loopback URL." }, 403);
     const url = new URL(origin + request.url);
@@ -117,16 +118,19 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
       }
       if (url.pathname === "/api/save") return json({ revisions: await files.save(data?.changes) });
       if (!ai) return json({ error: "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to use Workers AI." }, 404);
-      const { status, body, stream } = await AI_REPLIES[aid](ai, data, site.locales);
+      const { status, body, stream } = await AI_REPLIES[aid](ai, data, site.locales, gone);
       return stream ? new Response(stream, { headers: STREAM_HEADERS }) : json(body, status);
     }
     return json({ error: "Not found." }, 404);
   }
 
   const server = createServer(async (request, response) => {
+    // The browser can go away at any time, even before the reply starts.
+    const gone = new AbortController();
+    response.once("close", () => gone.abort());
     let result;
     try {
-      result = await handle(request);
+      result = await handle(request, gone.signal);
     } catch (error) {
       if (error instanceof LocalError) result = json({ error: error.message }, error.status);
       else {
@@ -141,13 +145,14 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
       if (result.body) {
         const reader = result.body.getReader();
         const stop = () => reader.cancel().catch((error) => console.error(`Could not stop a reply: ${error.message}`));
-        response.once("close", stop);
+        if (gone.signal.aborted) await stop();
+        else gone.signal.addEventListener("abort", stop, { once: true });
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
           response.write(value);
         }
-        response.off("close", stop);
+        gone.signal.removeEventListener("abort", stop);
       }
       response.end();
     } catch (error) {

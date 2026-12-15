@@ -86,11 +86,12 @@ export function leadOutput(result) {
 // Workers AI through the REST API, with an API token that may use Workers AI:
 // its run works as the AI binding's does.
 export function workersAI(account, token, send = fetch) {
-  return { run: async (model, input) => {
+  return { run: async (model, input, { signal } = {}) => {
     const response = await send(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(input),
+      signal,
     });
     // A streamed answer is server-sent events, as the binding returns them.
     if (input.stream && response.ok) return response.body;
@@ -112,20 +113,25 @@ export function workersAI(account, token, send = fetch) {
 // Answers a request to suggest a lead, as the status and body of the
 // editor's reply. ai is the AI binding or workersAI's stand-in, and locales
 // the site's languages.
-export async function leadReply(ai, request, locales) {
+export async function leadReply(ai, request, locales, signal) {
   const problem = leadProblem(request, locales);
   if (problem) return { status: 400, body: { error: problem } };
   try {
-    const result = await ai.run(MODEL, leadInput(request, locales[request.language].label));
+    const result = await run(ai, leadInput(request, locales[request.language].label), signal);
     return { status: 200, body: { lead: leadOutput(result) } };
   } catch (error) {
-    return failure("suggest a lead", error);
+    return failure("suggest a lead", error, signal);
   }
 }
 
-// The reply to a model's failure at the task the editor asked of it.
-function failure(task, error) {
-  console.error(error.message);
+// The model's answer to input. A signal, such as the local server's for a
+// browser that goes away, stops the request.
+const run = (ai, input, signal) => signal ? ai.run(MODEL, input, { signal }) : ai.run(MODEL, input);
+
+// The reply to a model's failure at the task the editor asked of it. A
+// request stopped by its signal is no failure to report.
+function failure(task, error, signal) {
+  if (!signal?.aborted) console.error(error.message);
   return { status: 502, body: { error: failed(task, error) } };
 }
 const failed = (task, error) => `Workers AI could not ${task}: ${error.message}`;
@@ -211,12 +217,14 @@ export function checkOutput(result, markdown) {
 
 // Where the original text of a finding on line is in text: the occurrence
 // that starts on that line, or else the only one, as its offset, length and
-// line. A line break in the original matches CRLF or LF. Undefined when the
-// text has no such occurrence, or several elsewhere.
+// line. A line break in the original matches CRLF or LF. Occurrences can
+// overlap, as two of three equal lines do. Undefined when the text has no
+// such occurrence, or several elsewhere.
 export function locateFinding(text, original, line) {
   const escaped = original.split(/\r?\n/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(escaped.join("\\r?\\n"), "g");
   let only, count = 0, at = 0, lineAt = 1;
-  for (const match of text.matchAll(new RegExp(escaped.join("\\r?\\n"), "g"))) {
+  for (let match; (match = pattern.exec(text)); pattern.lastIndex = match.index + 1) {
     for (let next = text.indexOf("\n", at); next >= 0 && next < match.index; next = text.indexOf("\n", next + 1)) lineAt++;
     at = match.index;
     const place = { at, length: match[0].length, line: lineAt };
@@ -227,15 +235,29 @@ export function locateFinding(text, original, line) {
   return count === 1 ? only : undefined;
 }
 
+// The text with a finding's correction at the finding's place, and how far
+// the places and lines after it move. The correction's line breaks are the
+// ones the text has there, or elsewhere for a correction of one line.
+export function applyFix(text, { at, length, replacement }) {
+  const original = text.slice(at, at + length);
+  const eol = (original.match(/\r?\n/) ?? text.match(/\r?\n/))?.[0] ?? "\n";
+  const fixed = replacement.replace(/\r?\n/g, eol);
+  const breaks = (part) => part.split("\n").length - 1;
+  return {
+    text: text.slice(0, at) + fixed + text.slice(at + length),
+    shift: { at: fixed.length - length, line: breaks(fixed) - breaks(original) },
+  };
+}
+
 // Answers a request to check a page's Markdown, as leadReply does.
-export async function checkReply(ai, request, locales) {
+export async function checkReply(ai, request, locales, signal) {
   const problem = checkProblem(request, locales);
   if (problem) return { status: 400, body: { error: problem } };
   try {
-    const result = await ai.run(MODEL, checkInput(request, locales[request.language].label));
+    const result = await run(ai, checkInput(request, locales[request.language].label), signal);
     return { status: 200, body: { findings: checkOutput(result, request.markdown) } };
   } catch (error) {
-    return failure("check the Markdown", error);
+    return failure("check the Markdown", error, signal);
   }
 }
 
@@ -393,14 +415,14 @@ export async function* translationText(stream) {
 // lines of JSON: {"text"} for each piece, then {"done": true}, or {"error"}
 // when the model fails partway. Errors before the model starts are replies
 // as leadReply's are.
-export async function translateReply(ai, request, locales) {
+export async function translateReply(ai, request, locales, signal) {
   const problem = translateProblem(request, locales);
   if (problem) return { status: 400, body: { error: problem } };
   let stream;
   try {
-    stream = await ai.run(MODEL, translateInput(request, locales[request.from].label, locales[request.to].label));
+    stream = await run(ai, translateInput(request, locales[request.from].label, locales[request.to].label), signal);
   } catch (error) {
-    return failure("translate the article", error);
+    return failure("translate the article", error, signal);
   }
   const encoder = new TextEncoder();
   const line = (value) => encoder.encode(JSON.stringify(value) + "\n");
