@@ -339,8 +339,6 @@ func TestUnknownCommand(t *testing.T) {
 
 func TestEmbeddedAssets(t *testing.T) {
 	for _, name := range []string{
-		"schemas/cfgb.schema.json",
-		"schemas/article.schema.json",
 		"renderer/package.json",
 		"renderer/package-lock.json",
 		"renderer/astro.config.mjs",

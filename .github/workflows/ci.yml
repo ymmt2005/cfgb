@@ -18,8 +18,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      # Go-only corpus checks, such as the Hatena inventory replay, use the
-      # pinned example corpus.
+      # The schema tests validate the pinned example corpus's settings.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ymmt2005/cfgb-example
@@ -81,15 +80,6 @@ jobs:
         working-directory: editor
         env:
           CFGB_EXAMPLE: ${{ github.workspace }}/cfgb-example
-          # Placeholder deployment values; the build bakes them in without uploading.
-          CFGB_EDITOR_HOSTNAME: editor.example.invalid
-          CFGB_ACCESS_ISSUER: https://team.example.invalid
-          CFGB_ACCESS_AUD: placeholder
-          CFGB_REPOSITORY: example/blog
-          CFGB_APP_ID: "1"
-          CFGB_INSTALLATION_ID: "1"
-          CFGB_SITE: '{"schemaVersion":1,"contentRoot":"src/content","locales":{"en":{"label":"English"}}}'
-          CF_SEND_TELEMETRY: "false"
         run: |
           npm ci
           npm test
@@ -197,9 +187,6 @@ jobs:
       - name: Check every generated HTML file offline
         run: node scripts/check-links.mjs cfgb-example/dist/site https://example.invalid --config .github/lychee.toml
 
-  # The single status check to require in a ruleset. A skipped job is reported
-  # as success, so this stays skipped unless a needed job fails or is cancelled,
-  # and then it runs and fails. Add every new job to needs.
   # Build the release container image from this source for each platform on
   # a native runner and test it as the release workflow does, so a broken
   # image cannot be released.
@@ -262,6 +249,9 @@ jobs:
       - name: Test the image offline
         run: scripts/test-image.sh cfgb-ci "$PLATFORM" "$CFGB_VERSION" cfgb-example
 
+  # The single status check to require in a ruleset. A skipped job is reported
+  # as success, so this stays skipped unless a needed job fails or is cancelled,
+  # and then it runs and fails. Add every new job to needs.
   required:
     name: required
     runs-on: ubuntu-latest

@@ -1,21 +1,11 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CFGB v1 topics",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CFGB topics (topics.yaml)",
+  "description": "Each topic ID used by articles, with its name in each language. A topic without a name in a language shows its ID there.",
   "type": "object",
-  "minProperties": 1,
-  "propertyNames": {
-    "type": "string",
-    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-  },
   "additionalProperties": {
-    "type": "object",
-    "additionalProperties": false,
-    "patternProperties": {
-      "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$": {
-        "type": "string",
-        "minLength": 1
-      }
-    },
-    "required": []
+    "description": "The topic's name in each language.",
+    "type": ["object", "null"],
+    "additionalProperties": { "type": "string" }
   }
 }

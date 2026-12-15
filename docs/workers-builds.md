@@ -14,7 +14,7 @@ log closely.
 
 | Variable | Value |
 | --- | --- |
-| `CFGB_VERSION` | The CFGB release to use, such as `v0.8.0` |
+| `CFGB_VERSION` | The CFGB release to use, such as `v0.13.0` |
 | `CFGB_SHA256` | The SHA-256 of that release's `cfgb-linux-amd64` |
 | `NODE_VERSION` | `26.15.0` |
 | `SKIP_DEPENDENCY_INSTALL` | `1` |
@@ -26,8 +26,8 @@ Set the build's API token to the token you created; Workers Builds passes it as
 the release's attestation:
 
 ```sh
-gh release download v0.8.0 --repo ymmt2005/cfgb --pattern cfgb-linux-amd64
-gh release verify-asset v0.8.0 cfgb-linux-amd64 --repo ymmt2005/cfgb
+gh release download <tag> --repo ymmt2005/cfgb --pattern cfgb-linux-amd64
+gh release verify-asset <tag> cfgb-linux-amd64 --repo ymmt2005/cfgb
 sha256sum cfgb-linux-amd64
 ```
 

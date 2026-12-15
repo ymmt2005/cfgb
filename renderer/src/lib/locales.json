@@ -1,5 +1,4 @@
 {
-  "identifier": "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$",
   "rootNotFound": "Page not found",
   "locales": {
     "ja": {

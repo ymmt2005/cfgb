@@ -1,41 +1,24 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CFGB v1 linkcard",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CFGB link card",
+  "description": "Metadata for a link card. A paragraph that holds only this URL becomes a card. CFGB ignores a card without url, and other properties.",
   "type": "object",
-  "additionalProperties": false,
   "properties": {
     "url": {
-      "type": "string",
-      "format": "uri",
-      "pattern": "^https?://"
-    },
-    "canonicalUrl": {
-      "type": "string",
-      "format": "uri",
-      "pattern": "^https?://"
+      "description": "The linked URL, as written in the article. A fragment is ignored.",
+      "type": "string"
     },
     "title": {
-      "type": "string",
-      "minLength": 1
+      "description": "The page title. The URL when omitted.",
+      "type": "string"
     },
     "description": {
+      "description": "A short description of the page.",
       "type": "string"
     },
     "siteName": {
+      "description": "The name of the site the page belongs to.",
       "type": "string"
-    },
-    "fetchedAt": {
-      "type": "string",
-      "format": "date-time",
-      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:\\d\\d)$"
     }
-  },
-  "required": [
-    "url",
-    "canonicalUrl",
-    "title",
-    "description",
-    "siteName",
-    "fetchedAt"
-  ]
+  }
 }

@@ -1,12 +1,11 @@
-// Package cfgb embeds the schemas and renderer shipped inside the executable.
+// Package cfgb embeds the renderer shipped inside the executable.
 package cfgb
 
 import "embed"
 
-// FS holds schemas and the embedded renderer.
+// FS holds the embedded renderer.
 // Patterns are relative to the module root.
 //
-//go:embed schemas/*.json
 //go:embed all:renderer/src
 //go:embed all:renderer/public
 //go:embed renderer/package.json renderer/package-lock.json renderer/astro.config.mjs renderer/tsconfig.json
