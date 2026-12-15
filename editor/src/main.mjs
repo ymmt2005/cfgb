@@ -922,8 +922,10 @@ async function addImage(file, at) {
     const markdown = `![](<${src}>)`;
     const br = code.state.lineBreak;
     // Blank lines part the image from the blocks around it.
+    const { doc } = code.state;
+    const next = line.number < doc.lines ? doc.line(line.number + 1) : undefined;
     const change = line.text.trim()
-      ? { from: line.to, insert: br + br + markdown + (line.number === code.state.doc.lines ? br : "") }
+      ? { from: line.to, insert: br + br + markdown + (!next || next.text.trim() ? br : "") }
       : { from: line.from, insert: br + markdown + br };
     code.dispatch({ changes: change, selection: { anchor: change.from + change.insert.length } });
     code.focus();

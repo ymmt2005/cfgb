@@ -1425,6 +1425,7 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
     "| Name |", "| ---- |", "| Cell |", "",
     "```", "alpha", "", "beta", "```", "",
     "![Tall](./assets/tall.png)", "",
+    "## Head", "After head.", "",
   ].join("\n"));
   // Pages that a relative Markdown link does not reach.
   await mkdir(path.join(repo, "src/content/home"), { recursive: true });
@@ -1558,9 +1559,15 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
     await page.keyboard.press("Escape");
 
     // The panel of an image taller than the window stays in the window.
+    // Resizing keeps the alt text typed just before it.
     await prose.locator("img[alt=Tall]").click();
     const box = await panel.boundingBox();
     assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, JSON.stringify(box));
+    await panel.getByLabel("Width").fill("30");
+    await panel.getByLabel("Alt text").fill("Tall image");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await page.getByText("Resized tall.png to 30 pixels wide.").waitFor();
+    await prose.locator("img[alt='Tall image']").waitFor();
     await page.keyboard.press("Escape");
     await prose.getByText("first").click();
     await panel.waitFor({ state: "hidden" });
@@ -1605,10 +1612,18 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
       target.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: x, clientY: y, bubbles: true, cancelable: true }));
     }, { ...svg("keep.svg"), x: keep.x + 10, y: keep.y + keep.height / 2 });
     await page.getByText("Added keep.svg to this draft.").waitFor();
+    // An image after a heading parts it from the next paragraph.
+    await source.locator(".cm-line", { hasText: /^## Head$/ }).click();
+    await source.evaluate((target, { name, text }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], name, { type: "image/svg+xml" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, svg("head.svg"));
+    await page.getByText("Added head.svg to this draft.").waitFor();
 
     await page.getByRole("button", { name: "Review changes" }).click();
     const review = page.getByRole("dialog", { name: "Review changes" });
-    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 4 images");
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 6 images");
     await review.getByRole("button", { name: "Save to checkout" }).click();
     await review.waitFor({ state: "hidden" });
     const files = await readdir(path.join(path.dirname(article), "assets"));
@@ -1622,7 +1637,8 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
       "- first", "- middle", "- second", "",
       `| ${"Name".padEnd(cellText.length)} |`, `| ${"-".repeat(cellText.length)} |`, `| ${cellText} |`, "",
       "```", "alpha", "", "beta", "```", "", `![](<./assets/${named("-code.svg")}>)`, "",
-      "![Tall](./assets/tall.png)", "",
+      `![Tall image](./assets/${named("-tall.png")})`, "",
+      "## Head", "", `![](<./assets/${named("-head.svg")}>)`, "", "After head.", "",
     ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {

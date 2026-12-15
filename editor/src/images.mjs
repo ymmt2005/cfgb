@@ -112,15 +112,23 @@ export function imagePanel(hooks) {
         return selection instanceof NodeSelection && selection.node.type.name === "image"
           ? { pos: selection.from, node: selection.node } : undefined;
       };
+      // The image node that the panel's own changes made of another.
+      const successors = new WeakMap();
       const setAttrs = (pos, attrs) => {
         const node = view.state.doc.nodeAt(pos);
         if (node?.type.name !== "image") return;
         const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs });
+        successors.set(node, tr.doc.nodeAt(pos));
         view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
       };
-      // The position of an image node in the page. Edits elsewhere keep the
-      // node itself, while they move it.
+      const latest = (image) => {
+        while (successors.has(image)) image = successors.get(image);
+        return image;
+      };
+      // The position of an image node in the page, or of what the panel made
+      // of it. Edits elsewhere keep the node itself, while they move it.
       const position = (image) => {
+        image = latest(image);
         let found;
         view.state.doc.descendants((node, pos) => {
           if (node === image) found = pos;
@@ -128,9 +136,20 @@ export function imagePanel(hooks) {
         });
         return found;
       };
+      // Keep the alt text and caption typed into the panel. The panel's
+      // buttons leave the focus in a field, which then reports no change.
+      const commit = () => {
+        const found = selected();
+        if (!found) return;
+        const attrs = Object.fromEntries([["alt", alt], ["title", title]]
+          .filter(([name, input]) => input.value !== (found.node.attrs[name] ?? ""))
+          .map(([name, input]) => [name, input.value]));
+        if (Object.keys(attrs).length) setAttrs(found.pos, attrs);
+      };
       // Give the selected image the src that a change of its file results in,
       // wherever the page's edits meanwhile moved it.
       const act = async (change) => {
+        commit();
         const found = selected();
         if (!found) return;
         try {
@@ -144,12 +163,7 @@ export function imagePanel(hooks) {
         }
         catch (error) { hooks.report(error.message); }
       };
-      for (const [input, name] of [[alt, "alt"], [title, "title"]]) {
-        input.addEventListener("change", () => {
-          const found = selected();
-          if (found) setAttrs(found.pos, { [name]: input.value });
-        });
-      }
+      for (const input of [alt, title]) input.addEventListener("change", commit);
       width.addEventListener("keydown", (event) => {
         if (event.key !== "Enter") return;
         event.preventDefault();
@@ -172,7 +186,9 @@ export function imagePanel(hooks) {
           const natural = image?.naturalWidth;
           size.textContent = natural ? `of ${natural} × ${image.naturalHeight} px` : "";
           width.max = natural ? String(natural) : "";
-          if (natural && (shownFor !== found.node || !width.value)) width.value = String(natural);
+          // Another image's panel starts at its width; the same image keeps
+          // the width typed for it.
+          if (natural && (!shownFor || latest(shownFor) !== found.node || !width.value)) width.value = String(natural);
           shownFor = found.node;
         };
         alt.value = found.node.attrs.alt ?? "";
