@@ -1,0 +1,178 @@
+import { imageSchema } from "@milkdown/kit/preset/commonmark";
+import { NodeSelection, Plugin, PluginKey } from "@milkdown/kit/prose/state";
+import { $prose, $view } from "@milkdown/kit/utils";
+import { button, floating } from "./floating.mjs";
+
+// Whether a paragraph holds only an image: the renderer makes it a centered
+// figure, captioned by the image's title.
+export function figureImage(paragraph) {
+  const meaningful = (parent) => parent.children.filter((node) => !node.isText || node.text.trim());
+  const children = meaningful(paragraph);
+  return children.length === 1 && children[0].type.name === "image";
+}
+
+// An image with its caption, which shows when its paragraph is a figure.
+export const imageView = (assetURL) => $view(imageSchema.node, () => (node) => {
+  const dom = document.createElement("span");
+  dom.className = "image-node";
+  const image = document.createElement("img");
+  const caption = document.createElement("span");
+  caption.className = "caption";
+  dom.append(image, caption);
+  const draw = (value) => {
+    const src = assetURL(value.attrs.src);
+    if (image.getAttribute("src") !== src) image.src = src;
+    image.alt = value.attrs.alt ?? "";
+    caption.textContent = value.attrs.title ?? "";
+  };
+  draw(node);
+  return {
+    dom,
+    update(next) {
+      if (next.type !== node.type) return false;
+      node = next;
+      draw(next);
+      return true;
+    },
+    selectNode() { dom.classList.add("selected"); },
+    deselectNode() { dom.classList.remove("selected"); },
+  };
+});
+
+// Image formats whose pixels the editor can scale: not vector images, and not
+// GIFs, which would lose their animation.
+const SCALABLE = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+// The image scaled to a width in pixels, keeping its proportions and format.
+export async function resizeImage(blob, width) {
+  if (!SCALABLE.has(blob.type)) throw new Error("Only PNG, JPEG and WebP images can be resized.");
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const height = Math.max(1, Math.round(bitmap.height * width / bitmap.width));
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, width, height);
+    const resized = await canvas.convertToBlob({ type: blob.type, quality: 0.92 });
+    if (resized.type !== blob.type) throw new Error(`This browser cannot write ${blob.type} images.`);
+    return resized;
+  } finally {
+    bitmap.close();
+  }
+}
+
+function field(labelText, input) {
+  const label = document.createElement("label");
+  label.append(labelText, input);
+  return label;
+}
+
+// The panel under a selected image: its alt text and caption, its size and
+// resizing, and replacing or removing it. hooks.resize and hooks.replace give
+// the new src of the image, or undefined when nothing changed.
+export function imagePanel(hooks) {
+  return $prose(() => new Plugin({
+    key: new PluginKey("cfgbImagePanel"),
+    view(view) {
+      const panel = floating("image-panel");
+      panel.element.setAttribute("role", "group");
+      panel.element.setAttribute("aria-label", "Image");
+      const alt = document.createElement("input");
+      alt.placeholder = "What the image shows, for readers who cannot see it";
+      const title = document.createElement("input");
+      title.placeholder = "Shown under the image";
+      const width = document.createElement("input");
+      width.type = "number";
+      width.min = "1";
+      width.step = "1";
+      const size = document.createElement("span");
+      size.className = "size";
+      const resize = button("Resize", () => void act(async (pos, node) => {
+        const src = await hooks.resize(node.attrs.src, Number(width.value));
+        if (src !== undefined) setAttrs(pos, { src });
+      }));
+      const replace = button("Replace…", () => void act(async (pos, node) => {
+        const src = await hooks.replace(node.attrs.src);
+        if (src !== undefined) setAttrs(pos, { src });
+      }));
+      const remove = button("Remove", () => {
+        const found = selected();
+        if (!found) return;
+        view.dispatch(view.state.tr.delete(found.pos, found.pos + found.node.nodeSize));
+        view.focus();
+      });
+      const captionHint = document.createElement("p");
+      captionHint.className = "hint";
+      captionHint.textContent = "The caption shows under an image alone in its paragraph.";
+      const sizeRow = document.createElement("div");
+      sizeRow.className = "row";
+      sizeRow.append(field("Width", width), size, resize);
+      const actions = document.createElement("div");
+      actions.className = "row";
+      actions.append(replace, remove);
+      panel.element.append(field("Alt text", alt), field("Caption", title), captionHint, sizeRow, actions);
+
+      const selected = () => {
+        const { selection } = view.state;
+        return selection instanceof NodeSelection && selection.node.type.name === "image"
+          ? { pos: selection.from, node: selection.node } : undefined;
+      };
+      const setAttrs = (pos, attrs) => {
+        const node = view.state.doc.nodeAt(pos);
+        if (node?.type.name !== "image") return;
+        const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs });
+        view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+      };
+      // Run a change to the selected image, reporting its failure through
+      // the hooks.
+      const act = async (change) => {
+        const found = selected();
+        if (!found) return;
+        try { await change(found.pos, found.node); }
+        catch (error) { hooks.report(error); }
+      };
+      for (const [input, name] of [[alt, "alt"], [title, "title"]]) {
+        input.addEventListener("change", () => {
+          const found = selected();
+          if (found) setAttrs(found.pos, { [name]: input.value });
+        });
+      }
+      width.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        resize.click();
+      });
+      panel.element.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        view.focus();
+      });
+      let shownFor;
+      const update = () => {
+        const found = selected();
+        if (!found) {
+          shownFor = undefined;
+          return panel.hide();
+        }
+        const image = view.nodeDOM(found.pos)?.querySelector?.("img");
+        const draw = () => {
+          const natural = image?.naturalWidth;
+          size.textContent = natural ? `of ${natural} × ${image.naturalHeight} px` : "";
+          width.max = natural ? String(natural) : "";
+          if (natural && (shownFor !== found.node || !width.value)) width.value = String(natural);
+          shownFor = found.node;
+        };
+        alt.value = found.node.attrs.alt ?? "";
+        title.value = found.node.attrs.title ?? "";
+        draw();
+        // A resized image keeps its node until its new file loads.
+        image?.addEventListener("load", draw, { once: true });
+        panel.show(() => {
+          const dom = view.nodeDOM(selected()?.pos ?? -1);
+          return dom?.getBoundingClientRect?.();
+        });
+      };
+      return { update, destroy: () => panel.destroy() };
+    },
+  }));
+}

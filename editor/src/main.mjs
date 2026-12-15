@@ -4,11 +4,9 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { callCommand } from "@milkdown/kit/utils";
-import {
-  createCodeBlockCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, wrapInBlockquoteCommand,
-  wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand,
-} from "@milkdown/kit/preset/commonmark";
+import { ACTIONS, runAction, shortcutLabel } from "./commands.mjs";
+import { findBar, sourceFinder } from "./find.mjs";
+import { resizeImage } from "./images.mjs";
 import { fieldChanges, now, offset, readFields, readSettings, setField, splitTime } from "./frontmatter.mjs";
 import { openMilkdown } from "./milkdown.mjs";
 import { renderBody, frameDocument, commitCache } from "./preview.mjs";
@@ -42,18 +40,6 @@ const revisions = new Map();
 const isLocal = () => session?.mode === "local";
 const changes = new Map();
 const assets = new Map();
-// Milkdown sets each command's key when an editor starts, so look it up on use.
-const formats = {
-  heading2: [wrapInHeadingCommand, 2],
-  heading3: [wrapInHeadingCommand, 3],
-  bold: [toggleStrongCommand],
-  italic: [toggleEmphasisCommand],
-  code: [toggleInlineCodeCommand],
-  list: [wrapInBulletListCommand],
-  ordered: [wrapInOrderedListCommand],
-  quote: [wrapInBlockquoteCommand],
-  codeBlock: [createCodeBlockCommand],
-};
 
 // The backend's successful reply to a request, or its error thrown with the
 // reply's status.
@@ -183,9 +169,12 @@ function capture() {
 }
 
 async function dispose() {
-  if (editing) await editing.close();
-  code?.destroy();
+  // Changes to the page while the editors close, which the preview and the
+  // word count observe, find no editor.
+  const [closing, closingCode] = [editing, code];
   editing = code = undefined;
+  if (closing) await closing.close();
+  closingCode?.destroy();
   $("milkdown").replaceChildren();
   $("source").replaceChildren();
 }
@@ -196,7 +185,11 @@ function codeMirror(text) {
     parent: $("source"),
     state: EditorState.create({
       doc: text,
-      extensions: [markdown(), history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorState.lineSeparator.of(separator)],
+      extensions: [
+        markdown(), history(), keymap.of([{ key: "Mod-f", run: (view) => openFind(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)) },
+          ...defaultKeymap, ...historyKeymap]),
+        EditorState.lineSeparator.of(separator),
+      ],
     }),
   });
 }
@@ -221,14 +214,17 @@ async function open(lang, { remember = true } = {}) {
   $("source-toggle").setAttribute("aria-pressed", String(sourceMode));
   $("milkdown").hidden = sourceMode;
   $("source").hidden = !sourceMode;
-  for (const button of document.querySelectorAll("[data-format]")) button.disabled = sourceMode;
+  for (const button of document.querySelectorAll("[data-format], #block-type, #link")) button.disabled = sourceMode;
+  $("table-tools").hidden = true;
   if (sourceMode) {
     code = codeMirror(opened);
     originalSource = { text: opened, normalized: code.state.sliceDoc() };
   }
   else {
     try {
-      editing = await openMilkdown($("milkdown"), initial.body, assetURL, session.index.linkcards);
+      editing = await openMilkdown($("milkdown"), initial.body, assetURL, session.index.linkcards, {
+        pages: linkPages, onFormat: showFormat, image: imageHooks,
+      });
       originalBody = editing.markdown();
     }
     catch {
@@ -250,6 +246,8 @@ async function open(lang, { remember = true } = {}) {
   drawPages();
   drawFields();
   await drawTopics();
+  find.refresh();
+  countBody();
   schedulePreview(0);
 }
 
@@ -705,7 +703,10 @@ addEventListener("pagehide", () => previews.postMessage({ type: "closed" }));
 $("open-preview").onclick = () =>
   window.open(`/preview#${previewName}`, previewWindowName(previewName), "popup,width=1024,height=800");
 // Any change to the text shown in the editor updates the preview.
-const textChanges = new MutationObserver(() => schedulePreview());
+const textChanges = new MutationObserver(() => {
+  schedulePreview();
+  countBody();
+});
 for (const id of ["milkdown", "source"]) textChanges.observe($(id), { childList: true, subtree: true, characterData: true });
 
 // Pages by section: articles by year, then the home page, About and the side
@@ -857,18 +858,119 @@ function usedAssets() {
   });
 }
 
-async function addImage(image) {
+// A new image file in the page's assets/ directory, named so that it
+// differs from every other, and the src that refers to it from the page.
+async function addAsset(image, name) {
+  const path = `${group}/assets/${crypto.randomUUID()}-${name}`;
+  const fileName = path.split("/").at(-1);
+  assets.set(path, { url: URL.createObjectURL(image), mime: image.type, path, encoding: "base64", content: new Uint8Array(await image.arrayBuffer()).toBase64() });
+  return `./assets/${encodeURIComponent(fileName)}`;
+}
+
+// Add an image where the cursor is, or where it was dropped.
+async function addImage(image, at) {
   if (!image.type.startsWith("image/")) throw new Error("Select an image.");
   const baseName = image.name || "image.png";
-  const path = `${group}/assets/${crypto.randomUUID()}-${baseName}`;
-  const name = path.split("/").at(-1);
-  assets.set(path, { url: URL.createObjectURL(image), mime: image.type, path, encoding: "base64", content: new Uint8Array(await image.arrayBuffer()).toBase64() });
-  const markdown = `![](<./assets/${encodeURIComponent(name)}>)`;
-  capture();
-  const text = changes.get(file())?.content ?? newTranslationTemplate ?? originals.get(file());
-  changes.set(file(), { path: file(), content: text + "\n\n" + markdown + "\n", encoding: "utf-8" });
-  await open(locale, { remember: false });
+  const src = await addAsset(image, baseName);
+  if (editing) editing.insertImage(src, at);
+  else if (code) {
+    const { from } = code.state.selection.main;
+    const line = code.state.doc.lineAt(from);
+    const markdown = `![](<${src}>)`;
+    const insert = (line.text.trim() ? "\n\n" : "") + markdown + "\n";
+    code.dispatch({ changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length } });
+    code.focus();
+  }
   status(`Added ${baseName} to this draft.`);
+}
+
+// The image file a page's src names, as its bytes and type.
+async function imageFile(src) {
+  let path;
+  try { path = resolveSource(file(), "assets/" + assetPath(src, file())); }
+  catch { throw new Error("Only images in the page's assets/ directory can be changed here."); }
+  const draft = assets.get(path);
+  if (draft) return { path, blob: new Blob([Uint8Array.fromBase64(draft.content)], { type: draft.mime }) };
+  const response = await fetch(assetURL(src));
+  if (!response.ok) throw new Error(`The editor could not read ${path}.`);
+  return { path, blob: await response.blob() };
+}
+
+// What the image panel does with the files of images. A resized image is a
+// new file for this image, leaving the original to the other pages and
+// languages that use it; an original added in this draft and used nowhere
+// else is then not saved.
+const imageHooks = {
+  addImage: () => $("image").click(),
+  async resize(src, width) {
+    if (!Number.isInteger(width) || width < 1) throw new Error("Enter the width in pixels.");
+    const { path, blob } = await imageFile(src);
+    const resized = await resizeImage(blob, width);
+    const name = path.split("/").at(-1).replace(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/, "");
+    status(`Resized ${name} to ${width} pixels wide.`);
+    return addAsset(resized, name);
+  },
+  replace() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    const { promise, resolve, reject } = Promise.withResolvers();
+    input.onchange = () => {
+      const [image] = input.files;
+      if (!image) return resolve(undefined);
+      if (!image.type.startsWith("image/")) return reject(new Error("Select an image."));
+      addAsset(image, image.name || "image.png").then((src) => {
+        status(`Replaced the image with ${image.name || "image.png"}.`);
+        resolve(src);
+      }, reject);
+    };
+    input.oncancel = () => resolve(undefined);
+    input.click();
+    return promise;
+  },
+  report: (error) => status(error.message),
+};
+
+// Addresses of the site's other pages, relative to the open one, to suggest
+// for links.
+function linkPages() {
+  const from = file().split("/").slice(0, -1);
+  return Object.entries(session.index.entries).filter(([path, { url }]) => url && path !== file()).map(([path, { url }]) => {
+    const to = path.split("/");
+    let common = 0;
+    while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++;
+    const up = from.length - common;
+    return { value: (up ? "../".repeat(up) : "./") + to.slice(common).join("/"), label: url };
+  }).sort((a, b) => a.value.localeCompare(b.value));
+}
+
+// The toolbar shows the formatting at the selection.
+function showFormat(state) {
+  for (const name of ["bold", "italic", "strike", "code"])
+    document.querySelector(`[data-format="${name}"]`).setAttribute("aria-pressed", String(state.marks[name]));
+  $("link").setAttribute("aria-pressed", String(state.marks.link));
+  for (const [name, on] of [["list", state.list === "bullet"], ["ordered", state.list === "ordered"], ["task", state.list === "task"], ["quote", state.quote]])
+    document.querySelector(`[data-format="${name}"]`).setAttribute("aria-pressed", String(on));
+  $("block-type").value = state.block;
+  $("table-tools").hidden = !state.table;
+}
+
+// The length of the page's text: characters for Japanese and Chinese, words
+// otherwise, as the lead counts it.
+function countBody() {
+  const text = editing ? editing.text() : code ? splitArticle(code.state.sliceDoc(), isArticle()).body : "";
+  const characters = /^(?:ja|zh)\b/.test(locale);
+  const count = characters ? [...text.replace(/\s+/g, "")].length : text.trim() ? text.trim().split(/\s+/).length : 0;
+  $("body-count").textContent = `${count.toLocaleString("en")} ${characters ? "characters" : count === 1 ? "word" : "words"}`;
+}
+
+const find = findBar({
+  bar: $("find-bar"), find: $("find-text"), replace: $("replace-text"), count: $("find-count"), caseSensitive: $("find-case"),
+  previous: $("find-previous"), next: $("find-next"), replaceOne: $("replace-one"), replaceAll: $("replace-all"), close: $("find-close"),
+}, () => editing ? editing.finder() : code ? sourceFinder(code) : undefined);
+function openFind(selected = "") {
+  find.open(selected);
+  return true;
 }
 
 $("filter").oninput = drawPages;
@@ -990,25 +1092,42 @@ $("image").onchange = () => run(async () => {
   if (image) await addImage(image);
   $("image").value = "";
 }, { message: "Adding the image…" });
-$("milkdown").addEventListener("paste", (event) => {
-  const image = [...event.clipboardData.files].find((file) => file.type.startsWith("image/"));
-  if (!image) return;
-  event.preventDefault();
-  void run(() => addImage(image), { message: "Adding the image…" });
-}, true);
-$("milkdown").addEventListener("drop", (event) => {
-  const image = [...event.dataTransfer.files].find((file) => file.type.startsWith("image/"));
-  if (!image) return;
-  event.preventDefault();
-  void run(() => addImage(image), { message: "Adding the image…" });
-}, true);
-for (const button of document.querySelectorAll("[data-format]")) {
-  button.onmousedown = (event) => event.preventDefault();
-  button.onclick = () => {
-    const [command, payload] = formats[button.dataset.format];
-    editing?.editor.action(callCommand(command.key, payload));
-  };
+for (const id of ["milkdown", "source"]) {
+  $(id).addEventListener("paste", (event) => {
+    const image = [...event.clipboardData.files].find((file) => file.type.startsWith("image/"));
+    if (!image) return;
+    event.preventDefault();
+    void run(() => addImage(image), { message: "Adding the image…" });
+  }, true);
+  $(id).addEventListener("drop", (event) => {
+    const image = [...event.dataTransfer.files].find((file) => file.type.startsWith("image/"));
+    if (!image) return;
+    event.preventDefault();
+    const at = editing?.posAt(event.clientX, event.clientY);
+    void run(() => addImage(image, at), { message: "Adding the image…" });
+  }, true);
 }
+// Each button shows its shortcut, and leaves the focus in the text.
+for (const button of document.querySelectorAll("[data-format]")) {
+  const { label, keys } = ACTIONS[button.dataset.format];
+  button.type = "button";
+  button.title = keys ? `${label} (${shortcutLabel(keys)})` : label;
+  button.onmousedown = (event) => event.preventDefault();
+  button.onclick = () => { if (editing) runAction(editing.editor, button.dataset.format); };
+}
+$("block-type").onchange = () => {
+  if (editing && $("block-type").value) runAction(editing.editor, $("block-type").value);
+};
+$("link").title = `Link (${shortcutLabel("Mod-k")})`;
+$("link").onmousedown = (event) => event.preventDefault();
+$("link").onclick = () => editing?.editLink();
+$("find").title = `Find and replace (${shortcutLabel("Mod-f")})`;
+$("find").onclick = () => openFind(editing?.selectedText() ?? "");
+$("milkdown").addEventListener("keydown", (event) => {
+  if (event.key.toLowerCase() !== "f" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  openFind(editing?.selectedText() ?? "");
+});
 
 // The topics file change for the page under review: the new topics any of
 // its languages use, edited or not, added to the current topics file.

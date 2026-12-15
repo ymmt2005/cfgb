@@ -650,7 +650,8 @@ test("the settings form and the title and lead rewrite only their front matter f
     await page.getByText("This page has no settings.").waitFor();
     assert.equal(await page.locator("#heading").isHidden(), true);
     const prose = page.locator(".ProseMirror");
-    for (const button of await page.locator(".toolbar [data-format]").all()) {
+    const formatting = page.getByRole("toolbar", { name: "Formatting" });
+    for (const button of await formatting.locator("[data-format]:not([data-format=undo], [data-format=redo])").all()) {
       // A new paragraph after the first, which stays a plain paragraph.
       await prose.getByText("Home text").click();
       await page.keyboard.press("End");
@@ -662,6 +663,12 @@ test("the settings form and the title and lead rewrite only their front matter f
       await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML !== html, before, { timeout: 5000 })
         .catch(async (error) => { throw new Error(`${await button.textContent()} changed nothing: ${await prose.innerHTML()}`, { cause: error }); });
     }
+    // Undo takes back the last format, and Redo makes it again.
+    const last = await prose.innerHTML();
+    await formatting.getByRole("button", { name: "Undo" }).click();
+    await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML !== html, last);
+    await formatting.getByRole("button", { name: "Redo" }).click();
+    await page.waitForFunction((html) => document.querySelector(".ProseMirror").innerHTML === html, last);
 
     await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByRole("button", { name: "Markdown source" }).click();
@@ -1155,6 +1162,201 @@ test("an image deleted from the page after adding it is neither reviewed nor sav
     const markdown = await readFile(path.join(directory, "en.md"), "utf8");
     assert.match(markdown, /Text edited\n+!\[\]\(<?\.\/assets\/[^\n]+\)\n$/);
     assert.ok(markdown.includes(saved[0].slice(0, 36)), markdown);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the rich-text editor links, inserts blocks, finds and replaces, and captions and resizes images", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-rich-text-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const posts = path.join(repo, "src/content/posts/2026");
+  const article = path.join(posts, "2026-09-19-autumn/en.md");
+  await mkdir(path.dirname(article), { recursive: true });
+  await mkdir(path.join(posts, "2026-09-20-winter"), { recursive: true });
+  await writeFile(article, "---\ntitle: Autumn\n---\nLeaves fall in autumn. Leaves are red.\n\n```go\nfmt.Println(\"hi\")\n```\n\nThe end.\n");
+  await writeFile(path.join(posts, "2026-09-20-winter/en.md"), "---\ntitle: Winter\nslug: winter\n---\nSnow.\n");
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    const prose = page.locator("#milkdown .ProseMirror");
+    await prose.getByText("The end.").waitFor();
+    // Words of the text and the code, each block apart.
+    await page.getByText("10 words").waitFor();
+
+    // The handle beside a block inserts a block below it.
+    const end = await prose.getByText("The end.").boundingBox();
+    await page.mouse.move(end.x + 40, end.y + end.height / 2, { steps: 5 });
+    const insert = page.getByRole("button", { name: "Insert a block below" });
+    await page.waitForFunction(({ top, bottom }) => {
+      const handle = document.querySelector(".block-handle[data-show=true]")?.getBoundingClientRect();
+      return handle && handle.top < bottom && handle.bottom > top;
+    }, { top: end.y, bottom: end.y + end.height });
+    await insert.click();
+    await page.keyboard.type("div");
+    await page.keyboard.press("Enter");
+    await prose.locator("hr").waitFor();
+
+    // Ctrl+K links the selected word, suggesting the site's other articles.
+    // Select a text in the editor, as the reader would by dragging over it.
+    const select = (text) => prose.evaluate((root, text) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const at = walker.currentNode.data.indexOf(text);
+        if (at < 0) continue;
+        root.focus();
+        getSelection().setBaseAndExtent(walker.currentNode, at, walker.currentNode, at + text.length);
+        return;
+      }
+      throw new Error(`No text ${text}`);
+    }, text);
+    await select("Leaves");
+    const bubble = page.getByRole("toolbar", { name: "Selected text" });
+    await bubble.getByRole("button", { name: "Bold" }).waitFor();
+    await page.keyboard.press("Control+k");
+    const linkForm = page.getByRole("form", { name: "Link" });
+    const address = linkForm.getByLabel("Link to");
+    await address.waitFor();
+    assert.deepEqual(await page.locator("#link-pages option").evaluateAll((options) => options.map(({ value, label }) => [value, label])),
+      [["../2026-09-20-winter/en.md", "/en/posts/winter/"]]);
+    await address.fill("../2026-09-20-winter/en.md");
+    await address.press("Enter");
+    await prose.getByRole("link", { name: "Leaves" }).waitFor();
+    // At the link, the bubble shows its address.
+    await prose.getByRole("link", { name: "Leaves" }).click();
+    await bubble.getByText("../2026-09-20-winter/en.md").waitFor();
+    // Pasting an address over selected text links it.
+    await select("red");
+    // The editor reads the selection before the paste.
+    await bubble.getByRole("button", { name: "Link" }).waitFor();
+    await prose.evaluate((target) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "https://example.org/red");
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await prose.getByRole("link", { name: "red" }).waitFor();
+
+    // A code block's language is a field above it.
+    const language = prose.getByRole("combobox", { name: "Code language" });
+    assert.equal(await language.inputValue(), "go");
+    assert.equal(await page.locator("#code-languages option[value=python]").count(), 1);
+    await language.fill("python");
+    await language.press("Enter");
+    // The block is drawn again with its new language.
+    await page.waitForFunction(() => document.querySelector(".code-language").value === "python" &&
+      document.activeElement === document.querySelector(".ProseMirror"));
+
+    // The slash menu inserts a block in an empty paragraph.
+    await prose.getByText("The end.").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" Run ");
+    await page.keyboard.type("`make`");
+    await prose.locator("code", { hasText: "make" }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/warn");
+    const menu = page.getByRole("listbox", { name: "Insert" });
+    assert.deepEqual(await menu.getByRole("option").allTextContents(), ["Warning alert"]);
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("Careful.");
+    await prose.locator("blockquote.alert-warning", { hasText: "Careful." }).waitFor();
+    await prose.getByText("The end.").click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.type("/tab");
+    await page.keyboard.press("Enter");
+    const tableTools = page.getByRole("toolbar", { name: "Table" });
+    await tableTools.waitFor();
+    await page.keyboard.insertText("Name");
+    await tableTools.getByRole("button", { name: "Column right" }).click();
+    await tableTools.getByRole("button", { name: "Align center" }).click();
+    await page.keyboard.press("Tab");
+    await page.keyboard.insertText("Value");
+
+    // Find and replace highlights every match and replaces them.
+    await page.keyboard.press("Control+f");
+    const find = page.getByRole("search", { name: "Find and replace" });
+    await find.getByLabel("Find", { exact: true }).fill("leaves");
+    await find.getByText("2 found").waitFor();
+    assert.equal(await prose.locator(".find-match").count(), 2);
+    await find.getByLabel("Find", { exact: true }).press("Enter");
+    await find.getByText("1 of 2").waitFor();
+    await find.getByLabel("Replace with").fill("Trees");
+    await find.getByRole("button", { name: "Replace all" }).click();
+    await find.getByText("Replaced 2").waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await find.isVisible(), false);
+    assert.equal(await prose.locator(".find-match").count(), 0);
+
+    // A pasted image goes after the cursor's paragraph. Its panel sets its
+    // alt text and caption and resizes it.
+    await prose.getByText("fall in autumn").click();
+    await prose.evaluate(async (target) => {
+      const canvas = new OffscreenCanvas(40, 20);
+      canvas.getContext("2d").fillRect(0, 0, 40, 20);
+      const data = new DataTransfer();
+      data.items.add(new File([await canvas.convertToBlob({ type: "image/png" })], "photo.png", { type: "image/png" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    const image = prose.locator("img[src^='blob:']");
+    await image.click();
+    const panel = page.getByRole("group", { name: "Image" });
+    await panel.getByText("of 40 × 20 px").waitFor();
+    await panel.getByLabel("Alt text").fill("A dark box");
+    await panel.getByLabel("Alt text").press("Tab");
+    await panel.getByLabel("Caption").fill("The box");
+    await panel.getByLabel("Caption").press("Tab");
+    await prose.locator("p.figure .caption", { hasText: "The box" }).waitFor();
+    await panel.getByLabel("Width").fill("20");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await panel.getByText("of 20 × 10 px").waitFor();
+    await page.getByText("Resized photo.png to 20 pixels wide.").waitFor();
+
+    // The Markdown source has its own find.
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+f");
+    await find.getByLabel("Find", { exact: true }).fill("Trees");
+    await find.getByText("2 found").waitFor();
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 1 image");
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await review.waitFor({ state: "hidden" });
+    const [saved] = await readdir(path.join(path.dirname(article), "assets"));
+    assert.match(saved, /^[\w-]{36}-photo\.png$/);
+    const png = await readFile(path.join(path.dirname(article), "assets", saved));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [20, 10]);
+    assert.equal(await readFile(article, "utf8"), [
+      "---", "title: Autumn", "---",
+      "[Trees](../2026-09-20-winter/en.md) fall in autumn. Trees are [red](https://example.org/red).",
+      "",
+      `![A dark box](./assets/${saved} "The box")`,
+      "",
+      "```python", 'fmt.Println("hi")', "```",
+      "",
+      "| Name | Value |    |    |", "| :--: | :---- | :- | :- |", "|      |       |    |    |", "|      |       |    |    |",
+      "",
+      "The end. Run `make`",
+      "",
+      "> [!WARNING]", ">", "> Careful.",
+      "",
+      "***",
+      "",
+    ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
