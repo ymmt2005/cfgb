@@ -844,6 +844,19 @@ async function newArticle() {
   status(`Created ${name}. Give it a title and a lead.`);
 }
 
+// The images added in this session that a page still refers to. Only an
+// edited page of an image's own directory can refer to a new image, so an
+// image deleted from its page again is neither reviewed nor saved; undoing
+// the deletion brings it back. A page refers to a new image by the UUID that
+// starts its file name, which no encoding or escaping of the rest changes.
+function usedAssets() {
+  const texts = [...changes.values()].filter(({ encoding }) => encoding === "utf-8");
+  return [...assets.values()].filter(({ path }) => {
+    const id = path.split("/").at(-1).slice(0, 36);
+    return texts.some(({ path: page, content }) => groupPath(page) === groupPath(groupPath(path)) && content.includes(id));
+  });
+}
+
 async function addImage(image) {
   if (!image.type.startsWith("image/")) throw new Error("Select an image.");
   const baseName = image.name || "image.png";
@@ -1023,7 +1036,7 @@ $("review").onclick = () => run(async () => {
   reviewed = [
     ...pageChanges,
     ...await topicsChange(pageChanges),
-    ...[...assets.values()].filter(({ path }) => groupPath(groupPath(path)) === group)
+    ...usedAssets().filter(({ path }) => groupPath(groupPath(path)) === group)
       .map(({ path, encoding, content }) => ({ path, encoding, content })),
   ];
   if (!reviewed.length) return status("There are no changes on this page.");
@@ -1234,7 +1247,8 @@ function unsavedTopics() {
 
 window.addEventListener("beforeunload", (event) => {
   capture();
-  if (changes.size || assets.size || unsavedTopics()) event.preventDefault();
+  // A new image that a page uses comes with that page's change.
+  if (changes.size || unsavedTopics()) event.preventDefault();
 });
 
 function loadGroups() {

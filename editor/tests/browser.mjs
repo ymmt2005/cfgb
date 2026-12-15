@@ -1104,6 +1104,63 @@ test("the page list folds years, shows articles newest first and the site pages 
   }
 });
 
+test("an image deleted from the page after adding it is neither reviewed nor saved", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-unused-image-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const directory = path.join(repo, "src/content/posts/2026/2026-09-19-autumn");
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, "en.md"), "---\ntitle: Autumn\n---\nText\n");
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    const prose = page.locator("#milkdown .ProseMirror");
+    await prose.getByText("Text").waitFor();
+    const paste = (name, width) => prose.evaluate((target, { name, width }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="1"/>`], name, { type: "image/svg+xml" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, { name, width });
+    await paste("deleted.svg", 2);
+    await page.getByText("Added deleted.svg to this draft.").waitFor();
+    await prose.locator("img[src^=\"blob:\"]").click();
+    await page.keyboard.press("Backspace");
+    await prose.locator("img[src^=\"blob:\"]").waitFor({ state: "detached" });
+    // The page escapes the parentheses of the name once it is edited.
+    await paste("kept (1).svg", 3);
+    await page.getByText("Added kept (1).svg to this draft.").waitFor();
+    await prose.getByText("Text").click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" edited");
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    const images = review.locator(".change").filter({ hasText: "New image" });
+    await images.first().waitFor();
+    assert.deepEqual((await images.locator("h3 code").allTextContents()).map((name) => name.replace(/^.*\/[\w-]{36}-/, "")), ["kept (1).svg"]);
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 1 image");
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await review.waitFor({ state: "hidden" });
+    const saved = await readdir(path.join(directory, "assets"));
+    assert.deepEqual(saved.map((name) => name.slice(37)), ["kept (1).svg"]);
+    const markdown = await readFile(path.join(directory, "en.md"), "utf8");
+    assert.match(markdown, /Text edited\n+!\[\]\(<?\.\/assets\/[^\n]+\)\n$/);
+    assert.ok(markdown.includes(saved[0].slice(0, 36)), markdown);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("New article starts an article in a folder named after today and saves it", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-new-article-"));
   t.after(() => rm(repo, { recursive: true, force: true }));

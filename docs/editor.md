@@ -37,7 +37,8 @@ has the **Draft** menu and **Open draft PR**.
 5. **Toolbar.** Headings, bold, italic, inline code, lists, quotes and code
    blocks for the rich-text editor. **Add image** picks an image file; images
    pasted or dropped into the page are added too. Every image goes into the
-   page's `assets/` directory.
+   page's `assets/` directory. An image you delete from the page again is
+   neither reviewed nor saved; undo the deletion to keep it.
 6. **Title.** The article's `title`, edited where readers see it. The line
    above it is the article's address.
 7. **The page.** The rich-text editor, with images, link cards and diagrams
