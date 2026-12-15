@@ -10,9 +10,11 @@ import {
 } from "@milkdown/kit/preset/gfm";
 import { NodeSelection, Selection, TextSelection } from "@milkdown/kit/prose/state";
 import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from "@milkdown/kit/prose/tables";
+import { ALERTS } from "../../renderer/src/markdown/syntax.mjs";
 
-// The kinds of GitHub alert the renderer draws.
-export const ALERTS = ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"];
+export { ALERTS };
+export const LINK_KEYS = "Mod-k";
+export const FIND_KEYS = "Mod-f";
 
 const call = (command, payload) => (ctx) => ctx.get(commandsCtx).call(command.key, payload);
 const view = (ctx) => ctx.get(editorViewCtx);
@@ -36,19 +38,33 @@ const insertAlert = (kind) => (ctx) => {
   return true;
 };
 
+// Where a new block of a type goes for a position: in place of the empty
+// paragraph there, or after the innermost block around it beside which its
+// container takes the type, such as after a table rather than in its cell.
+// A position between blocks takes it there.
+export function blockPlace(doc, pos, type) {
+  const $pos = doc.resolve(pos);
+  if (!$pos.parent.inlineContent && $pos.parent.canReplaceWith($pos.index(), $pos.index(), type)) return { from: pos, to: pos };
+  if ($pos.parent.type.name === "paragraph" && !$pos.parent.content.size) {
+    const index = $pos.index($pos.depth - 1);
+    if ($pos.node($pos.depth - 1).canReplaceWith(index, index + 1, type)) return { from: $pos.before(), to: $pos.after() };
+  }
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const index = $pos.index(depth - 1) + 1;
+    if ($pos.node(depth - 1).canReplaceWith(index, index, type)) return { from: $pos.after(depth), to: $pos.after(depth) };
+  }
+}
+
 // A divider in place of an empty paragraph, or after the cursor's
 // paragraph, with the cursor in the block after it.
 const insertDivider = (ctx) => {
   const { state, dispatch } = view(ctx);
   const { schema } = state;
-  const { $from } = state.selection;
   const hr = schema.nodes.hr.create();
-  const empty = $from.parent.type.name === "paragraph" && !$from.parent.content.size;
-  const parent = $from.depth > 0 && $from.node($from.depth - 1);
-  const index = $from.depth > 0 && $from.index($from.depth - 1);
-  if (!parent || !parent.canReplaceWith(index, empty ? index + 1 : index, hr.type)) return call(insertHrCommand)(ctx);
-  const tr = empty ? state.tr.replaceWith($from.before(), $from.after(), hr) : state.tr.insert($from.after(), hr);
-  const after = (empty ? $from.before() : $from.after()) + hr.nodeSize;
+  const place = blockPlace(state.doc, state.selection.from, hr.type);
+  if (!place) return call(insertHrCommand)(ctx);
+  const tr = state.tr.replaceWith(place.from, place.to, hr);
+  const after = place.from + hr.nodeSize;
   if (after === tr.doc.content.size) tr.insert(after, schema.nodes.paragraph.create());
   tr.setSelection(Selection.findFrom(tr.doc.resolve(after), 1, true) ?? Selection.near(tr.doc.resolve(after)));
   dispatch(tr.scrollIntoView());
@@ -90,6 +106,9 @@ export function shortcutLabel(keys) {
     Mod: mac ? "⌘" : "Ctrl", Alt: mac ? "⌥" : "Alt", Shift: mac ? "⇧" : "Shift",
   })[key] ?? key.toUpperCase()).join(mac ? "" : "+");
 }
+
+// A control's tooltip: its label, and its shortcut if it has one.
+export const titled = (label, keys) => keys ? `${label} (${shortcutLabel(keys)})` : label;
 
 // What the toolbar, the slash menu and the selection bubble do, by name: a
 // label, the shortcut Milkdown or the editor binds, and the action on the

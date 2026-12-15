@@ -13,7 +13,7 @@ import { remarkCfgbSyntax, remarkGfm } from "../../renderer/src/markdown/syntax.
 import { alertHandlers } from "../../renderer/src/markdown/serialize.mjs";
 import { cardForLink } from "../../renderer/src/markdown/site-index.mjs";
 import { bubble } from "./bubble.mjs";
-import { formatState } from "./commands.mjs";
+import { blockPlace, formatState } from "./commands.mjs";
 import { findHighlight, proseFinder } from "./find.mjs";
 import { figureImage, imagePanel, imageView } from "./images.mjs";
 import { drawDiagrams } from "./preview.mjs";
@@ -269,15 +269,15 @@ export async function openMilkdown(root, markdown, assetURL = (url) => url, card
       const current = view();
       const { state } = current;
       const { schema } = state;
-      const $pos = state.doc.resolve(at ?? state.selection.from);
+      const pos = at ?? state.selection.from;
+      const $pos = state.doc.resolve(pos);
       const image = schema.nodes.image.create({ src });
-      const paragraph = schema.nodes.paragraph.create(null, image);
       const tr = state.tr;
-      const container = $pos.depth > 0 && $pos.node($pos.depth - 1);
-      const index = $pos.depth > 0 && $pos.indexAfter($pos.depth - 1);
-      if ($pos.parent.type.name === "paragraph" && !$pos.parent.content.size) tr.replaceWith($pos.before(), $pos.after(), paragraph);
-      else if (container && container.canReplaceWith(index, index, schema.nodes.paragraph)) tr.insert($pos.after(), paragraph);
-      else tr.replaceSelectionWith(image);
+      // A table cell holds one paragraph, which takes the image at the
+      // position; elsewhere the image is a paragraph of its own.
+      const place = $pos.node(-1)?.type.spec.tableRole?.endsWith("cell") ? undefined : blockPlace(state.doc, pos, schema.nodes.paragraph);
+      if (place) tr.replaceWith(place.from, place.to, schema.nodes.paragraph.create(null, image));
+      else tr.insert(pos, image);
       current.dispatch(tr.scrollIntoView());
       current.focus();
     },

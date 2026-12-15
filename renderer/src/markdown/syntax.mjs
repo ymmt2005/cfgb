@@ -13,12 +13,16 @@ export function walk(node, visit, parent = null, index = 0) {
     walk(current.children[i], visit, current, i);
 }
 
+// The kinds of GitHub alert the renderer draws.
+export const ALERTS = ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"];
+const ALERT_MARKER = new RegExp(`^\\[!(${ALERTS.join("|")})\\][ \\t]*\\n?`);
+
 // Keep exactly the same post-parse marker detection as the original renderer.
 export function alertMarker(node) {
   if (node.type !== "blockquote") return null;
   const first = node.children?.[0];
   if (first?.type !== "paragraph" || first.children?.[0]?.type !== "text") return null;
-  return first.children[0].value.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\n?/);
+  return first.children[0].value.match(ALERT_MARKER);
 }
 
 export function remarkCfgbSyntax() {

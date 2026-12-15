@@ -3,11 +3,9 @@ import { findLink, linkSchema, removeLinkCommand, setLinkCommand } from "@milkdo
 import { keydownHandler } from "@milkdown/kit/prose/keymap";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import { $prose } from "@milkdown/kit/utils";
-import { ACTIONS, formatState, shortcutLabel } from "./commands.mjs";
+import { ACTIONS, LINK_KEYS, formatState, titled } from "./commands.mjs";
 import { button, floating, rangeRect } from "./floating.mjs";
 
-const titled = (name) => `${ACTIONS[name].label}${ACTIONS[name].keys ? ` (${shortcutLabel(ACTIONS[name].keys)})` : ""}`;
-const LINK_KEYS = "Mod-k";
 // A URL that pasting over selected text makes a link to.
 const PASTED_URL = /^(?:https?:\/\/|mailto:)\S+$/;
 
@@ -124,7 +122,7 @@ export function bubble(holder, pages) {
       const format = (name) => button({ bold: "B", italic: "I", strike: "S", code: "</>" }[name], () => {
         ACTIONS[name].run(ctx);
         view.focus();
-      }, { title: titled(name), className: `format-${name}` });
+      }, { title: titled(ACTIONS[name].label, ACTIONS[name].keys), className: `format-${name}` });
       const update = () => {
         const { state } = view;
         const { selection } = state;
@@ -139,7 +137,7 @@ export function bubble(holder, pages) {
             element.setAttribute("aria-pressed", String(formats.marks[name]));
             return element;
           });
-          const linkButton = button(link ? "Edit link" : "Link", () => holder.editLink(), { title: `Link (${shortcutLabel(LINK_KEYS)})` });
+          const linkButton = button(link ? "Edit link" : "Link", () => holder.editLink(), { title: titled("Link", LINK_KEYS) });
           panel.element.replaceChildren(...buttons, linkButton);
           panel.show(() => rangeRect(view, view.state.selection.from, view.state.selection.to), { above: true });
         } else if (link) {

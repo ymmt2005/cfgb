@@ -26,7 +26,7 @@ const ITEMS = [
 const label = (name) => name === "image" ? "Image" : name.startsWith("alert") ? `${ACTIONS[name].label} alert` : ACTIONS[name].label;
 
 // A slash, or the full-width slash of Japanese input, alone at the start of a
-// paragraph, followed by the words typed so far.
+// paragraph of text only, followed by the words typed so far.
 const SLASH = /^[/／](\S*)$/u;
 
 function matches(query) {
@@ -72,8 +72,10 @@ export function slashMenu(hooks) {
         const query = () => {
           const { selection } = view.state;
           const { $from } = selection;
-          if (!selection.empty || $from.parent.type.name !== "paragraph" || $from.parentOffset !== $from.parent.content.size) return;
-          const match = $from.parent.textContent.match(SLASH);
+          const { parent } = $from;
+          if (!selection.empty || parent.type.name !== "paragraph" || $from.parentOffset !== parent.content.size) return;
+          if (parent.childCount !== 1 || !parent.firstChild.isText) return;
+          const match = parent.textContent.match(SLASH);
           return match && { words: match[1], from: $from.start(), to: $from.pos };
         };
         const draw = () => {
@@ -140,9 +142,10 @@ export function slashMenu(hooks) {
   });
 }
 
-// The handle beside the block under the pointer: + adds a paragraph after it
-// and opens the slash menu there, and dragging the handle moves the block.
-// Milkdown's block plugin takes this as its plugin spec.
+// The handle beside the block under the pointer: + adds a paragraph after it,
+// or a list item after a list item, and opens the slash menu there, and
+// dragging the handle moves the block. Milkdown's block plugin takes this as
+// its plugin spec.
 export function blockHandle(ctx) {
   return {
     view: () => {
@@ -154,9 +157,16 @@ export function blockHandle(ctx) {
         if (!active) return;
         const view = ctx.get(editorViewCtx);
         const { schema } = view.state;
-        const at = active.$pos.pos + active.node.nodeSize;
-        const tr = view.state.tr.insert(at, schema.nodes.paragraph.create(null, schema.text("/")));
-        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 2)).scrollIntoView());
+        const { node } = active;
+        const at = active.$pos.pos + node.nodeSize;
+        const paragraph = schema.nodes.paragraph.create(null, schema.text("/"));
+        // A new item of the same list, unchecked in a task list.
+        const block = node.type === schema.nodes.list_item
+          ? node.type.create({ ...node.attrs, checked: node.attrs.checked === null ? null : false }, paragraph)
+          : paragraph;
+        const tr = view.state.tr.insert(at, block);
+        const slash = at + (block === paragraph ? 2 : 3);
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, slash)).scrollIntoView());
         view.focus();
       }, { title: "Insert a block below", className: "block-add" });
       add.setAttribute("aria-label", "Insert a block below");

@@ -106,10 +106,19 @@ export function proseFinder(view) {
   };
 }
 
-// The find bar's view of the Markdown source, which selects each match.
+// The find bar's view of the Markdown source, which selects each match. Each
+// CodeMirror view has one, which keeps the search.
+const sourceFinders = new WeakMap();
 export function sourceFinder(view) {
+  if (!sourceFinders.has(view)) sourceFinders.set(view, newSourceFinder(view));
+  return sourceFinders.get(view);
+}
+
+function newSourceFinder(view) {
   let query = "", options = {}, current = -1;
-  const matches = () => occurrences(view.state.sliceDoc(), query, options);
+  // The text with one character for each line break, as CodeMirror counts
+  // positions whatever the file's line separator.
+  const matches = () => occurrences(view.state.doc.toString(), query, options);
   const select = (index) => {
     const match = matches()[index];
     current = index;
@@ -217,6 +226,5 @@ export function findBar(elements, finder) {
     refresh() {
       if (!bar.hidden) search();
     },
-    hide,
   };
 }

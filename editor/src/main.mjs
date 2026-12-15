@@ -4,7 +4,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { ACTIONS, runAction, shortcutLabel } from "./commands.mjs";
+import { ACTIONS, FIND_KEYS, LINK_KEYS, runAction, titled } from "./commands.mjs";
 import { findBar, sourceFinder } from "./find.mjs";
 import { resizeImage } from "./images.mjs";
 import { fieldChanges, now, offset, readFields, readSettings, setField, splitTime } from "./frontmatter.mjs";
@@ -19,8 +19,9 @@ import {
 } from "./ai.mjs";
 import { joinArticle, lineEndingsNote, splitArticle } from "./source.mjs";
 import { addTopic, articleTopics, EDIT_TOPICS_YAML, readTopics, setArticleTopics } from "./topics.mjs";
-import { assetPath, resolveSource } from "../../renderer/src/markdown/paths.mjs";
+import { assetPath, relativeSource, resolveSource } from "../../renderer/src/markdown/paths.mjs";
 import { postUrl } from "../../renderer/src/markdown/site-index.mjs";
+import { markdownSyntax, walk } from "../../renderer/src/markdown/syntax.mjs";
 
 const $ = (id) => document.getElementById(id);
 let session, groups, group, locale, editing, code, initial, originalBody, originalSource, newTranslationTemplate, sourceMode = false;
@@ -186,7 +187,7 @@ function codeMirror(text) {
     state: EditorState.create({
       doc: text,
       extensions: [
-        markdown(), history(), keymap.of([{ key: "Mod-f", run: (view) => openFind(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)) },
+        markdown(), history(), keymap.of([{ key: FIND_KEYS, run: (view) => openFind(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)) },
           ...defaultKeymap, ...historyKeymap]),
         EditorState.lineSeparator.of(separator),
       ],
@@ -341,15 +342,22 @@ function drawFields({ keep } = {}) {
   countLead();
 }
 
-// Characters for Japanese and Chinese, words otherwise, with the length
-// docs/writing.md suggests for Japanese and English under "The lead".
-function countLead() {
-  const text = $("lead-field").value.trim();
+// The length of a text in the open language: characters for Japanese and
+// Chinese, words otherwise.
+function textLength(text) {
   const characters = /^(?:ja|zh)\b/.test(locale);
-  const count = characters ? [...text.replace(/\s+/g, "")].length : text ? text.split(/\s+/).length : 0;
+  const trimmed = text.trim();
+  const count = characters ? [...trimmed.replace(/\s+/g, "")].length : trimmed ? trimmed.split(/\s+/).length : 0;
+  return { count, unit: characters ? "characters" : "words" };
+}
+
+// The lead's length, with the length docs/writing.md suggests for Japanese
+// and English under "The lead".
+function countLead() {
+  const { count, unit } = textLength($("lead-field").value);
   const length = Object.hasOwn(LEAD_LENGTH, locale) ? LEAD_LENGTH[locale] : undefined;
   const advice = length && `about ${length.from}–${length.to} reads well`;
-  $("lead-count").textContent = `${count} ${characters ? "characters" : "words"}${advice ? ` · ${advice}` : ""}`;
+  $("lead-count").textContent = `${count} ${unit}${advice ? ` · ${advice}` : ""}`;
 }
 
 // A file's text as edited, or as the loaded head has it. The text is not kept
@@ -604,11 +612,17 @@ async function changeTopics(ids) {
   await drawTopics();
 }
 
+// The repository path of the file in the open page's assets/ directory that
+// a src names, or undefined for any other src.
+function assetFile(url) {
+  if (!url.startsWith("./assets/")) return;
+  try { return resolveSource(file(), "assets/" + assetPath(url, file())); }
+  catch { return; }
+}
+
 function assetURL(url) {
-  if (!url.startsWith("./assets/")) return url;
-  let path;
-  try { path = resolveSource(file(), "assets/" + assetPath(url, file())); }
-  catch { return url; }
+  const path = assetFile(url);
+  if (!path) return url;
   return assets.get(path)?.url ?? "/api/asset?" + new URLSearchParams({ path, ...(session.head ? { head: session.head } : {}) });
 }
 
@@ -867,28 +881,55 @@ async function addAsset(image, name) {
   return `./assets/${encodeURIComponent(fileName)}`;
 }
 
-// Add an image where the cursor is, or where it was dropped.
-async function addImage(image, at) {
-  if (!image.type.startsWith("image/")) throw new Error("Select an image.");
-  const baseName = image.name || "image.png";
-  const src = await addAsset(image, baseName);
-  if (editing) editing.insertImage(src, at);
-  else if (code) {
-    const { from } = code.state.selection.main;
-    const line = code.state.doc.lineAt(from);
-    const markdown = `![](<${src}>)`;
-    const insert = (line.text.trim() ? "\n\n" : "") + markdown + "\n";
-    code.dispatch({ changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length } });
-    code.focus();
-  }
-  status(`Added ${baseName} to this draft.`);
+// The name of an image file without the UUID that addAsset gives it.
+const assetName = (path) => path.split("/").at(-1).replace(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/, "");
+
+// The image in a file the author chose, or the error that it is none.
+function chosenImage(file) {
+  if (!file.type.startsWith("image/")) throw new Error("Select an image.");
+  return { image: file, name: file.name || "image.png" };
 }
 
-// The image file a page's src names, as its bytes and type.
+// The last line of the Markdown source's block at the cursor, after which an
+// image goes, or of the whole page when the cursor is in the front matter.
+function sourceBlockEnd(state) {
+  const { doc } = state;
+  let line = doc.lineAt(state.selection.main.head);
+  if (isArticle() && doc.line(1).text === "---") {
+    let closing = 2;
+    while (closing <= doc.lines && doc.line(closing).text !== "---") closing++;
+    if (line.number <= closing) return doc.line(doc.lines);
+  }
+  if (!line.text.trim()) return line;
+  while (line.number < doc.lines && doc.line(line.number + 1).text.trim()) line = doc.line(line.number + 1);
+  return line;
+}
+
+// Add an image where the cursor is, or where it was dropped.
+async function addImage(file, at) {
+  const { image, name } = chosenImage(file);
+  const src = await addAsset(image, name);
+  if (editing) editing.insertImage(src, at);
+  else if (code) {
+    const line = sourceBlockEnd(code.state);
+    const markdown = `![](<${src}>)`;
+    const br = code.state.lineBreak;
+    // Blank lines part the image from the blocks around it.
+    const change = line.text.trim()
+      ? { from: line.to, insert: br + br + markdown + (line.number === code.state.doc.lines ? br : "") }
+      : { from: line.from, insert: br + markdown + br };
+    code.dispatch({ changes: change, selection: { anchor: change.from + change.insert.length } });
+    code.focus();
+  }
+  status(`Added ${name} to this draft.`);
+}
+
+// The image file a page's src names, as its bytes and type. The page's
+// draft images are read from their content, as the editor's content
+// security policy does not let it fetch their blob: URLs.
 async function imageFile(src) {
-  let path;
-  try { path = resolveSource(file(), "assets/" + assetPath(src, file())); }
-  catch { throw new Error("Only images in the page's assets/ directory can be changed here."); }
+  const path = assetFile(src);
+  if (!path) throw new Error("Only images in the page's assets/ directory can be changed here.");
   const draft = assets.get(path);
   if (draft) return { path, blob: new Blob([Uint8Array.fromBase64(draft.content)], { type: draft.mime }) };
   const response = await fetch(assetURL(src));
@@ -906,41 +947,35 @@ const imageHooks = {
     if (!Number.isInteger(width) || width < 1) throw new Error("Enter the width in pixels.");
     const { path, blob } = await imageFile(src);
     const resized = await resizeImage(blob, width);
-    const name = path.split("/").at(-1).replace(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/, "");
-    status(`Resized ${name} to ${width} pixels wide.`);
-    return addAsset(resized, name);
+    const name = assetName(path);
+    return { src: await addAsset(resized, name), message: `Resized ${name} to ${width} pixels wide.` };
   },
   replace() {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
-    const { promise, resolve, reject } = Promise.withResolvers();
+    const { promise, resolve } = Promise.withResolvers();
     input.onchange = () => {
-      const [image] = input.files;
-      if (!image) return resolve(undefined);
-      if (!image.type.startsWith("image/")) return reject(new Error("Select an image."));
-      addAsset(image, image.name || "image.png").then((src) => {
-        status(`Replaced the image with ${image.name || "image.png"}.`);
-        resolve(src);
-      }, reject);
+      const [file] = input.files;
+      resolve(file && (async () => {
+        const { image, name } = chosenImage(file);
+        return { src: await addAsset(image, name), message: `Replaced the image with ${name}.` };
+      })());
     };
     input.oncancel = () => resolve(undefined);
     input.click();
     return promise;
   },
-  report: (error) => status(error.message),
+  report: (message) => status(message),
 };
 
 // Addresses of the site's other pages, relative to the open one, to suggest
 // for links.
 function linkPages() {
-  const from = file().split("/").slice(0, -1);
+  // The characters that end or escape the path of a link's URL.
+  const escape = (link) => link.replace(/[%#?]/g, encodeURIComponent);
   return Object.entries(session.index.entries).filter(([path, { url }]) => url && path !== file()).map(([path, { url }]) => {
-    const to = path.split("/");
-    let common = 0;
-    while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++;
-    const up = from.length - common;
-    return { value: (up ? "../".repeat(up) : "./") + to.slice(common).join("/"), label: url };
+    return { value: escape(relativeSource(file(), path)), label: url };
   }).sort((a, b) => a.value.localeCompare(b.value));
 }
 
@@ -958,10 +993,24 @@ function showFormat(state) {
 // The length of the page's text: characters for Japanese and Chinese, words
 // otherwise, as the lead counts it.
 function countBody() {
-  const text = editing ? editing.text() : code ? splitArticle(code.state.sliceDoc(), isArticle()).body : "";
-  const characters = /^(?:ja|zh)\b/.test(locale);
-  const count = characters ? [...text.replace(/\s+/g, "")].length : text.trim() ? text.trim().split(/\s+/).length : 0;
-  $("body-count").textContent = `${count.toLocaleString("en")} ${characters ? "characters" : count === 1 ? "word" : "words"}`;
+  const text = editing ? editing.text() : code ? markdownText(splitArticle(code.state.sliceDoc(), isArticle()).body) : "";
+  const { count, unit } = textLength(text);
+  $("body-count").textContent = `${count.toLocaleString("en")} ${count === 1 ? unit.slice(0, -1) : unit}`;
+}
+
+// The text of Markdown as the rich-text editor shows it, without its markup:
+// each block on a line of its own, the text of a paragraph joined, and a
+// space for an image or a break.
+const INLINE_PARENTS = new Set(["emphasis", "strong", "delete", "link", "linkReference"]);
+function markdownText(markdown) {
+  const parts = [];
+  walk(markdownSyntax().parse(markdown), (node) => {
+    if (node.type === "text" || node.type === "inlineCode") parts.push(node.value);
+    else if (node.type === "code") parts.push("\n", node.value, "\n");
+    else if (!node.children) parts.push(" ");
+    else if (!INLINE_PARENTS.has(node.type)) parts.push("\n");
+  });
+  return parts.join("");
 }
 
 const find = findBar({
@@ -1092,36 +1141,33 @@ $("image").onchange = () => run(async () => {
   if (image) await addImage(image);
   $("image").value = "";
 }, { message: "Adding the image…" });
+// A pasted or dropped image file goes into the page, where it was dropped.
 for (const id of ["milkdown", "source"]) {
-  $(id).addEventListener("paste", (event) => {
-    const image = [...event.clipboardData.files].find((file) => file.type.startsWith("image/"));
-    if (!image) return;
-    event.preventDefault();
-    void run(() => addImage(image), { message: "Adding the image…" });
-  }, true);
-  $(id).addEventListener("drop", (event) => {
-    const image = [...event.dataTransfer.files].find((file) => file.type.startsWith("image/"));
-    if (!image) return;
-    event.preventDefault();
-    const at = editing?.posAt(event.clientX, event.clientY);
-    void run(() => addImage(image, at), { message: "Adding the image…" });
-  }, true);
+  for (const [type, data] of [["paste", "clipboardData"], ["drop", "dataTransfer"]]) {
+    $(id).addEventListener(type, (event) => {
+      const image = [...event[data].files].find((file) => file.type.startsWith("image/"));
+      if (!image) return;
+      event.preventDefault();
+      const at = type === "drop" ? editing?.posAt(event.clientX, event.clientY) : undefined;
+      void run(() => addImage(image, at), { message: "Adding the image…" });
+    }, true);
+  }
 }
 // Each button shows its shortcut, and leaves the focus in the text.
 for (const button of document.querySelectorAll("[data-format]")) {
   const { label, keys } = ACTIONS[button.dataset.format];
   button.type = "button";
-  button.title = keys ? `${label} (${shortcutLabel(keys)})` : label;
+  button.title = titled(label, keys);
   button.onmousedown = (event) => event.preventDefault();
   button.onclick = () => { if (editing) runAction(editing.editor, button.dataset.format); };
 }
 $("block-type").onchange = () => {
   if (editing && $("block-type").value) runAction(editing.editor, $("block-type").value);
 };
-$("link").title = `Link (${shortcutLabel("Mod-k")})`;
+$("link").title = titled("Link", LINK_KEYS);
 $("link").onmousedown = (event) => event.preventDefault();
 $("link").onclick = () => editing?.editLink();
-$("find").title = `Find and replace (${shortcutLabel("Mod-f")})`;
+$("find").title = titled("Find and replace", FIND_KEYS);
 $("find").onclick = () => openFind(editing?.selectedText() ?? "");
 $("milkdown").addEventListener("keydown", (event) => {
   if (event.key.toLowerCase() !== "f" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
+import { crc32, deflateSync } from "node:zlib";
 import { json } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -1300,13 +1301,14 @@ test("the rich-text editor links, inserts blocks, finds and replaces, and captio
     assert.equal(await prose.locator(".find-match").count(), 0);
 
     // A pasted image goes after the cursor's paragraph. Its panel sets its
-    // alt text and caption and resizes it.
+    // alt text and caption and resizes it. The page escapes the parentheses
+    // in the name of the image's file.
     await prose.getByText("fall in autumn").click();
     await prose.evaluate(async (target) => {
       const canvas = new OffscreenCanvas(40, 20);
       canvas.getContext("2d").fillRect(0, 0, 40, 20);
       const data = new DataTransfer();
-      data.items.add(new File([await canvas.convertToBlob({ type: "image/png" })], "photo.png", { type: "image/png" }));
+      data.items.add(new File([await canvas.convertToBlob({ type: "image/png" })], "photo (1).png", { type: "image/png" }));
       target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     });
     const image = prose.locator("img[src^='blob:']");
@@ -1321,30 +1323,50 @@ test("the rich-text editor links, inserts blocks, finds and replaces, and captio
     await panel.getByLabel("Width").fill("20");
     await panel.getByRole("button", { name: "Resize" }).click();
     await panel.getByText("of 20 × 10 px").waitFor();
-    await page.getByText("Resized photo.png to 20 pixels wide.").waitFor();
+    await page.getByText("Resized photo (1).png to 20 pixels wide.").waitFor();
 
-    // The Markdown source has its own find.
+    // The Markdown source counts the same text, and has its own find.
+    const length = await page.locator("#body-count").textContent();
     await page.getByRole("button", { name: "Markdown source" }).click();
-    await page.locator(".cm-content").click();
+    const source = page.locator(".cm-content");
+    await source.waitFor();
+    assert.equal(await page.locator("#body-count").textContent(), length);
+    await source.click();
     await page.keyboard.press("Control+f");
     await find.getByLabel("Find", { exact: true }).fill("Trees");
     await find.getByText("2 found").waitFor();
+    await find.getByLabel("Find", { exact: true }).press("Enter");
+    await find.getByText("1 of 2").waitFor();
+    await find.getByLabel("Replace with").fill("Woods");
+    await find.getByRole("button", { name: "Replace all" }).click();
+    await find.getByText("Replaced 2").waitFor();
     await page.keyboard.press("Escape");
+    // An image added with the cursor in the front matter goes at the end.
+    await source.press("Control+Home");
+    await source.evaluate((target) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'], "dot.svg", { type: "image/svg+xml" }));
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await page.getByText("Added dot.svg to this draft.").waitFor();
 
     await page.getByRole("button", { name: "Review changes" }).click();
     const review = page.getByRole("dialog", { name: "Review changes" });
-    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 1 image");
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 2 images");
     await review.getByRole("button", { name: "Save to checkout" }).click();
     await review.waitFor({ state: "hidden" });
-    const [saved] = await readdir(path.join(path.dirname(article), "assets"));
-    assert.match(saved, /^[\w-]{36}-photo\.png$/);
+    const files = await readdir(path.join(path.dirname(article), "assets"));
+    const saved = files.find((name) => name.endsWith("photo (1).png"));
+    const dot = files.find((name) => name.endsWith("dot.svg"));
+    assert.equal(files.length, 2);
+    assert.match(saved, /^[\w-]{36}-photo \(1\)\.png$/);
     const png = await readFile(path.join(path.dirname(article), "assets", saved));
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [20, 10]);
     assert.equal(await readFile(article, "utf8"), [
       "---", "title: Autumn", "---",
-      "[Trees](../2026-09-20-winter/en.md) fall in autumn. Trees are [red](https://example.org/red).",
+      "[Woods](../2026-09-20-winter/en.md) fall in autumn. Woods are [red](https://example.org/red).",
       "",
-      `![A dark box](./assets/${saved} "The box")`,
+      `![A dark box](./assets/${saved.replaceAll(" ", "%20").replace(/[()]/g, "\\$&")} "The box")`,
       "",
       "```python", 'fmt.Println("hi")', "```",
       "",
@@ -1356,6 +1378,161 @@ test("the rich-text editor links, inserts blocks, finds and replaces, and captio
       "",
       "***",
       "",
+      `![](<./assets/${dot}>)`,
+      "",
+    ].join("\n"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// A PNG image of a size, filled with black.
+function png(width, height) {
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width + 1) * height);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("the rich-text editor leaves the rest of the page as it is when adding blocks and images", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-rich-text-places-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const posts = path.join(repo, "src/content/posts/2026");
+  const article = path.join(posts, "2026-09-19-autumn/en.md");
+  await mkdir(path.join(path.dirname(article), "assets"), { recursive: true });
+  await writeFile(path.join(path.dirname(article), "assets/a.png"), png(8, 4));
+  await writeFile(path.join(path.dirname(article), "assets/b.png"), png(6, 4));
+  await writeFile(article, [
+    "---", "title: Autumn", "---",
+    "Intro.", "", "![A](./assets/a.png)", "", "![B](./assets/b.png)", "",
+    "Keep these words here.", "",
+    "- first", "- second", "",
+    "| Name |", "| ---- |", "| Cell |", "",
+  ].join("\n"));
+  // Folder names with characters that a link's URL escapes.
+  for (const [folder, slug] of [["2026-09-20-50%off", "sale"], ["2026-09-21-c#notes", "notes"]]) {
+    await mkdir(path.join(posts, folder), { recursive: true });
+    await writeFile(path.join(posts, folder, "en.md"), `---\ntitle: Other\nslug: ${slug}\n---\nText.\n`);
+  }
+  const cfgb = await fakeCfgb(repo, {
+    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    locales: { en: { label: "English" } },
+  });
+  const server = await startLocalEditor({ repo, cfgb, port: 0 });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+  try {
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: /^09-19-autumn/ }).click();
+    const prose = page.locator("#milkdown .ProseMirror");
+    await prose.getByText("Keep these words here.").waitFor();
+    const menu = page.getByRole("listbox", { name: "Insert" });
+
+    // Link suggestions escape the characters that end a URL's path.
+    await prose.getByText("Intro.").click();
+    await page.keyboard.press("Control+k");
+    const linkForm = page.getByRole("form", { name: "Link" });
+    await linkForm.waitFor();
+    assert.deepEqual(await page.locator("#link-pages option").evaluateAll((options) => options.map(({ value }) => value)),
+      ["../2026-09-20-50%25off/en.md", "../2026-09-21-c%23notes/en.md"]);
+    await page.keyboard.press("Escape");
+    await linkForm.waitFor({ state: "hidden" });
+
+    // A slash after an image in its paragraph is text, not the slash menu.
+    const imageA = prose.locator("img[alt=A]");
+    await imageA.click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("/");
+    assert.equal(await menu.isVisible(), false);
+    await page.keyboard.press("Backspace");
+    assert.equal(await prose.locator(".image-node img").count(), 2);
+
+    // + beside a list item adds an item below it.
+    const first = await prose.getByText("first").boundingBox();
+    await page.mouse.move(first.x + 20, first.y + first.height / 2, { steps: 5 });
+    await page.waitForFunction(({ top, bottom }) => {
+      const handle = document.querySelector(".block-handle[data-show=true]")?.getBoundingClientRect();
+      return handle && handle.top < bottom && handle.bottom > top;
+    }, { top: first.y, bottom: first.y + first.height });
+    await page.getByRole("button", { name: "Insert a block below" }).click();
+    await menu.waitFor();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.insertText("middle");
+    assert.deepEqual(await prose.locator("ul > li").allTextContents(), ["first", "middle", "second"]);
+
+    // An image dropped on a table cell goes into the cell, leaving the
+    // selected text elsewhere.
+    await prose.getByText("Keep these words here.").click();
+    await prose.evaluate((root) => {
+      const text = [...root.querySelectorAll("p")].find((p) => p.textContent.startsWith("Keep")).firstChild;
+      getSelection().setBaseAndExtent(text, 5, text, 16);
+    });
+    await prose.locator("td", { hasText: "Cell" }).scrollIntoViewIfNeeded();
+    const cell = await prose.locator("td", { hasText: "Cell" }).boundingBox();
+    await prose.evaluate((target, { x, y }) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'], "cell.svg", { type: "image/svg+xml" }));
+      target.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    }, { x: cell.x + cell.width - 2, y: cell.y + cell.height / 2 });
+    await page.getByText("Added cell.svg to this draft.").waitFor();
+    await prose.locator("td .image-node img").waitFor();
+    await prose.getByText("Keep these words here.").waitFor();
+
+    // Edits made while an image is resized move it, and the new file goes to
+    // the same image.
+    const held = Promise.withResolvers();
+    const requested = Promise.withResolvers();
+    await page.route((url) => url.pathname === "/api/asset" && url.searchParams.get("path")?.endsWith("/a.png"), async (route) => {
+      requested.resolve();
+      await held.promise;
+      await route.continue();
+    });
+    await imageA.click();
+    const panel = page.getByRole("group", { name: "Image" });
+    await panel.getByText("of 8 × 4 px").waitFor();
+    await panel.getByLabel("Width").fill("4");
+    await panel.getByRole("button", { name: "Resize" }).click();
+    await requested.promise;
+    await prose.getByText("Intro.").click();
+    await page.keyboard.press("End");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+    held.resolve();
+    await page.getByText("Resized a.png to 4 pixels wide.").waitFor();
+    assert.match(await imageA.getAttribute("src"), /^blob:/);
+    assert.doesNotMatch(await prose.locator("img[alt=B]").getAttribute("src"), /^blob:/);
+
+    await page.getByRole("button", { name: "Review changes" }).click();
+    const review = page.getByRole("dialog", { name: "Review changes" });
+    assert.equal(await review.locator("#review-summary").textContent(), "1 language, 2 images");
+    await review.getByRole("button", { name: "Save to checkout" }).click();
+    await review.waitFor({ state: "hidden" });
+    const files = await readdir(path.join(path.dirname(article), "assets"));
+    const resized = files.find((name) => name.endsWith("-a.png"));
+    const cellText = `Cell![](./assets/${files.find((name) => name.endsWith("-cell.svg"))})`;
+    assert.equal(await readFile(article, "utf8"), [
+      "---", "title: Autumn", "---",
+      "Int", "", `![A](./assets/${resized})`, "", "![B](./assets/b.png)", "",
+      "Keep these words here.", "",
+      "- first", "- middle", "- second", "",
+      `| ${"Name".padEnd(cellText.length)} |`, `| ${"-".repeat(cellText.length)} |`, `| ${cellText} |`, "",
     ].join("\n"));
     assert.deepEqual(errors, []);
   } finally {

@@ -69,7 +69,8 @@ function field(labelText, input) {
 
 // The panel under a selected image: its alt text and caption, its size and
 // resizing, and replacing or removing it. hooks.resize and hooks.replace give
-// the new src of the image, or undefined when nothing changed.
+// the image's new src and a message saying what changed, or undefined when
+// nothing did; hooks.report shows a message.
 export function imagePanel(hooks) {
   return $prose(() => new Plugin({
     key: new PluginKey("cfgbImagePanel"),
@@ -87,14 +88,8 @@ export function imagePanel(hooks) {
       width.step = "1";
       const size = document.createElement("span");
       size.className = "size";
-      const resize = button("Resize", () => void act(async (pos, node) => {
-        const src = await hooks.resize(node.attrs.src, Number(width.value));
-        if (src !== undefined) setAttrs(pos, { src });
-      }));
-      const replace = button("Replace…", () => void act(async (pos, node) => {
-        const src = await hooks.replace(node.attrs.src);
-        if (src !== undefined) setAttrs(pos, { src });
-      }));
+      const resize = button("Resize", () => void act((node) => hooks.resize(node.attrs.src, Number(width.value))));
+      const replace = button("Replace…", () => void act((node) => hooks.replace(node.attrs.src)));
       const remove = button("Remove", () => {
         const found = selected();
         if (!found) return;
@@ -123,13 +118,30 @@ export function imagePanel(hooks) {
         const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs });
         view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
       };
-      // Run a change to the selected image, reporting its failure through
-      // the hooks.
+      // The position of an image node in the page. Edits elsewhere keep the
+      // node itself, while they move it.
+      const position = (image) => {
+        let found;
+        view.state.doc.descendants((node, pos) => {
+          if (node === image) found = pos;
+          return found === undefined;
+        });
+        return found;
+      };
+      // Give the selected image the src that a change of its file results in,
+      // wherever the page's edits meanwhile moved it.
       const act = async (change) => {
         const found = selected();
         if (!found) return;
-        try { await change(found.pos, found.node); }
-        catch (error) { hooks.report(error); }
+        try {
+          const result = await change(found.node);
+          if (!result) return;
+          const pos = position(found.node);
+          if (pos === undefined) throw new Error("The image changed in the page before its new file was ready.");
+          setAttrs(pos, { src: result.src });
+          hooks.report(result.message);
+        }
+        catch (error) { hooks.report(error.message); }
       };
       for (const [input, name] of [[alt, "alt"], [title, "title"]]) {
         input.addEventListener("change", () => {

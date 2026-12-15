@@ -28,3 +28,11 @@ export function assetPath(url, source) {
 export function resolveSource(source, name) {
   return path.join(path.dirname(source), name);
 }
+
+// The relative path from a source file to another file, starting with ./ or
+// ../ as a Markdown link to it does. Both are relative to the same directory,
+// which the absolute paths stand for without the working directory.
+export function relativeSource(source, target) {
+  const link = path.relative(path.dirname("/" + source), "/" + target);
+  return link.startsWith("../") ? link : "./" + link;
+}
