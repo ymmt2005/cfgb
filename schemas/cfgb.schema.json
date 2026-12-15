@@ -8,7 +8,7 @@
   "properties": {
     "schemaVersion": {
       "description": "The configuration format version, 1.",
-      "type": "integer"
+      "anyOf": [{ "type": ["number", "null"] }, { "type": "string", "pattern": "^[-+]?[0-9]+$" }]
     },
     "site": {
       "type": "object",
@@ -17,15 +17,15 @@
       "properties": {
         "title": {
           "description": "The site name in the header, titles and feeds.",
-          "type": "string"
+          "type": ["string", "number", "boolean", "null"]
         },
         "image": {
           "description": "A logo or mark, relative to this file. It appears before the site name in page headers and on social-sharing cards, and becomes the favicon.",
-          "type": "string"
+          "type": ["string", "number", "boolean", "null"]
         },
         "baseUrl": {
           "description": "The public URL, including a path when the site is served below one. cfgb build --base-url overrides it.",
-          "type": "string"
+          "type": ["string", "number", "boolean", "null"]
         },
         "defaultLocale": {
           "description": "The language for visitors whose preference CFGB does not support. One of locales.",
@@ -33,7 +33,7 @@
         },
         "timezone": {
           "description": "The IANA time zone that decides which monthly archive an article belongs to. UTC when omitted.",
-          "type": "string"
+          "type": ["string", "number", "boolean", "null"]
         }
       }
     },
@@ -41,132 +41,134 @@
       "description": "The languages of the site and the label of each in the language menu.",
       "type": "object",
       "minProperties": 1,
-      "propertyNames": { "$ref": "#/definitions/language" },
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
         "required": ["label"],
         "properties": {
-          "label": {
-            "description": "The language's name in the language menu.",
-            "type": "string",
-            "pattern": "\\S"
-          },
           "title": {
             "description": "The site name on this language's pages, feed and social-sharing cards. site.title when omitted.",
-            "type": "string"
+            "type": ["string", "number", "boolean", "null"]
+          },
+          "label": {
+            "description": "The language's name in the language menu.",
+            "type": ["string", "number", "boolean"],
+            "pattern": "\\S"
           }
         }
+      },
+      "propertyNames": {
+        "$ref": "#/definitions/language"
       }
     },
     "content": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "root": {
           "description": "The content directory.",
-          "type": "string",
+          "type": ["string", "number", "boolean", "null"],
           "default": "src/content"
         },
         "topics": {
           "description": "The topic names.",
-          "type": "string",
+          "type": ["string", "number", "boolean", "null"],
           "default": "src/data/topics.yaml"
         },
         "linkcards": {
           "description": "The link-card metadata directory.",
-          "type": "string",
+          "type": ["string", "number", "boolean", "null"],
           "default": "src/data/linkcards"
         }
       }
     },
     "home": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "latestPosts": {
           "description": "How many recent articles the home page lists.",
-          "type": "integer",
+          "anyOf": [{ "type": ["number", "null"] }, { "type": "string", "pattern": "^[-+]?[0-9]+$" }],
           "default": 5
         }
       }
     },
     "search": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "provider": {
           "description": "The search provider. Pagefind is the only one.",
-          "type": "string",
+          "type": ["string", "number", "boolean", "null"],
           "default": "pagefind"
         }
       }
     },
     "deploy": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "productionBranch": {
           "description": "The Git branch that cfgb deploy publishes from. Other branches can only be previewed.",
-          "type": "string",
+          "type": ["string", "number", "boolean", "null"],
           "default": "main"
         }
       }
     },
     "security": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "previewAccess": {
           "description": "Previews require Cloudflare Access. With false, cfgb preview fails.",
-          "type": "boolean",
+          "type": ["boolean", "null"],
           "default": true
         }
       }
     },
     "editor": {
       "description": "The browser editor's deployment on Cloudflare, for cfgb deploy-editor. None of these values is secret.",
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": false,
       "properties": {
         "hostname": {
           "description": "The editor's host name, such as edit.example.com, in a zone on the Cloudflare account and protected by a Cloudflare Access application.",
-          "type": "string"
+          "type": ["string", "number", "boolean", "null"]
         },
         "workerName": {
           "description": "The name of the editor's Worker.",
-          "type": "string",
+          "type": ["string", "number", "boolean", "null"],
           "default": "cfgb-editor"
         },
         "access": {
-          "type": "object",
+          "type": ["object", "null"],
           "additionalProperties": false,
           "properties": {
             "issuer": {
               "description": "The Access team URL, such as https://team.cloudflareaccess.com.",
-              "type": "string"
+              "type": ["string", "number", "boolean", "null"]
             },
             "audience": {
               "description": "The audience tag of the Access application that protects the host name.",
-              "type": "string"
+              "type": ["string", "number", "boolean", "null"]
             }
           }
         },
         "github": {
-          "type": "object",
+          "type": ["object", "null"],
           "additionalProperties": false,
           "properties": {
             "repository": {
               "description": "The blog repository as owner/name.",
-              "type": "string"
+              "type": ["string", "number", "boolean", "null"]
             },
             "appId": {
               "description": "The GitHub App ID.",
-              "type": ["string", "integer"]
+              "type": ["string", "number", "boolean", "null"]
             },
             "installationId": {
               "description": "The App's installation ID on the repository.",
-              "type": ["string", "integer"]
+              "type": ["string", "number", "boolean", "null"]
             }
           }
         }

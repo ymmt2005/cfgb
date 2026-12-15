@@ -6,6 +6,8 @@
   "additionalProperties": {
     "description": "The topic's name in each language.",
     "type": ["object", "null"],
-    "additionalProperties": { "type": "string" }
+    "additionalProperties": {
+      "type": ["string", "number", "boolean", "null"]
+    }
   }
 }

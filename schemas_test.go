@@ -200,9 +200,8 @@ func TestSchemasAgreeWithCFGB(t *testing.T) {
 		{"text for a number", "cfgb.schema.json", site + "home: {latestPosts: many}\n", false},
 		{"topic IDs and languages", "topics.schema.json", "Go: {ja: Go, fr: Go}\nc++: {en: C++}\n", true},
 		{"topic without names", "topics.schema.json", "go:\n", true},
+		{"numeric topic name", "topics.schema.json", "protobuf: {ja: 3}\n", true},
 		{"topic names as a list", "topics.schema.json", "go: [Go]\n", false},
-		{"link card in the writing guide", "linkcard.schema.json", `{"url": "https://github.com/ymmt2005/pbschema-lens", "title": "pbschema-lens", "description": "A browser for Protocol Buffers schemas.", "siteName": "GitHub"}`, true},
-		{"link card with a schema and its URL only", "linkcard.schema.json", `{"$schema": "linkcard.schema.json", "url": "https://example.com/"}`, true},
 	} {
 		var value any
 		if err := yaml.Unmarshal([]byte(c.text), &value); err != nil {
@@ -235,12 +234,105 @@ func cfgbAccepts(t *testing.T, schema, text string) bool {
 	case "topics.schema.json":
 		_, err := frontmatter.Topics([]byte(text))
 		return err == nil
-	case "linkcard.schema.json":
-		// The renderer reads each link card with JSON.parse.
-		return json.Valid([]byte(text))
 	}
 	t.Fatalf("no loader for %s", schema)
 	return false
+}
+
+// TestConfigSchemaAcceptsDecodedValues sets each setting and section of a
+// valid cfgb.yaml to values of every JSON type, and checks that the schema
+// accepts each document cfgb accepts. The schema may accept more: it cannot
+// know, for example, every time zone.
+func TestConfigSchemaAcceptsDecodedValues(t *testing.T) {
+	t.Parallel()
+	schema := compile(t, "cfgb.schema.json")
+	samples := []any{2026, 1.5, true, false, nil, "5", "x", "true", "", []any{"a"}, map[string]any{}}
+	for _, path := range settingPaths(reflect.TypeFor[config.File](), nil) {
+		for _, sample := range samples {
+			doc := map[string]any{
+				"site":    map[string]any{"defaultLocale": "ja"},
+				"locales": map[string]any{"ja": map[string]any{"label": "日本語"}},
+			}
+			set(doc, path, sample)
+			raw, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// JSON is YAML, so cfgb reads the same document.
+			if !cfgbAccepts(t, "cfgb.schema.json", string(raw)) {
+				continue
+			}
+			if err := schema.Validate(jsonValue(t, doc)); err != nil {
+				t.Errorf("%s: cfgb accepts, the schema rejects: %v", raw, err)
+			}
+		}
+	}
+}
+
+// settingPaths lists the YAML paths of every setting and section of a
+// configuration type, naming the entry of a map "ja".
+func settingPaths(typ reflect.Type, prefix []string) [][]string {
+	var paths [][]string
+	switch typ.Kind() {
+	case reflect.Struct:
+		for i := range typ.NumField() {
+			field := typ.Field(i)
+			if !field.IsExported() {
+				continue
+			}
+			key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+			path := append(slices.Clone(prefix), key)
+			paths = append(paths, path)
+			paths = append(paths, settingPaths(field.Type, path)...)
+		}
+	case reflect.Map:
+		path := append(slices.Clone(prefix), "ja")
+		paths = append(paths, path)
+		paths = append(paths, settingPaths(typ.Elem(), path)...)
+	}
+	return paths
+}
+
+// set puts value at path in doc, replacing what is there.
+func set(doc map[string]any, path []string, value any) {
+	for _, key := range path[:len(path)-1] {
+		next, ok := doc[key].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			doc[key] = next
+		}
+		doc = next
+	}
+	doc[path[len(path)-1]] = value
+}
+
+// TestLinkcardSchemaCases checks the link-card schema against the cases
+// that renderer/tests/load-site.test.mjs loads with the renderer.
+func TestLinkcardSchemaCases(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(filepath.Join("schemas", "testdata", "linkcard-cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name  string          `json:"name"`
+		Card  json.RawMessage `json:"card"`
+		Valid bool            `json:"valid"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	schema := compile(t, "linkcard.schema.json")
+	for _, c := range cases {
+		card, err := jsonschema.UnmarshalJSON(bytes.NewReader(c.Card))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = schema.Validate(card)
+		if got := err == nil; got != c.Valid {
+			t.Errorf("%s: the schema accepts it: %v, want %v (%v)", c.Name, got, c.Valid, err)
+		}
+	}
 }
 
 func compile(t *testing.T, name string) *jsonschema.Schema {

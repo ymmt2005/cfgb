@@ -1,24 +1,26 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "CFGB link card",
-  "description": "Metadata for a link card. A paragraph that holds only this URL becomes a card. CFGB ignores a card without url, and other properties.",
-  "type": "object",
+  "description": "Metadata for a link card. A paragraph that holds only this URL becomes a card. CFGB ignores a file whose url is not set, and properties other than these.",
+  "not": { "type": "null" },
   "properties": {
     "url": {
       "description": "The linked URL, as written in the article. A fragment is ignored.",
-      "type": "string"
+      "anyOf": [
+        { "type": "string" },
+        {
+          "enum": [false, 0, null]
+        }
+      ]
     },
     "title": {
-      "description": "The page title. The URL when omitted.",
-      "type": "string"
+      "description": "The page title. The URL when omitted."
     },
     "description": {
-      "description": "A short description of the page.",
-      "type": "string"
+      "description": "A short description of the page."
     },
     "siteName": {
-      "description": "The name of the site the page belongs to.",
-      "type": "string"
+      "description": "The name of the site the page belongs to."
     }
   }
 }

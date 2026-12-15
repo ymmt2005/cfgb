@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -216,4 +216,47 @@ test("static date fallback is UTC regardless of the build host timezone", () => 
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
   }
+});
+
+test("link cards load as the link-card schema's cases say", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../schemas/testdata/linkcard-cases.json", import.meta.url), "utf8"));
+  const previous = process.env.CFGB_SITE_JSON;
+  for (const { name, card, valid } of cases) {
+    const dir = mkdtempSync(path.join(tmpdir(), "cfgb-linkcards-"));
+    try {
+      const cards = path.join(dir, "linkcards");
+      mkdirSync(cards);
+      writeFileSync(path.join(cards, "card.json"), JSON.stringify(card));
+      const metadataPath = path.join(dir, "metadata.json");
+      writeFileSync(metadataPath, JSON.stringify({ topics: {}, posts: [], prose: [] }));
+      const sitePath = path.join(dir, "site.json");
+      writeFileSync(
+        sitePath,
+        JSON.stringify({
+          title: "Example",
+          baseUrl: "https://example.invalid",
+          defaultLocale: "ja",
+          locales: { ja: { label: "日本語" } },
+          contentRoot: dir,
+          linkcardsDir: cards,
+          metadataFile: metadataPath,
+          latestPosts: 5,
+        }),
+      );
+      process.env.CFGB_SITE_JSON = sitePath;
+      resetSiteCache();
+      let loaded = true;
+      try {
+        loadSite();
+      } catch {
+        loaded = false;
+      }
+      assert.equal(loaded, valid, name);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      resetSiteCache();
+    }
+  }
+  if (previous === undefined) delete process.env.CFGB_SITE_JSON;
+  else process.env.CFGB_SITE_JSON = previous;
 });
