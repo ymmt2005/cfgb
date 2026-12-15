@@ -1,0 +1,242 @@
+schemaVersion: 1
+cases:
+- locale: ja
+  query: Protocol Buffers
+  topK: 5
+  expected:
+  - /ja/posts/protobuf-schema-guide/
+- locale: ja
+  query: フィールド番号
+  topK: 5
+  expected:
+  - /ja/posts/protobuf-schema-guide/
+- locale: ja
+  query: スキーマ
+  topK: 5
+  expected:
+  - /ja/posts/protobuf-schema-guide/
+- locale: ja
+  query: Mermaid
+  topK: 5
+  expected:
+  - /ja/posts/markdown-showcase/
+- locale: ja
+  query: 構文強調
+  topK: 5
+  expected:
+  - /ja/posts/markdown-showcase/
+- locale: ja
+  query: 脚注
+  topK: 5
+  expected:
+  - /ja/posts/markdown-showcase/
+- locale: ja
+  query: 注意書き
+  topK: 5
+  expected:
+  - /ja/posts/markdown-showcase/
+- locale: ja
+  query: 耐量子暗号
+  topK: 5
+  expected:
+  - /ja/posts/post-quantum-notes/
+- locale: ja
+  query: 量子コンピュータ
+  topK: 5
+  expected:
+  - /ja/posts/post-quantum-notes/
+- locale: ja
+  query: ML-KEM
+  topK: 5
+  expected:
+  - /ja/posts/post-quantum-notes/
+- locale: ja
+  query: ハイブリッド方式
+  topK: 5
+  expected:
+  - /ja/posts/post-quantum-notes/
+- locale: ja
+  query: 認証認可
+  topK: 5
+  expected:
+  - /ja/posts/authentication-and-authorization/
+- locale: ja
+  query: OAuth
+  topK: 5
+  expected:
+  - /ja/posts/authentication-and-authorization/
+- locale: ja
+  query: OIDC
+  topK: 5
+  expected:
+  - /ja/posts/authentication-and-authorization/
+- locale: ja
+  query: RBAC
+  topK: 5
+  expected:
+  - /ja/posts/authentication-and-authorization/
+- locale: ja
+  query: ABAC
+  topK: 5
+  expected:
+  - /ja/posts/authentication-and-authorization/
+- locale: ja
+  query: 短い文章
+  topK: 5
+  expected:
+  - /ja/posts/what-to-keep-in-a-short-post/
+- locale: ja
+  query: 持ち帰る
+  topK: 5
+  expected:
+  - /ja/posts/what-to-keep-in-a-short-post/
+- locale: ja
+  query: タイムゾーン
+  topK: 5
+  expected:
+  - /ja/posts/archive-timezone-boundary/
+- locale: ja
+  query: 月別アーカイブ
+  topK: 5
+  expected:
+  - /ja/posts/archive-timezone-boundary/
+- locale: en
+  query: Protocol Buffers
+  topK: 5
+  expected:
+  - /en/posts/reading-protobuf-schemas/
+- locale: en
+  query: idempotency
+  topK: 5
+  expected:
+  - /en/posts/retries-and-events/
+- locale: en
+  query: model evaluation
+  topK: 5
+  expected:
+  - /en/posts/introducing-the-example-corpus/
+- locale: ja
+  query: スキーマ
+  topK: 5
+  expected:
+  - /ja/posts/protobuf-schema-guide/
+  filters:
+    topic: protobuf
+    year: '2026'
+- locale: zh-Hans
+  query: Protocol Buffers
+  topK: 5
+  expected:
+  - /zh-Hans/posts/reading-protobuf-schemas/
+- locale: zh-Hans
+  query: 字段编号
+  topK: 5
+  expected:
+  - /zh-Hans/posts/reading-protobuf-schemas/
+- locale: zh-Hans
+  query: 类型引用
+  topK: 5
+  expected:
+  - /zh-Hans/posts/reading-protobuf-schemas/
+- locale: zh-Hans
+  query: Mermaid
+  topK: 5
+  expected:
+  - /zh-Hans/posts/markdown-rendering-showcase/
+- locale: zh-Hans
+  query: 脚注
+  topK: 5
+  expected:
+  - /zh-Hans/posts/markdown-rendering-showcase/
+- locale: zh-Hans
+  query: 人工修改
+  topK: 5
+  expected:
+  - /zh-Hans/posts/markdown-rendering-showcase/
+- locale: ko
+  query: Protocol Buffers
+  topK: 5
+  expected:
+  - /ko/posts/reading-protobuf-schemas/
+- locale: ko
+  query: 필드 번호
+  topK: 5
+  expected:
+  - /ko/posts/reading-protobuf-schemas/
+- locale: ko
+  query: 타입 참조
+  topK: 5
+  expected:
+  - /ko/posts/reading-protobuf-schemas/
+- locale: ko
+  query: Mermaid
+  topK: 5
+  expected:
+  - /ko/posts/markdown-rendering-showcase/
+- locale: ko
+  query: 각주
+  topK: 5
+  expected:
+  - /ko/posts/markdown-rendering-showcase/
+- locale: ko
+  query: 미리 보기
+  topK: 5
+  expected:
+  - /ko/posts/markdown-rendering-showcase/
+- locale: ja
+  query: 短い文章
+  topK: 5
+  expected:
+  - /ja/posts/what-to-keep-in-a-short-post/
+  filters:
+    topic: writing
+    year: '2025'
+- locale: ja
+  query: 短い文章
+  topK: 5
+  expected: []
+  filters:
+    year: '2026'
+- locale: ja
+  query: Protocol Buffers
+  topK: 5
+  expected: []
+  filters:
+    topic: writing
+- locale: ja
+  query: 認証認可
+  topK: 5
+  expected: []
+  filters:
+    topic: security
+    year: '2025'
+- locale: en
+  query: idempotency
+  topK: 5
+  expected: []
+  filters:
+    topic: oss
+- locale: ja
+  query: idempotency
+  topK: 5
+  expected: []
+- locale: en
+  query: ML-KEM
+  topK: 5
+  expected: []
+- locale: zh-Hans
+  query: Protocol Buffers
+  topK: 5
+  expected:
+  - /zh-Hans/posts/reading-protobuf-schemas/
+  filters:
+    topic: protobuf
+    year: '2026'
+- locale: ko
+  query: Protocol Buffers
+  topK: 5
+  expected:
+  - /ko/posts/reading-protobuf-schemas/
+  filters:
+    topic: protobuf
+    year: '2026'

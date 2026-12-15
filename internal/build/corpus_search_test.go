@@ -34,7 +34,7 @@ func checkExampleSearch(t *testing.T, want corpusExpectations) {
 		return
 	}
 	t.Run("Pagefind query corpus", func(t *testing.T) {
-		raw, err := os.ReadFile(filepath.Join(want.Root, "tests", "search", "queries.yaml"))
+		raw, err := os.ReadFile(filepath.Join("testdata", "example", "queries.yaml"))
 		if err != nil {
 			t.Fatal(err)
 		}

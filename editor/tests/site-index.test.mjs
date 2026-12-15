@@ -116,7 +116,7 @@ test("the index of the example blog has the URLs cfgb build gives its articles",
   const files = await localFiles(example, site);
   const pages = (await files.list()).filter(({ kind }) => kind === "article" || kind === "prose");
   const index = await siteIndex(site, pages, await files.linkcards(), factsFromTexts(site, files.texts));
-  const expected = JSON.parse(await readFile(path.join(example, "tests/expected/articles.json"), "utf8"));
+  const expected = JSON.parse(await readFile(new URL("../../internal/build/testdata/example/articles.json", import.meta.url), "utf8"));
   assert.ok(expected.length > 0);
   for (const article of expected) assert.equal(index.entries[article.path]?.url, article.url, article.path);
   const articles = Object.entries(index.entries).filter(([, entry]) => !entry.kind).map(([file]) => file).sort();

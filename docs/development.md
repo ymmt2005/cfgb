@@ -65,7 +65,8 @@ node --test renderer/tests/browser/*.test.mjs
 ```
 
 The example acceptance test builds cfgb-example and compares its pages,
-sitemap and search index with the expected results stored there. CI checks out
+sitemap and search index with the expected results in
+[`internal/build/testdata/example/`](../internal/build/testdata/example/README.md). CI checks out
 the commit in `CFGB_EXAMPLE_REF` of `.github/workflows/ci.yml`; move that pin
 when a change needs a new example.
 

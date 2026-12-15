@@ -42,8 +42,8 @@ package or renderer directory inside this one.
 
 | Repository                                                          | Owns                                                                                                                                                         | Useful entry points                                                                                                                                                                    |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, schemas, user documentation, implementation tests and fixtures (Hatena migration corpus) and build/link-check tooling | `cmd/cfgb/`, `internal/`, `renderer/`, `editor/`, `schemas/`, `docs/`, `scripts/`|
-| [ymmt2005/cfgb-example](https://github.com/ymmt2005/cfgb-example)   | Synthetic publishable content/assets, settings, and the expected articles, sitemap and search queries CFGB's corpus tests compare; consumes CFGB to check generated HTML | `cfgb.yaml`, `src/content/`, `src/data/`, `tests/README.md`, `tests/expected/`, `tests/search/`, `examples/ymmt2005.dev.yaml` |
+| [ymmt2005/cfgb](https://github.com/ymmt2005/cfgb) (this repository) | CLI/domain behavior, embedded renderer/Worker/toolchain, schemas, user documentation, implementation tests and fixtures (Hatena migration corpus, the example corpus's expected articles, sitemap and search queries) and build/link-check tooling | `cmd/cfgb/`, `internal/`, `renderer/`, `editor/`, `schemas/`, `docs/`, `scripts/`|
+| [ymmt2005/cfgb-example](https://github.com/ymmt2005/cfgb-example)   | Synthetic publishable content/assets and settings that CFGB's corpus tests build; consumes CFGB to check generated HTML | `cfgb.yaml`, `src/content/`, `src/data/`, `examples/ymmt2005.dev.yaml` |
 | `ymmt2005/ymmt2005.dev` (personal content repository)               | Personal articles/assets/settings for `https://ymmt2005.dev`, using the same CLI as the example                                                              | Its own `cfgb.yaml` and content/data                                                            |
 
 The personal repository may not be checked out locally. Inspect current
@@ -67,8 +67,10 @@ local Pagefind search, without AI or a runtime content database.
 
 For changes crossing repositories, keep ownership explicit:
 
-- Schemas and domain behavior change in `cfgb`; inspect and update
-  corresponding `cfgb-example` fixtures/expected outputs.
+- Schemas and domain behavior change in `cfgb`; inspect and update the
+  corresponding `cfgb-example` content and the expected outputs in
+  `internal/build/testdata/example/`. Keep test data and test notes in `cfgb`,
+  not in `cfgb-example`.
 - The container image (`docker/Dockerfile`) carries the release's tested
   Node.js, npm and renderer packages; toolchain changes reach it through the
   release metadata. Workflows call the CLI in the image directly.
@@ -87,7 +89,7 @@ For changes crossing repositories, keep ownership explicit:
   planned feature works. Update affected user documentation and fixtures
   together when a behavior change is intentional.
 - `cfgb` owns the Go CLI, embedded renderer, Worker and pinned toolchain.
-  `cfgb-example` owns the content/acceptance corpus; content repositories contain
+  `cfgb-example` owns the example content the acceptance tests build; content repositories contain
   Markdown, assets and blog settings, without framework/tooling source.
 - Git is the source of truth. AI features belong only to the browser editor;
   the CLI, builds, the Worker, visitors and Hatena migration invoke no models.
