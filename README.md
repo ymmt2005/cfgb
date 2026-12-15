@@ -1,38 +1,83 @@
 # CFGB — Git-based Blog on Cloudflare
 
-CFGB turns a Git repository of Markdown articles into a multilingual static
-blog. You write articles in Markdown, review them as pull requests, and publish
-with one command to Cloudflare Workers or to any static host.
+**A static site generator for multilingual technical blogs.** Write articles in
+Markdown, keep them in Git, and run one command to get a fast static site for
+GitHub Pages, Cloudflare or any web server. When you want more, add private
+previews of every branch and an online editor, both on Cloudflare.
 
-CFGB is a single executable. It embeds its own renderer, so a blog repository
-holds only articles, images and one settings file. Visitors get static pages
-with local full-text search: no database, no server-side rendering, no tracking.
+![An article of the example blog in the light and dark themes, and on a phone](docs/images/readme-site.png)
+
+See it live: [the example blog](https://ymmt2005.github.io/cfgb-example/), built
+from [cfgb-example](https://github.com/ymmt2005/cfgb-example).
 
 CFGB is an independent open-source project, not affiliated with Cloudflare, Inc.
 
-## Features
+## Why CFGB
 
-- **Multilingual.** Write an article in Japanese, English, Simplified Chinese or
-  Korean, and keep its translations side by side. Pages link to their
-  translations, and on Cloudflare, visitors to `/` get their preferred
-  language.
-- **Markdown for technical writing.** GitHub Flavored Markdown with footnotes
-  and alerts, syntax highlighting with file names and line marks, Mermaid
+- **One executable, no framework to maintain.** CFGB embeds its own renderer,
+  so your blog repository holds only articles, images and one settings file.
+  Upgrading is one download, or one container image tag.
+- **Static pages, nothing to run.** No database, no server-side rendering, no
+  tracking. Search runs in the reader's browser, and reading works without
+  JavaScript.
+- **Made for technical writing.** GitHub Flavored Markdown with footnotes and
+  alerts, syntax highlighting with file names and marked lines, Mermaid
   diagrams, link cards, and raw HTML when you need it.
-- **Search, feeds and sharing.** Pagefind full-text search that runs in the
-  browser, an RSS feed per language, sitemaps, generated social-sharing images,
-  and redirects from old URLs.
-- **Reading experience.** Light and dark themes, a table of contents, monthly
-  archives and topic pages. Reading works without JavaScript.
-- **Hosting.** Cloudflare Workers with private branch previews behind
-  Cloudflare Access, or GitHub Pages and other static hosts.
-- **Browser editor.** An optional [editor](docs/editor.md) that saves each
-  draft to its own branch and pull request.
-- **Hatena Blog migration.** Import a Hatena blog with its translations,
-  images and internal links.
+- **Multilingual from the start.** Write each article in Japanese, English,
+  Simplified Chinese or Korean, keep its translations side by side, and every
+  page links to the others. On Cloudflare, visitors to `/` get their preferred
+  language.
+- **Everything a blog needs.** Light and dark themes, a table of contents,
+  monthly archives, topic pages, an RSS feed per language, sitemaps, generated
+  social-sharing images, and redirects from old URLs.
+- **Git is the source of truth.** Review articles as pull requests, like code.
+  Every release is immutable and attested, and comes as a container image too.
 
-See [cfgb-example](https://github.com/ymmt2005/cfgb-example) for a complete
-blog repository, published at <https://ymmt2005.github.io/cfgb-example/>.
+| Full-text search in the browser | Every language side by side |
+| --- | --- |
+| ![Search results for "schema", with filters by language, topic and year](docs/images/readme-search.png) | ![The Japanese version of an article, with links to its translations](docs/images/readme-languages.png) |
+
+## Start static, add more when you need it
+
+| Step | What you get | What it needs |
+| --- | --- | --- |
+| **Static site** | `cfgb build` makes the whole site: pages, search, feeds and images | Node.js and npm; any static host, such as GitHub Pages |
+| **Cloudflare Workers** | `cfgb deploy` publishes it, with each visitor's language chosen at `/` | A Cloudflare account |
+| **Private previews** | `cfgb preview` puts each branch at its own URL, behind Cloudflare Access, so you can read a draft as it will be published | Cloudflare Access |
+| **Online editor** | Write and preview in the browser; each draft becomes a pull request | A host name in a Cloudflare zone, Cloudflare Access and a GitHub App |
+
+Everything after the static site is optional. You can stop at GitHub Pages
+and never touch Cloudflare. Previews need the site on Cloudflare Workers, but
+the editor does not: it works for a blog published anywhere, and also runs
+locally.
+
+### The online editor
+
+![The editor with a Japanese article, and the Markdown check's findings with Fix buttons](docs/images/readme-editor.png)
+
+- **Write the way you like.** A rich-text editor with images, link cards and
+  diagrams in place, or the Markdown itself. Paste or drop images, and they go
+  next to the article.
+- **See it as readers will.** The preview window shows the page as published,
+  as a phone, a tablet or full width, in either theme.
+- **Review before saving.** The changes to every language and image, rendered
+  or as highlighted diffs.
+- **Drafts are pull requests.** On Cloudflare, behind Cloudflare Access, the
+  editor saves each draft to its own branch and pull request through a GitHub
+  App, so your usual review and checks apply. It also runs locally against a
+  checkout, without any credentials.
+- **Writing aids, if you want them.** With Workers AI on your Cloudflare
+  account, the editor suggests a lead in your voice, finds Markdown that will
+  not render as you meant, and drafts a translation in your style. AI stays in
+  the editor: builds, the published site and its visitors never call a model.
+
+See the [editor guide](docs/editor.md).
+
+### Moving from Hatena Blog
+
+`cfgb import hatena` brings a Hatena blog over with its translations, images
+and internal links, in steps you review: an inventory, a plan, then the
+changes. See [Hatena Blog migration](docs/hatena.md).
 
 ## Quick start
 
