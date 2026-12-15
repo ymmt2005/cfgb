@@ -63,7 +63,7 @@ test(
       const link = (text, suffix = "") => ({ kind: "link", text, suffix });
       const raw = (alt, suffix = "") => ({ kind: "raw-image", alt, suffix });
       add("inline-svg", '![Inline](./assets/picture.svg "Image title")', [
-        { ...image("Inline"), title: "Image title" },
+        { ...image("Inline"), caption: "Image title" },
       ]);
       add("inline-raster", "![Raster](./assets/pixel.png)", [
         image("Raster", "1", "1"),
@@ -71,7 +71,7 @@ test(
       add(
         "reference-full",
         '![Full][pic]\n\n[pic]: ./assets/picture.svg "Reference title"',
-        [{ ...image("Full"), title: "Reference title" }],
+        [{ ...image("Full"), caption: "Reference title" }],
       );
       add(
         "reference-collapsed",
@@ -102,7 +102,7 @@ test(
         "reference-image-and-link",
         '![Shared][pic]\n\n[Download][pic]\n\n[pic]: ./assets/picture.svg "Shared title"',
         [
-          { ...image("Shared"), title: "Shared title" },
+          { ...image("Shared"), caption: "Shared title" },
           { ...link("Download"), title: "Shared title" },
         ],
       );
@@ -499,8 +499,15 @@ test(
               errors.push("missing image " + check.alt);
               continue;
             }
-            if (check.title && attr(img, "title") !== check.title)
-              errors.push("image title " + check.alt);
+            // An image alone in its paragraph is a figure, and its title
+            // is the caption.
+            if (check.caption) {
+              const figure = img.parentNode;
+              const caption = figure?.childNodes?.find((n) => n.tagName === "figcaption");
+              if (figure?.tagName !== "figure" || attr(figure, "class") !== "image" ||
+                  caption?.childNodes?.map((n) => n.value).join("") !== check.caption || attr(img, "title") !== undefined)
+                errors.push("image caption " + check.alt);
+            }
             const src = attr(img, "src");
             if (!src) {
               errors.push("missing src " + check.alt);

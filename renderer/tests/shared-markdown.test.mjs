@@ -67,3 +67,29 @@ test("the browser-capable output uses the supplied index and asset mapper", asyn
   assert.match(code, /class="card-title">Cached card/);
   assert.deepEqual(diagnostics.map(({ url }) => url), ["../posts/2026/draft/ja.md"]);
 });
+
+test("an image alone in its paragraph is a figure captioned by its title", async () => {
+  const { code } = await renderMarkdown([
+    '![Alone](./assets/a.svg "The caption")',
+    "",
+    "![Untitled](./assets/b.svg)",
+    "",
+    '[![Linked](./assets/c.svg "Linked caption")](https://example.org/c)',
+    "",
+    'Text ![Inline](./assets/d.svg "Inline title") beside it.',
+    "",
+    '<p><img src="./assets/e.svg" alt="Raw" title="Raw title"></p>',
+  ].join("\n"), {
+    index, source,
+    mapAsset: ({ path }) => "https://editor.invalid/" + path,
+    onDiagnostic: () => {},
+  });
+  const figures = [...code.matchAll(/<figure class="image">(.*?)<\/figure>/gs)].map(([, inner]) => inner);
+  assert.equal(figures.length, 3);
+  assert.match(figures[0], /^<img [^>]*alt="Alone"[^>]*><figcaption>The caption<\/figcaption>$/);
+  assert.doesNotMatch(figures[0], /title=/);
+  assert.match(figures[1], /^<img [^>]*alt="Untitled"[^>]*>$/);
+  assert.match(figures[2], /^<a href="https:\/\/example.org\/c"><img [^>]*alt="Linked"[^>]*><\/a><figcaption>Linked caption<\/figcaption>$/);
+  assert.match(code, /<p>Text <img [^>]*title="Inline title"[^>]*> beside it.<\/p>/);
+  assert.match(code, /<p><img src="[^"]*" alt="Raw" title="Raw title"><\/p>/);
+});

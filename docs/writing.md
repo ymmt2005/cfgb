@@ -168,6 +168,18 @@ dimensions. Images in raw HTML are published as they are, at a URL that
 includes the article's directory name. A local image path names a file, so it takes no
 query string or fragment. Remote images are left as they are.
 
+An image alone in its paragraph, or alone in a link there, is a figure,
+centered in the column. Its title is the caption shown under it:
+
+```markdown
+![The editor with an article open](./assets/editor.png "Editing an article")
+```
+
+An image beside text in a paragraph stays in the line, and its title is
+only a tooltip. Markdown has no size for an image: an image is shown at its
+own size, or narrower to fit the column, so make the file the size it should
+appear. The [editor](editor.md#images) resizes images.
+
 ### Raw HTML
 
 Raw HTML is allowed and published as written. On Cloudflare Workers, the
