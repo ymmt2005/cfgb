@@ -148,10 +148,13 @@ export function imagePanel(hooks) {
       };
       // Give the selected image the src that a change of its file results in,
       // wherever the page's edits meanwhile moved it.
+      // One change of a file at a time: Resize and Replace wait for the one
+      // under way, whose result would otherwise replace a later one's.
       const act = async (change) => {
         commit();
         const found = selected();
-        if (!found) return;
+        if (!found || resize.disabled) return;
+        resize.disabled = replace.disabled = true;
         try {
           const result = await change(found.node);
           if (!result) return;
@@ -162,6 +165,7 @@ export function imagePanel(hooks) {
           hooks.report(result.message);
         }
         catch (error) { hooks.report(error.message); }
+        finally { resize.disabled = replace.disabled = false; }
       };
       for (const input of [alt, title]) input.addEventListener("change", commit);
       width.addEventListener("keydown", (event) => {

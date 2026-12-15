@@ -1529,6 +1529,9 @@ test("the rich-text editor leaves the rest of the page as it is when adding bloc
     await panel.getByLabel("Width").fill("4");
     await panel.getByRole("button", { name: "Resize" }).click();
     await requested.promise;
+    // The panel takes no other change of a file until this one is done.
+    assert.equal(await panel.getByRole("button", { name: "Resize" }).isDisabled(), true);
+    assert.equal(await panel.getByRole("button", { name: "Replace…" }).isDisabled(), true);
     await prose.getByText("Intro.").click();
     await page.keyboard.press("End");
     for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
