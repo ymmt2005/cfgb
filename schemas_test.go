@@ -191,6 +191,7 @@ func TestSchemasAgreeWithCFGB(t *testing.T) {
 		{"many latest posts", "cfgb.schema.json", site + "home: {latestPosts: 100}\n", true},
 		{"previews without Access", "cfgb.schema.json", site + "security: {previewAccess: false}\n", true},
 		{"numeric GitHub IDs", "cfgb.schema.json", site + "editor: {github: {appId: 1, installationId: 2}}\n", true},
+		{"GitHub sign-in", "cfgb.schema.json", site + "editor: {github: {auth: user, clientId: Iv23client}}\n", true},
 		{"unknown setting", "cfgb.schema.json", site + "site2: {}\n", false},
 		{"unknown nested setting", "cfgb.schema.json", site + "editor: {github: {owner: me}}\n", false},
 		{"unsupported language", "cfgb.schema.json", "site: {defaultLocale: ja}\nlocales: {ja: {label: 日本語}, en-US: {label: English}}\n", false},

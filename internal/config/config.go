@@ -60,9 +60,14 @@ type File struct {
 			Audience string `yaml:"audience"`
 		} `yaml:"access"`
 		GitHub struct {
-			Repository     string `yaml:"repository"`
+			Repository string `yaml:"repository"`
+			// Auth is how the editor reaches the repository: "installation",
+			// with the App's installation token, or "user", with each person's
+			// user access token from GitHub sign-in.
+			Auth           string `yaml:"auth"`
 			AppID          string `yaml:"appId"`
 			InstallationID string `yaml:"installationId"`
+			ClientID       string `yaml:"clientId"`
 		} `yaml:"github"`
 	} `yaml:"editor"`
 	path string
@@ -154,6 +159,7 @@ func load(repo, file string) (*File, error) {
 	cfg.Deploy.ProductionBranch = "main"
 	cfg.Security.PreviewAccess = true
 	cfg.Editor.WorkerName = "cfgb-editor"
+	cfg.Editor.GitHub.Auth = "installation"
 	if err := yaml.UnmarshalWithOptions(raw, &cfg, yaml.DisallowUnknownField()); err != nil {
 		return nil, fmt.Errorf("cfgb.yaml: %w", err)
 	}

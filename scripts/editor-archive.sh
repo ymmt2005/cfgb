@@ -17,8 +17,10 @@ rm -rf editor/.cloudflare/output
   export CFGB_ACCESS_ISSUER=https://team.example.invalid
   export CFGB_ACCESS_AUD=placeholder
   export CFGB_REPOSITORY=example/blog
+  export CFGB_GITHUB_AUTH=installation
   export CFGB_APP_ID=1
   export CFGB_INSTALLATION_ID=1
+  export CFGB_CLIENT_ID=placeholder
   export CFGB_SITE='{"schemaVersion":1,"contentRoot":"src/content","locales":{"en":{"label":"English"}}}'
   npm run build
 )

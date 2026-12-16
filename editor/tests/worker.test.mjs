@@ -202,7 +202,7 @@ test("Git Data writes one child commit and never forces a branch update", async 
     if (path.endsWith("/git/refs/heads/draft")) return Response.json({}, { status: 422 });
     throw new Error(`Unexpected GitHub API request ${path}`);
   };
-  const repo = await connectRepository(env, adapter);
+  const repo = await connectRepository(env, { send: adapter });
   const changes = ["en", "ja"].map((locale) => ({
     path: `src/content/posts/2026/guide/${locale}.md`, encoding: "utf-8", content: locale === "en" ? "\uFEFFen" : locale,
   }));
@@ -246,9 +246,9 @@ test("Git Data reuses the last repository tree across authorized requests", asyn
     }
     throw new Error(`Unexpected GitHub API request ${path}`);
   };
-  const first = await connectRepository(env, send);
+  const first = await connectRepository(env, { send });
   const firstTree = await first.tree(head);
-  const second = await connectRepository(env, send);
+  const second = await connectRepository(env, { send });
   assert.deepEqual(await second.tree(head), firstTree);
   assert.deepEqual(authorizations, ["cached-blog", "cached-blog"]);
   assert.equal(trees.length, 1);
@@ -257,20 +257,25 @@ test("Git Data reuses the last repository tree across authorized requests", asyn
   fail = false;
   await second.tree(next);
   assert.equal(trees.length, 3);
-  const other = await connectRepository(appEnv("example/other-blog"), send);
+  const other = await connectRepository(appEnv("example/other-blog"), { send });
   assert.ok((await other.tree(next)).has("Bearer other-blog"));
   assert.equal(trees.length, 4);
+  // A person's token reads the tree for itself, without an installation token.
+  const person = await connectRepository(env, { token: "ghu_person", send });
+  assert.ok((await person.tree(next)).has("Bearer ghu_person"));
+  assert.equal(trees.length, 5);
+  assert.deepEqual(authorizations, ["cached-blog", "cached-blog", "other-blog"]);
 });
 
 test("Git Data lists draft branches by prefix", async () => {
   const { connectRepository } = await import("../src/github.mjs");
   const requests = [];
-  const repo = await connectRepository(appEnv("example/blog"), async (url) => {
+  const repo = await connectRepository(appEnv("example/blog"), { send: async (url) => {
     const path = new URL(url).pathname;
     if (path === tokenPath) return Response.json({ token: "token" });
     requests.push(path);
     return Response.json([{ ref: "refs/heads/edit/20261213-031245-guide" }, { ref: "refs/heads/edit/x/y" }]);
-  });
+  } });
   assert.deepEqual(await repo.branches("edit/"), ["edit/20261213-031245-guide", "edit/x/y"]);
   assert.deepEqual(requests, ["/repos/example/blog/git/matching-refs/heads/edit/"]);
 });
@@ -280,7 +285,7 @@ test("Git Data creates a draft without reading the publication branch", async ()
   const parent = "a".repeat(40);
   const requests = [];
   let exists = false;
-  const repo = await connectRepository(appEnv("example/blog"), async (url, options) => {
+  const repo = await connectRepository(appEnv("example/blog"), { send: async (url, options) => {
     const path = new URL(url).pathname;
     if (path === tokenPath) return Response.json({ token: "token" });
     requests.push(`${options.method} ${path}`);
@@ -291,7 +296,7 @@ test("Git Data creates a draft without reading the publication branch", async ()
     if (path.endsWith("/git/commits")) return Response.json({ sha: "new-commit" });
     if (path.endsWith("/git/refs")) return exists ? Response.json({}, { status: 422 }) : Response.json({});
     throw new Error(`Unexpected GitHub API request ${path}`);
-  });
+  } });
   const changes = [{ path: "src/content/posts/2026/guide/ja.md", encoding: "utf-8", content: "ja" }];
   assert.equal(await repo.save("edit/new", parent, changes, "Edit page", true), "new-commit");
   assert.ok(!requests.some((request) => request.includes("/git/ref/")));
@@ -305,14 +310,14 @@ test("Git Data treats a deleted or dot-segment draft branch as missing", async (
   const parent = "a".repeat(40);
   const writes = [];
   // Resolve URLs as fetch does: edit/../main reaches refs/heads/main.
-  const repo = await connectRepository(appEnv("example/blog"), async (url, options) => {
+  const repo = await connectRepository(appEnv("example/blog"), { send: async (url, options) => {
     const path = new URL(url).pathname;
     if (path === tokenPath) return Response.json({ token: "token" });
     if (options.method !== "GET") writes.push(path);
     if (path.endsWith("/git/ref/heads/main")) return Response.json({ ref: "refs/heads/main", object: { sha: parent } });
     if (path.includes("/git/ref/")) return Response.json({ message: "Not Found" }, { status: 404 });
     throw new Error(`Unexpected GitHub API request ${options.method} ${path}`);
-  });
+  } });
   await assert.rejects(repo.head("edit/../main"), { status: 404 });
   const changes = [{ path: "src/content/posts/2026/guide/ja.md", encoding: "utf-8", content: "ja" }];
   for (const branch of ["edit/../main", "edit/deleted"])
@@ -385,7 +390,7 @@ test("blob texts come from GraphQL a hundred at a time", async () => {
     return Response.json({ data: { repository: Object.fromEntries(asked.map(([, alias, sha]) =>
       [alias, sha === shas[1] ? { text: null, isTruncated: false } : { text: "text " + sha, isTruncated: sha === shas[2] }])) } });
   };
-  const repo = await connectRepository(appEnv("example/texts-blog"), send);
+  const repo = await connectRepository(appEnv("example/texts-blog"), { send });
   const texts = await repo.texts([...shas, shas[0]]);
   assert.deepEqual(queries, [100, 50]);
   assert.equal(texts[0], "text " + shas[0]);
@@ -401,7 +406,7 @@ test("a GraphQL error fails the read", async () => {
   const send = async (url) => new URL(url).pathname === tokenPath
     ? Response.json({ token: "scoped-installation-token" })
     : Response.json({ data: { repository: null }, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED" }] });
-  const repo = await connectRepository(appEnv("example/texts-blog"), send);
+  const repo = await connectRepository(appEnv("example/texts-blog"), { send });
   await assert.rejects(repo.texts(["c".repeat(40)]), (error) => error instanceof GitHubError && error.status === 502);
 });
 

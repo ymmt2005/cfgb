@@ -43,17 +43,49 @@ const changes = new Map();
 const assets = new Map();
 
 // The backend's successful reply to a request, or its error thrown with the
-// reply's status.
+// reply's status. signIn marks an error that asks the person to sign in to
+// GitHub. With GitHub sign-in, a reply names the account it used.
 async function request(path, body) {
   const response = await fetch("/api/" + path, body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : {});
-  if (response.ok) return response;
-  const error = new Error((await response.json()).error);
+  if (response.ok) {
+    const user = response.headers.get("CFGB-GitHub-User");
+    if (user) showUser(user);
+    return response;
+  }
+  const reply = await response.json();
+  const error = new Error(reply.error);
   error.status = response.status;
+  error.signIn = reply.signIn === true;
   throw error;
 }
 const api = async (path, body) => (await request(path, body)).json();
+
+// GitHub sign-in, returning to back, a path of the editor.
+const signInURL = (back) => "/api/auth/login?" + new URLSearchParams({ return: back });
+
+// The person's account, which commits and opens pull requests.
+function showUser(login) {
+  $("github-user").textContent = "@" + login;
+  $("github-user").hidden = false;
+}
+
+// Signing in here would leave the page and its edits; the status bar links to
+// a sign-in in another tab, which ends on a page that says so. An open
+// dialog, which keeps what it holds, closes so the link can be used.
+function showSignIn() {
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  const note = document.createElement("span");
+  note.append("Your GitHub sign-in has ended. Your edits are kept here. ", Object.assign(document.createElement("a"), {
+    href: signInURL("/api/auth/done"), target: "_blank", rel: "noopener",
+    textContent: "Sign in to GitHub in a new tab, then try again.",
+  }));
+  $("status").replaceChildren(note);
+}
+
+// Report a failure in the status bar.
+const report = (error) => error.signIn ? showSignIn() : status(error.message);
 
 function status(message) { $("status").textContent = message; }
 
@@ -128,7 +160,7 @@ async function run(action, { message = "Working…", control } = {}) {
       $("diff-dialog").close();
       $("reload").hidden = false;
     }
-    status(error.message);
+    report(error);
   }
   finally {
     clearTimeout(indicator);
@@ -594,17 +626,21 @@ async function drawTopics() {
   // the article unopened.
   let names = null;
   let failure = "";
+  let signIn = false;
   try {
     const base = await topicsBase();
     names = base === null ? null : readTopics(base);
   } catch (error) {
     failure = ` (${error.message})`;
+    signIn = error.signIn;
+    if (signIn) showSignIn();
   }
   for (const [id, value] of names ? newTopics : []) if (!names.has(id)) names.set(id, value);
   const ids = articleTopics($("yaml").value);
   $("topic-add").disabled = $("topic-pick").disabled = ids === null || names === null;
   $("topic-new").disabled = ids === null || names === null;
-  $("topic-note").textContent = names === null ? `The editor cannot change the topics file${failure}; edit it in the repository.`
+  $("topic-note").textContent = signIn ? "Sign in to GitHub to change the topics."
+    : names === null ? `The editor cannot change the topics file${failure}; edit it in the repository.`
     : ids === null ? EDIT_TOPICS_YAML : "";
   const label = (id) => names?.get(id)?.[locale] || id;
   $("topic-list").replaceChildren(...(ids ?? []).map((id) => {
@@ -674,7 +710,7 @@ function schedulePreview(delay = 400) {
 }
 
 function refreshPreview() {
-  sendPreview().catch((error) => status(error.message));
+  sendPreview().catch(report);
 }
 
 async function sendPreview() {
@@ -1061,7 +1097,7 @@ function openFind(selected = "") {
 $("filter").oninput = drawPages;
 $("yaml").addEventListener("input", () => {
   drawFields();
-  drawTopics().catch((error) => status(error.message));
+  drawTopics().catch(report);
 });
 $("fields").onsubmit = (event) => event.preventDefault();
 // A field emptied while typing keeps its entry, so retyping a value keeps the
@@ -1511,7 +1547,14 @@ $("reload").onclick = () => run(async () => {
 }, { message: "Reloading…", control: $("reload") });
 
 void run(async () => {
-  const loaded = await loadSession();
+  let loaded;
+  try { loaded = await loadSession(); }
+  catch (error) {
+    // Nothing is edited yet: sign in to GitHub and come back here.
+    if (!error.signIn) throw error;
+    location.assign(signInURL(location.pathname + location.search));
+    return;
+  }
   session = loaded.session;
   const gone = loaded.gone;
   showSite();

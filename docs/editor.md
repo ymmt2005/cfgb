@@ -9,7 +9,8 @@ The editor runs in two ways:
 
 - **Locally**, saving to a checkout of your blog without credentials.
 - **On Cloudflare Workers** behind Cloudflare Access, committing each draft to
-  its own branch and pull request through a GitHub App.
+  its own branch and pull request through a GitHub App, either as the App or
+  as each person, who [signs in to GitHub](#github-sign-in).
 
 The header and the browser tab show your blog's `site.title` and, when set,
 its `site.image`. The editor shows the image file itself when it is a regular
@@ -294,6 +295,10 @@ the UTC time the draft started and the page's directory name. Later saves go to
 the same branch. **Open draft PR** opens the draft's pull request, where the
 build checks and preview run.
 
+The commits and pull requests are the GitHub App's, or with
+[GitHub sign-in](#github-sign-in) those of the person who signed in, whose
+account the header shows.
+
 The **Draft** menu lists the repository's `edit/` branches, newest first;
 select one to resume it. Deleting a branch deletes its draft, so enable GitHub's
 automatic deletion of merged branches.
@@ -388,13 +393,79 @@ cfgb build --force --out dist && cfgb deploy --from dist && cfgb deploy-editor
 ```
 
 The command deploys again when the release or a setting changed: the editor's
-host name, Access application, repository, App, production branch, content
-locations, languages, base URL, site title or site image path. The deployed
-editor shows the title from its last deploy, and reads the image from the
-commit it edits. A new `editor.workerName` is a new Worker,
-which needs `--private-key`; delete the old Worker in the Cloudflare
-dashboard.
+host name, Access application, repository, App, GitHub authentication,
+production branch, content locations, languages, base URL, site title or site
+image path. The deployed editor shows the title from its last deploy, and reads
+the image from the commit it edits. A new `editor.workerName` is a new Worker,
+which needs `--private-key` (or `--client-secret`), and where people sign in to
+GitHub again; delete the old Worker in the Cloudflare dashboard.
+
+The editor's Worker declares a Durable Object for [GitHub sign-in](#github-sign-in),
+whichever GitHub authentication it uses. Once a CFGB release with GitHub sign-in
+has deployed the editor, Cloudflare refuses to deploy it from an older release
+or to roll it back to an earlier version: update CFGB instead, or delete the
+Worker and deploy it again.
 
 The Cloudflare CLI moves `editor.hostname` to the editor's Worker even when
 another Worker, such as the blog's, serves that host name, so give the editor a
 host name of its own.
+
+### GitHub sign-in
+
+By default, the editor reaches the repository with the GitHub App's
+installation token, so every draft is committed by the App for whoever Access
+admits. With `editor.github.auth: user`, each person signs in to GitHub
+instead, and the editor commits and opens pull requests as them, with the App's
+user access token: it reaches only the repositories where the App is
+installed, with the permissions that both the App and the person have. A person
+who cannot push to the repository cannot save drafts. Cloudflare Access still
+decides who opens the editor.
+
+In the App's settings on GitHub:
+
+- Add the **Callback URL** `https://<editor.hostname>/api/auth/callback`.
+- Keep **Expire user authorization tokens** on, as GitHub recommends. The
+  editor refreshes a token when its eight hours are about to run out.
+- Generate a **client secret**, and note the **Client ID**.
+
+Then set the mode and the client ID in `cfgb.yaml`, in place of `appId` and
+`installationId`:
+
+```yaml
+editor:
+  github:
+    repository: owner/blog
+    auth: user
+    clientId: Iv23liExampleClientId
+```
+
+The client secret becomes the Worker secret `CFGB_CLIENT_SECRET`. Save it to a
+file outside the repository and deploy with it, as with the private key:
+
+```sh
+cfgb deploy-editor --client-secret ~/cfgb-client-secret.txt
+```
+
+Later deploys keep it. Switching from the default mode needs
+`--client-secret` once, and `--private-key` is refused with
+`auth: user`, as is `--client-secret` without it. The Worker keeps the other
+mode's secret, so switching back to `installation` reuses the private key it
+had, or asks for `--private-key` when it has none.
+
+The editor sends people to GitHub when they open it without a session. The
+Worker keeps each person's token in a Durable Object for their Access
+identity, so one sign-in serves all their tabs and browsers, and signing in
+again replaces it. That object refreshes the token when it is about to expire,
+for one request at a time, as GitHub's refresh tokens work once. Each refresh
+brings a new refresh token, so the session ends only when the person has not
+used the editor for six months, when GitHub revokes the token, or when the
+editor is deployed with another `clientId`. If it ends while they edit,
+such as when GitHub revokes the token, the status bar links to a sign-in in a
+new tab, and the edits stay in the page; try the action again after signing
+in.
+
+If Access also signs people in with GitHub, that is a separate sign-in:
+Access does not give the editor a GitHub token. Once a person has authorized
+the App, GitHub returns them to the editor without asking again. The editor
+does not compare the two accounts; it commits as the GitHub account that
+signed in to the editor.

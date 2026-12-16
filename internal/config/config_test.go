@@ -107,9 +107,10 @@ locales:
   ja:
     label: 日本語
 `
-	for _, tc := range []struct{ editor, worker, app, installation string }{
-		{"", "cfgb-editor", "", ""},
-		{"editor:\n  workerName: blog-editor\n  github:\n    appId: 123456\n    installationId: \"0789\"\n", "blog-editor", "123456", "0789"},
+	for _, tc := range []struct{ editor, worker, auth, app, installation, client string }{
+		{"", "cfgb-editor", "installation", "", "", ""},
+		{"editor:\n  workerName: blog-editor\n  github:\n    appId: 123456\n    installationId: \"0789\"\n", "blog-editor", "installation", "123456", "0789", ""},
+		{"editor:\n  github:\n    auth: user\n    clientId: Iv23client\n", "cfgb-editor", "user", "", "", "Iv23client"},
 	} {
 		dir := t.TempDir()
 		writeConfig(t, dir, site+tc.editor)
@@ -117,7 +118,9 @@ locales:
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Editor.WorkerName != tc.worker || cfg.Editor.GitHub.AppID != tc.app || cfg.Editor.GitHub.InstallationID != tc.installation {
+		github := cfg.Editor.GitHub
+		if cfg.Editor.WorkerName != tc.worker || github.Auth != tc.auth || github.AppID != tc.app ||
+			github.InstallationID != tc.installation || github.ClientID != tc.client {
 			t.Fatalf("editor = %+v", cfg.Editor)
 		}
 	}

@@ -22,17 +22,19 @@ import (
 	"github.com/ymmt2005/cfgb/internal/version"
 )
 
-// DeployEditorOptions selects the configuration and the GitHub App's private
-// key, the PEM file GitHub downloads, which the first deployment needs and a
-// later one uses to replace the key. PrivateKey is relative to Dir.
+// DeployEditorOptions selects the configuration and the editor's GitHub
+// secret, which the first deployment needs and a later one uses to replace
+// it: PrivateKey, the PEM file of the GitHub App's private key that GitHub
+// downloads, for editor.github.auth: installation, or ClientSecret, a file
+// holding the App's client secret, for user. Both are relative to Dir.
 //
 // Without CLOUDFLARE_API_TOKEN, AskToken, when set, asks for the token.
 // Without CLOUDFLARE_ACCOUNT_ID, the account is the one the token reaches.
 type DeployEditorOptions struct {
-	Dir, Config, PrivateKey string
-	DryRun                  bool
-	Stdout, Stderr          io.Writer
-	AskToken                func() (string, error)
+	Dir, Config, PrivateKey, ClientSecret string
+	DryRun                                bool
+	Stdout, Stderr                        io.Writer
+	AskToken                              func() (string, error)
 }
 
 // editorTools are what deployEditor runs: toolchain installs the renderer's
@@ -53,8 +55,66 @@ type workerBinding struct {
 	Text string `json:"text"`
 }
 
-// editorSecret is the Worker secret that holds the GitHub App's private key.
-const editorSecret = "CFGB_APP_PRIVATE_KEY"
+// The Worker secrets that hold the GitHub App's private key and its client
+// secret.
+const (
+	appKeySecret = "CFGB_APP_PRIVATE_KEY"
+	clientSecret = "CFGB_CLIENT_SECRET"
+)
+
+// editorAuth is one way for the editor's Worker to reach GitHub, as
+// editor.github.auth chooses: the cfgb.yaml settings it needs and the Worker
+// settings they become, the Worker secret, what that secret is in messages,
+// and the flag and file that give it. trim trims a secret that is copied as
+// text.
+type editorAuth struct {
+	mode               string
+	settings           []editorAuthSetting
+	secret, flag, what string
+	file               func(DeployEditorOptions) string
+	trim               bool
+}
+
+// editorAuthSetting is a cfgb.yaml setting of an editorAuth, the Worker
+// setting it becomes, and its value.
+type editorAuthSetting struct {
+	field, binding string
+	value          func(*config.File) string
+}
+
+var editorAuths = []editorAuth{
+	{
+		mode: "installation", secret: appKeySecret, flag: "--private-key", what: "the GitHub App's private key",
+		file: func(opts DeployEditorOptions) string { return opts.PrivateKey },
+		settings: []editorAuthSetting{
+			{"editor.github.appId", "CFGB_APP_ID", func(cfg *config.File) string { return cfg.Editor.GitHub.AppID }},
+			{"editor.github.installationId", "CFGB_INSTALLATION_ID", func(cfg *config.File) string { return cfg.Editor.GitHub.InstallationID }},
+		},
+	},
+	{
+		mode: "user", secret: clientSecret, flag: "--client-secret", what: "the GitHub App's client secret", trim: true,
+		file: func(opts DeployEditorOptions) string { return opts.ClientSecret },
+		settings: []editorAuthSetting{
+			{"editor.github.clientId", "CFGB_CLIENT_ID", func(cfg *config.File) string { return cfg.Editor.GitHub.ClientID }},
+		},
+	},
+}
+
+// unused returns the Worker settings and secrets of the other ways, which a
+// deployment of auth leaves out.
+func (auth editorAuth) unused() []string {
+	var names []string
+	for _, other := range editorAuths {
+		if other.mode == auth.mode {
+			continue
+		}
+		for _, setting := range other.settings {
+			names = append(names, setting.binding)
+		}
+		names = append(names, other.secret)
+	}
+	return names
+}
 
 // DeployEditor deploys this CFGB's browser editor to Cloudflare, unless the
 // deployed editor already runs this CFGB with the same settings.
@@ -79,10 +139,17 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	if err != nil {
 		return err
 	}
-	wanted, err := editorSettings(cfg)
+	wanted, auth, err := editorSettings(cfg)
 	if err != nil {
 		return err
 	}
+	// The other way's secret has no place on this Worker.
+	for _, other := range editorAuths {
+		if other.mode != auth.mode && other.file(opts) != "" {
+			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: %s is for editor.github.auth: %s; with %s, pass %s FILE", other.flag, other.mode, auth.mode, auth.flag)}
+		}
+	}
+	keyFile := auth.file(opts)
 	if archive == nil {
 		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: this cfgb was built without the editor; use a release binary or image")}
 	}
@@ -106,8 +173,7 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	if err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("read the editor Worker %s: %w", name, err)}
 	}
-	changed, hasSecret := editorChanges(wanted, current)
-	keyFile := opts.PrivateKey
+	changed, hasSecret := editorChanges(wanted, current, auth.secret)
 	// cf attaches the host name after it deploys the settings, so a run that
 	// failed in between leaves current settings on a Worker without its host.
 	attached := false
@@ -121,20 +187,20 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 		return progress(opts.Stdout, "editor %s is up to date with CFGB %s\n", name, version.Version)
 	}
 	if keyFile == "" && !hasSecret {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: the editor Worker %s has no %s; pass --private-key FILE with the GitHub App's private key", name, editorSecret)}
+		return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: the editor Worker %s has no %s; pass %s FILE with %s", name, auth.secret, auth.flag, auth.what)}
 	}
 	var reason string
 	switch {
 	case !deployed:
 		reason = "it is not deployed"
 	case !hasSecret:
-		reason = "it has no " + editorSecret
+		reason = "it has no " + auth.secret
 	case len(changed) > 0:
 		reason = "these settings differ: " + strings.Join(changed, ", ")
 	case !attached:
 		reason = "it does not serve " + cfg.Editor.Hostname
 	default:
-		reason = "a private key was given"
+		reason = auth.flag + " was given"
 	}
 	var key []byte
 	if keyFile != "" {
@@ -143,7 +209,15 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 		}
 		key, err = os.ReadFile(keyFile)
 		if err != nil {
-			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: read the GitHub App's private key: %w", err)}
+			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: read %s: %w", auth.what, err)}
+		}
+		// GitHub shows the client secret to copy; a file of it may end
+		// with a newline. An empty one cannot sign anyone in.
+		if auth.trim {
+			key = bytes.TrimSpace(key)
+			if len(key) == 0 {
+				return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: %s is empty", keyFile)}
+			}
 		}
 	}
 	if err := progress(opts.Stdout, "deploying editor %s, as %s\n", name, reason); err != nil {
@@ -158,7 +232,7 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 			err = errors.Join(err, &ExitError{Code: 3, Err: fmt.Errorf("remove upload workspace %s: %w", upload, removeErr)})
 		}
 	}()
-	if err := writeEditorOutput(archive, upload, cfg, account, wanted); err != nil {
+	if err := writeEditorOutput(archive, upload, cfg, account, wanted, auth); err != nil {
 		return err
 	}
 	// cf reads secrets from a JSON file. It stays in the private upload
@@ -166,7 +240,7 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	secrets := ""
 	if key != nil {
 		secrets = filepath.Join(upload, "secrets.json")
-		if err := writeSecretsFile(secrets, key); err != nil {
+		if err := writeSecretsFile(secrets, auth.secret, key); err != nil {
 			return err
 		}
 	}
@@ -191,15 +265,15 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	if opts.DryRun {
 		return nil
 	}
-	// A deployment that lost the App's key, or did not take, fails here
-	// rather than on the editor's first request.
+	// A deployment that lost the secret, or did not take, fails here rather
+	// than on the editor's first request.
 	after, deployed, err := client.workerBindings(account, name, token)
 	if err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("read the deployed editor Worker %s: %w", name, err)}
 	}
-	_, hasSecret = editorChanges(wanted, after)
+	_, hasSecret = editorChanges(wanted, after, auth.secret)
 	if !deployed || !hasSecret {
-		return &ExitError{Code: 3, Err: fmt.Errorf("E_EDITOR_SECRET: the deployed editor Worker %s has no %s; deploy again with --private-key FILE", name, editorSecret)}
+		return &ExitError{Code: 3, Err: fmt.Errorf("E_EDITOR_SECRET: the deployed editor Worker %s has no %s; deploy again with %s FILE", name, auth.secret, auth.flag)}
 	}
 	// Only the version is checked: the API may leave out the text of a
 	// setting, which the next run then deploys again.
@@ -237,15 +311,15 @@ func tokenAccount(client *previewClient, token string, stdout io.Writer) (string
 	return accounts[0].ID, nil
 }
 
-// writeSecretsFile writes the App's key as the secrets file that cf reads,
-// readable only by the user.
-func writeSecretsFile(file string, key []byte) error {
-	raw, err := json.Marshal(map[string]string{editorSecret: string(key)})
+// writeSecretsFile writes key as the Worker secret name to file, the secrets
+// file that cf reads, readable only by the user.
+func writeSecretsFile(file, name string, key []byte) error {
+	raw, err := json.Marshal(map[string]string{name: string(key)})
 	if err != nil {
-		return &ExitError{Code: 3, Err: fmt.Errorf("encode the App's key for cf: %w", err)}
+		return &ExitError{Code: 3, Err: fmt.Errorf("encode %s for cf: %w", name, err)}
 	}
 	if err := os.WriteFile(file, raw, 0o600); err != nil {
-		return &ExitError{Code: 3, Err: fmt.Errorf("write the App's key for cf: %w", err)}
+		return &ExitError{Code: 3, Err: fmt.Errorf("write %s for cf: %w", name, err)}
 	}
 	return nil
 }
@@ -258,32 +332,40 @@ func progress(w io.Writer, format string, args ...any) error {
 }
 
 // editorSettings returns the editor Worker's text settings from cfg, in the
-// order they are reported, or an error naming a missing editor setting.
-func editorSettings(cfg *config.File) ([]editorSetting, error) {
+// order they are reported, and how it reaches GitHub, or an error naming a
+// missing editor setting.
+func editorSettings(cfg *config.File) ([]editorSetting, editorAuth, error) {
 	editor := cfg.Editor
-	for _, field := range []struct{ name, value string }{
+	i := slices.IndexFunc(editorAuths, func(auth editorAuth) bool { return auth.mode == editor.GitHub.Auth })
+	if i < 0 {
+		return nil, editorAuth{}, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: editor.github.auth is %q; use installation or user", editor.GitHub.Auth)}
+	}
+	auth := editorAuths[i]
+	fields := []struct{ name, value string }{
 		{"editor.hostname", editor.Hostname},
 		{"editor.workerName", editor.WorkerName},
 		{"editor.access.issuer", editor.Access.Issuer},
 		{"editor.access.audience", editor.Access.Audience},
 		{"editor.github.repository", editor.GitHub.Repository},
-		{"editor.github.appId", editor.GitHub.AppID},
-		{"editor.github.installationId", editor.GitHub.InstallationID},
-	} {
+	}
+	for _, setting := range auth.settings {
+		fields = append(fields, struct{ name, value string }{setting.field, setting.value(cfg)})
+	}
+	for _, field := range fields {
 		if field.value == "" {
-			return nil, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: set %s in cfgb.yaml to deploy the editor", field.name)}
+			return nil, editorAuth{}, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: set %s in cfgb.yaml to deploy the editor", field.name)}
 		}
 	}
 	site, err := editorSite(cfg)
 	if err != nil {
-		return nil, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: %w", err)}
+		return nil, editorAuth{}, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: %w", err)}
 	}
 	siteJSON, err := json.Marshal(site)
 	if err != nil {
-		return nil, &ExitError{Code: 3, Err: fmt.Errorf("encode the editor's site settings: %w", err)}
+		return nil, editorAuth{}, &ExitError{Code: 3, Err: fmt.Errorf("encode the editor's site settings: %w", err)}
 	}
 	// The host name is a setting too, so that moving the editor deploys it.
-	return []editorSetting{
+	settings := []editorSetting{
 		{"CFGB_VERSION", version.Version},
 		{"CFGB_EDITOR_HOSTNAME", editor.Hostname},
 		{"CFGB_SITE", string(siteJSON)},
@@ -291,22 +373,25 @@ func editorSettings(cfg *config.File) ([]editorSetting, error) {
 		{"CFGB_ACCESS_AUD", editor.Access.Audience},
 		{"CFGB_REPOSITORY", editor.GitHub.Repository},
 		{"CFGB_BASE_BRANCH", cfg.Deploy.ProductionBranch},
-		{"CFGB_APP_ID", editor.GitHub.AppID},
-		{"CFGB_INSTALLATION_ID", editor.GitHub.InstallationID},
-	}, nil
+		{"CFGB_GITHUB_AUTH", auth.mode},
+	}
+	for _, setting := range auth.settings {
+		settings = append(settings, editorSetting{setting.binding, setting.value(cfg)})
+	}
+	return settings, auth, nil
 }
 
 // editorChanges returns the names of the wanted settings that the deployed
-// bindings lack or hold another value for, and whether they hold the App's
-// key. A value the API does not return counts as different.
-func editorChanges(wanted []editorSetting, current []workerBinding) (changed []string, hasSecret bool) {
+// bindings lack or hold another value for, and whether they hold the secret
+// named secret. A value the API does not return counts as different.
+func editorChanges(wanted []editorSetting, current []workerBinding, secret string) (changed []string, hasSecret bool) {
 	texts := map[string]string{}
 	for _, binding := range current {
 		switch binding.Type {
 		case "plain_text":
 			texts[binding.Name] = binding.Text
 		case "secret_text":
-			hasSecret = hasSecret || binding.Name == editorSecret
+			hasSecret = hasSecret || binding.Name == secret
 		}
 	}
 	for _, setting := range wanted {
@@ -353,8 +438,9 @@ func (c *previewClient) workerServes(account, name, hostname, token string) (boo
 }
 
 // writeEditorOutput stages the embedded editor as cf Build Output under
-// upload, with the Worker's name, host name and settings from cfg.
-func writeEditorOutput(archive []byte, upload string, cfg *config.File, account string, wanted []editorSetting) error {
+// upload, with the Worker's name, host name and settings from cfg, and
+// without the settings of the GitHub authentication that auth is not.
+func writeEditorOutput(archive []byte, upload string, cfg *config.File, account string, wanted []editorSetting, auth editorAuth) error {
 	dir := filepath.Join(upload, filepath.FromSlash(buildOutputDir), "workers", "default")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return &ExitError{Code: 3, Err: fmt.Errorf("create Build Output: %w", err)}
@@ -374,13 +460,16 @@ func writeEditorOutput(archive []byte, upload string, cfg *config.File, account 
 	if !ok {
 		return &ExitError{Code: 3, Err: fmt.Errorf("the editor's Worker settings have no bindings")}
 	}
+	for _, name := range auth.unused() {
+		delete(env, name)
+	}
 	values := map[string]string{}
 	for _, setting := range wanted {
 		values[setting.name] = setting.value
 		env[setting.name] = map[string]string{"type": "text", "value": setting.value}
 	}
 	// Every text setting of the editor's build must come from cfgb.yaml. The
-	// static assets, the App's key and Workers AI need no value.
+	// static assets, the secret and Workers AI need no value.
 	for name, binding := range env {
 		if _, ok := values[name]; ok {
 			continue
@@ -390,8 +479,8 @@ func writeEditorOutput(archive []byte, upload string, cfg *config.File, account 
 			return &ExitError{Code: 3, Err: fmt.Errorf("the embedded editor has a setting %s that cfgb deploy-editor does not set", name)}
 		}
 	}
-	if binding, _ := env[editorSecret].(map[string]any); binding["type"] != "secret" {
-		return &ExitError{Code: 3, Err: fmt.Errorf("the embedded editor does not declare the secret %s", editorSecret)}
+	if binding, _ := env[auth.secret].(map[string]any); binding["type"] != "secret" {
+		return &ExitError{Code: 3, Err: fmt.Errorf("the embedded editor does not declare the secret %s", auth.secret)}
 	}
 	settings["name"] = cfg.Editor.WorkerName
 	settings["domains"] = []string{cfg.Editor.Hostname}

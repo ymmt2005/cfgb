@@ -30,14 +30,15 @@ const texts = new Map([
 ]);
 
 // GitHub's REST and GraphQL answers for one repository, example/blog, whose
-// main branch holds one article and one link card.
-function github(request, body, calls) {
+// main branch holds one article and one link card, to requests with token.
+function github(request, body, calls, token = "installation-token") {
   const url = new URL(request.url);
   const route = `${request.method} ${url.pathname}${url.search}`;
   calls.push(route);
   const repo = "/repos/example/blog";
   if (route === "POST /app/installations/123/access_tokens") return Response.json({ token: "installation-token" }, { status: 201 });
-  assert.equal(request.headers.get("Authorization"), "Bearer installation-token");
+  assert.equal(request.headers.get("Authorization"), `Bearer ${token}`);
+  if (route === "GET /user") return Response.json({ login: "octocat" });
   if (route === `GET ${repo}/git/ref/heads/main`) return Response.json({ ref: "refs/heads/main", object: { sha: head } });
   if (route === `GET ${repo}/git/commits/${head}`) return Response.json({ tree: { sha: treeSHA } });
   if (route === `GET ${repo}/git/trees/${treeSHA}?recursive=1`) {
@@ -67,16 +68,19 @@ function github(request, body, calls) {
   return new Response("unexpected request", { status: 500 });
 }
 
-test("the built Worker serves a session, a page, a save and a pull request in workerd", async (t) => {
+const text = (value) => ({ type: "text", value });
+const origin = "https://edit.example.invalid";
+
+// The built Worker in workerd with the deployed configuration: this test's
+// settings in env in place of the build's placeholders, without the
+// settings named in leave, with Access's keys, and GitHub answered by
+// outbound. send makes a request with an Access assertion for writer.
+async function startEditor(t, { env, leave = [], outbound }) {
   const config = JSON.parse(await readFile(path.join(output, "worker.config.json"), "utf8"));
   const access = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const jwks = { keys: [{ ...(await exportJWK(access.publicKey)), kid: "access", alg: "RS256", use: "sig" }] };
-  const appKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
-  const calls = [];
-  // The deployed configuration, with this test's settings in place of the
-  // build's placeholders. The App key is a secret when deployed; the Worker
-  // reads it as the same string.
-  const text = (value) => ({ type: "text", value });
+  const deployed = { ...config.env };
+  for (const name of leave) delete deployed[name];
   const mf = new Miniflare({
     workers: [{
       config: {
@@ -88,18 +92,16 @@ test("the built Worker serves a session, a page, a save and a pull request in wo
         },
         assets: { ...config.assets, directory: path.join(output, "assets"), hasUserWorker: true },
         env: {
-          ...config.env,
+          ...deployed,
           CFGB_ACCESS_ISSUER: text(issuer),
           CFGB_ACCESS_AUD: text(audience),
           CFGB_REPOSITORY: text("example/blog"),
           CFGB_BASE_BRANCH: text("main"),
-          CFGB_APP_ID: text("7"),
-          CFGB_INSTALLATION_ID: text("123"),
-          CFGB_APP_PRIVATE_KEY: text(appKey),
           CFGB_SITE: text(JSON.stringify({
             schemaVersion: 1, cfgbVersion: "v0.0.0", baseUrl: "https://blog.example.invalid",
             contentRoot: "src/content", linkcardsDir: "src/data/linkcards", locales: { ja: { label: "日本語" } },
           })),
+          ...env,
         },
       },
       dev: {
@@ -107,23 +109,38 @@ test("the built Worker serves a session, a page, a save and a pull request in wo
           type: "fetcher",
           handler: async (request) => {
             if (request.url === `${issuer}/cdn-cgi/access/certs`) return Response.json(jwks);
-            const body = request.method === "POST" ? await request.text() : "";
-            return github(request, body ? JSON.parse(body) : undefined, calls);
+            return outbound(request);
           },
         },
       },
     }],
   });
   t.after(() => mf.dispose());
-
   const assertion = await new SignJWT({})
     .setProtectedHeader({ alg: "RS256", kid: "access" })
     .setIssuer(issuer).setAudience(audience).setSubject("writer")
     .setIssuedAt().setExpirationTime("5m")
     .sign(access.privateKey);
-  const origin = "https://edit.example.invalid";
   const send = (pathname, init = {}) => mf.dispatchFetch(origin + pathname, {
     ...init, headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: origin, ...init.headers },
+  });
+  return { mf, send };
+}
+
+// GitHub's answers to the Worker's request, with its JSON body parsed.
+async function answer(request, calls, token) {
+  const body = request.method === "POST" ? await request.text() : "";
+  return github(request, body ? JSON.parse(body) : undefined, calls, token);
+}
+
+test("the built Worker serves a session, a page, a save and a pull request in workerd", async (t) => {
+  const appKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
+  const calls = [];
+  // The App key is a secret when deployed; the Worker reads it as the same
+  // string.
+  const { mf, send } = await startEditor(t, {
+    env: { CFGB_APP_ID: text("7"), CFGB_INSTALLATION_ID: text("123"), CFGB_APP_PRIVATE_KEY: text(appKey) },
+    outbound: (request) => answer(request, calls),
   });
   const json = async (response) => {
     const body = await response.text();
@@ -162,4 +179,48 @@ test("the built Worker serves a session, a page, a save and a pull request in wo
   }));
   assert.equal(pull.url, "https://github.com/example/blog/pull/1");
   assert.ok(calls.includes("POST /repos/example/blog/git/refs"), calls.join("\n"));
+});
+
+test("the built Worker signs a person in to GitHub and uses their token in workerd", async (t) => {
+  const calls = [];
+  const exchanges = [];
+  // As cfgb deploy-editor stages it for editor.github.auth: user.
+  const { send: request } = await startEditor(t, {
+    leave: ["CFGB_APP_ID", "CFGB_INSTALLATION_ID", "CFGB_APP_PRIVATE_KEY"],
+    env: { CFGB_GITHUB_AUTH: text("user"), CFGB_CLIENT_ID: text("Iv23client"), CFGB_CLIENT_SECRET: text("client-secret") },
+    outbound: async (request) => {
+      if (request.url === "https://github.com/login/oauth/access_token") {
+        exchanges.push(Object.fromEntries(new URLSearchParams(await request.text())));
+        // The first token is about to expire.
+        return Response.json({
+          access_token: `ghu_${exchanges.length}`, expires_in: exchanges.length === 1 ? 60 : 28800,
+          refresh_token: `ghr_${exchanges.length}`, refresh_token_expires_in: 15897600,
+        });
+      }
+      // GitHub accepts only the latest token.
+      return answer(request, calls, `ghu_${exchanges.length}`);
+    },
+  });
+  const send = (pathname) => request(pathname, { redirect: "manual" });
+
+  const anonymous = await send("/api/session");
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).signIn, true);
+  const start = await send("/api/auth/login?return=%2F");
+  assert.equal(start.status, 302, await start.clone().text());
+  const state = new URL(start.headers.get("Location")).searchParams.get("state");
+  const back = await send("/api/auth/callback?" + new URLSearchParams({ code: "code-1", state }));
+  assert.equal(back.status, 302, await back.clone().text());
+  assert.equal(back.headers.get("Location"), "/");
+  assert.equal(exchanges[0].code, "code-1");
+  // The Durable Object keeps the session for the Access identity, and
+  // refreshes the token that is about to expire before it is used.
+  const session = await send("/api/session");
+  assert.equal(session.status, 200, await session.clone().text());
+  assert.equal(session.headers.get("CFGB-GitHub-User"), "octocat");
+  assert.equal((await session.json()).head, head);
+  assert.equal(exchanges[1].refresh_token, "ghr_1");
+  assert.equal((await send("/api/session")).status, 200);
+  assert.equal(exchanges.length, 2);
+  assert.ok(!calls.includes("POST /app/installations/123/access_tokens"), calls.join("\n"));
 });

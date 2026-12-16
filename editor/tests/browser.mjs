@@ -2127,3 +2127,122 @@ test("slow loads show a spinner and what the editor is doing", async (t) => {
     await browser.close();
   }
 });
+
+test("with GitHub sign-in, the editor signs in first, keeps the edits when a sign-in ends and follows the account", async () => {
+  const ja = "src/content/posts/2026/guide/ja.md";
+  const en = "src/content/posts/2026/guide/en.md";
+  const topics = "src/data/topics.yaml";
+  const index = {
+    contentRoot: "src/content", topicsFile: topics, cfgbVersion: "older", baseUrl: "https://example.invalid/",
+    locales: { ja: { label: "日本語" }, en: { label: "English" } }, entries: {}, linkcards: {},
+  };
+  const signIns = [];
+  // The GitHub account signed in, if any; the next sign-in is as next.
+  let user = null;
+  let next = "octocat";
+  const saves = [];
+  const reply = (response, status, body, headers = {}) => {
+    response.writeHead(status, { "Content-Type": "application/json", ...headers });
+    response.end(JSON.stringify(body));
+  };
+  const signInRequired = (response) => reply(response, 401, { error: "Sign in to GitHub to continue.", signIn: true });
+  const server = await createServer({
+    root, mode: "checkout", server: { host: "127.0.0.1", port: 0 },
+    plugins: [{
+      name: "editor-sign-in-fixture",
+      configureServer(vite) {
+        vite.middlewares.use("/api", async (request, response) => {
+          const url = new URL(request.url, "https://editor.invalid");
+          // GitHub's sign-in, which returns at once to where it was asked to.
+          if (url.pathname === "/auth/login") {
+            signIns.push(url.searchParams.get("return"));
+            user = next;
+            response.writeHead(302, { Location: url.searchParams.get("return") }).end();
+            return;
+          }
+          if (url.pathname === "/auth/done") {
+            response.writeHead(200, { "Content-Type": "text/html" }).end(`<p>Signed in to GitHub as @${user}.</p>`);
+            return;
+          }
+          if (!user) return signInRequired(response);
+          const ok = (body) => reply(response, 200, body, { "CFGB-GitHub-User": user });
+          if (url.pathname === "/session")
+            return ok({
+              index, base: "main", head: "a".repeat(40), branch: url.searchParams.get("draft"), drafts: [],
+              files: [{ path: ja, kind: "article" }, { path: en, kind: "article" }, { path: topics, kind: "topics" }],
+            });
+          // The topics file and the English page ask for a sign-in.
+          if (url.pathname === "/file" && [topics, en].includes(url.searchParams.get("path"))) return signInRequired(response);
+          if (url.pathname === "/file") return ok({ text: "---\ntitle: 記事\n---\n\n本文\n" });
+          if (url.pathname === "/save") {
+            saves.push(user);
+            return ok({ branch: "edit/20261215-000000-guide", head: "b".repeat(40) });
+          }
+          response.writeHead(404).end();
+        });
+      },
+    }],
+  });
+  await server.listen();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    const start = new URL("/?draft=edit/20261215-000000-guide", server.resolvedUrls.local[0]);
+    await page.goto(start.href);
+    // Nothing is edited yet, so the editor signs in and comes back.
+    await page.getByText("@octocat", { exact: true }).waitFor();
+    assert.deepEqual(signIns, ["/?draft=edit/20261215-000000-guide"]);
+    assert.equal(page.url(), start.href);
+
+    await page.getByRole("button", { name: /^guide/ }).click();
+    const prose = page.locator("#milkdown .ProseMirror");
+    await prose.locator("p").first().waitFor();
+    // The topics file that asks for a sign-in leaves the picker read-only,
+    // with a sign-in in another tab.
+    await page.getByText("Sign in to GitHub to change the topics.").waitFor();
+    const link = page.locator("#status").getByRole("link", { name: "Sign in to GitHub in a new tab, then try again." });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), "/api/auth/login?return=%2Fapi%2Fauth%2Fdone");
+    assert.equal(await link.getAttribute("target"), "_blank");
+    // So does the preview of a language whose file asks for a sign-in.
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    await page.locator("#status").evaluate((element) => { element.textContent = ""; });
+    await previewPage.getByLabel("Language").selectOption({ label: "English" });
+    await link.waitFor();
+    await previewPage.close();
+
+    // A sign-in that ends during a save leaves the page, and its edits,
+    // where they are, closes the review and offers a sign-in in another tab.
+    await prose.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("の追記");
+    user = null;
+    next = "hubot";
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("dialog").locator("#message").fill("Edit the guide");
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(page.url(), start.href);
+    assert.match(await prose.textContent(), /本文の追記/);
+    const [tab] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+    await tab.getByText("Signed in to GitHub as @hubot.").waitFor();
+    await tab.close();
+
+    // Saving again commits as the account now signed in, which the header
+    // names, and the commit message is kept.
+    await page.getByRole("button", { name: "Review changes" }).click();
+    assert.equal(await page.getByRole("dialog").locator("#message").inputValue(), "Edit the guide");
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    await page.getByText("@hubot", { exact: true }).waitFor();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.deepEqual(saves, ["hubot"]);
+    assert.equal(await page.locator("#branch").textContent(), "edit/20261215-000000-guide");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
