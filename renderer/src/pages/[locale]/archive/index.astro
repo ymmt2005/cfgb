@@ -1,6 +1,6 @@
 ---
 import Base from "../../../layouts/Base.astro";
-import { posts, renderedProse } from "../../../lib/content";
+import { posts, renderedProse, type PostEntry } from "../../../lib/content";
 import { sitePath, copyFor, loadSite } from "../../../lib/load-site.mjs";
 
 export function getStaticPaths() {
@@ -10,12 +10,12 @@ export function getStaticPaths() {
 const { locale } = Astro.params;
 const copy = copyFor(locale);
 const { site } = loadSite();
-const months = new Map<string, { year: string; month: string; count: number }>();
+const months = new Map<string, { year: string; month: string; posts: PostEntry[] }>();
 for (const post of (await posts()).filter((item) => item.locale === locale)) {
   const month = post.archive;
   const id = `${month.year}/${month.month}`;
-  const current = months.get(id) || { ...month, count: 0 };
-  current.count += 1;
+  const current = months.get(id) || { ...month, posts: [] };
+  current.posts.push(post);
   months.set(id, current);
 }
 const list = [...months.values()].sort((a, b) => (a.year === b.year ? b.month.localeCompare(a.month) : b.year.localeCompare(a.year)));
@@ -24,9 +24,16 @@ const aside = await renderedProse("aside", locale);
 <Base locale={locale} title={copy.archiveTitle} path={`/${locale}/archive/`} showAside={!!aside}>
   {aside && <Fragment slot="aside"><aside.Content /></Fragment>}
   <h1 class="home-title">{copy.archiveTitle}</h1>
-  <ul>
+  <ul class="archive-months">
     {list.map((month) => (
-      <li><a href={sitePath(site, `/${locale}/archive/${month.year}/${month.month}/`)}>{month.year}-{month.month}</a> ({month.count})</li>
+      <li>
+        <details>
+          <summary>{month.year}-{month.month} ({month.posts.length})</summary>
+          <ul>
+            {month.posts.map((post) => <li><a href={sitePath(site, post.url)}>{post.data.title}</a></li>)}
+          </ul>
+        </details>
+      </li>
     ))}
   </ul>
 </Base>

@@ -96,6 +96,30 @@ describe(
       );
     });
 
+    test("the archive lists each month's articles when the month is opened, without JavaScript", async () => {
+      await withPage(site, { javaScriptEnabled: false }, async (page) => {
+        await page.goto(`${site.origin}/en/archive/`);
+        const months = page.locator(".archive-months > li > details");
+        assert.deepEqual(
+          await months.locator("summary").allTextContents(),
+          ["2026-10 (1)", "2026-01 (3)"],
+        );
+        for (const month of await months.all())
+          assert.equal(await month.getAttribute("open"), null);
+        const article = page.getByRole("link", { name: "Browser interactions", exact: true });
+        assert.equal(await article.isVisible(), false);
+        await page.getByText("2026-10 (1)", { exact: true }).click();
+        await article.waitFor({ state: "visible" });
+        assert.equal(await article.getAttribute("href"), "/en/posts/browser/");
+        // The other month stays closed; its articles come newest first.
+        assert.equal(await months.nth(1).getAttribute("open"), null);
+        assert.deepEqual(
+          await months.nth(1).locator("a").allTextContents(),
+          ["Diagram syntax error", "Large diagram", "No headings"],
+        );
+      });
+    });
+
     test("aside ID namespaces preserve native popover and dialog targets without JavaScript", async () => {
       await withPage(site, { javaScriptEnabled: false }, async (page) => {
         await page.goto(`${site.origin}/en/`);
