@@ -832,6 +832,9 @@ type editorSiteJSON struct {
 // site's name, languages and address.
 func editorSite(cfg *config.File) (editorSiteJSON, error) {
 	site := editorSiteJSON{SchemaVersion: 1, CFGBVersion: version.Version, Title: cfg.Site.Title, BaseURL: cfg.Site.BaseURL, Locales: map[string]localeJSON{}}
+	repoPath := func(value string) (string, error) {
+		return RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), value)
+	}
 	for locale, item := range cfg.Locales {
 		site.Locales[locale] = localeJSON{Label: item.Label, Title: item.Title}
 	}
@@ -841,14 +844,14 @@ func editorSite(cfg *config.File) (editorSiteJSON, error) {
 	}{
 		{&site.ContentRoot, cfg.Content.Root}, {&site.TopicsFile, cfg.Content.Topics}, {&site.LinkcardsDir, cfg.Content.Linkcards},
 	} {
-		rel, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), path.value)
+		rel, err := repoPath(path.value)
 		if err != nil {
 			return site, err
 		}
 		*path.dest = rel
 	}
 	if cfg.Site.Image != "" {
-		rel, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), cfg.Site.Image)
+		rel, err := repoPath(cfg.Site.Image)
 		if err != nil {
 			return site, err
 		}

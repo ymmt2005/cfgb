@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { localFiles } from "../local/files.mjs";
-import { readText } from "../src/content.mjs";
+import { readText, servedKind } from "../src/content.mjs";
 
 test("local saves preserve external edits and keep writes inside the content checkout", async (t) => {
   const repo = await mkdtemp(path.join(tmpdir(), "cfgb-local-"));
@@ -57,4 +57,28 @@ test("local link cards may be at the repository root", async (t) => {
   const files = await localFiles(repo, { contentRoot: "src", linkcardsDir: ".", locales: { ja: {} } });
   assert.deepEqual(await files.linkcards(), ["card.json"]);
   assert.deepEqual(await files.texts(["card.json"]), ['{"url":"https://example.org/"}']);
+});
+
+test("the local editor reads the site image outside the content root and never saves it", async (t) => {
+  const repo = await mkdtemp(path.join(tmpdir(), "cfgb-local-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const index = { contentRoot: "blog", image: "brand/mark.svg", locales: { ja: {} } };
+  await mkdir(path.join(repo, "blog"), { recursive: true });
+  await mkdir(path.join(repo, "brand"));
+  await writeFile(path.join(repo, "brand/mark.svg"), "<svg/>");
+  const files = await localFiles(repo, index);
+  assert.equal((await files.read("brand/mark.svg")).bytes.toString(), "<svg/>");
+  await assert.rejects(files.save([{ path: "brand/mark.svg", content: "AA==", encoding: "base64", revision: null }]), { status: 400 });
+  assert.equal(await readFile(path.join(repo, "brand/mark.svg"), "utf-8"), "<svg/>");
+  await assert.rejects(files.read("brand/other.svg"), { status: 404 });
+});
+
+test("the site image is served as an asset; other paths as the content gives them", () => {
+  const index = { contentRoot: "blog", topicsFile: "data/topics.yaml", image: "brand/mark.svg", locales: { ja: {} } };
+  assert.equal(servedKind("brand/mark.svg", index), "asset");
+  assert.equal(servedKind("data/topics.yaml", index), "topics");
+  assert.equal(servedKind("blog/posts/2026/a/assets/x.png", index), "asset");
+  assert.equal(servedKind("brand/other.svg", index), null);
+  // A path outside the repository is never served, even as the site image.
+  assert.equal(servedKind("../mark.svg", { ...index, image: "../mark.svg" }), null);
 });
