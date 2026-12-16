@@ -775,7 +775,7 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
 .topic-choice:hover { color: var(--accent-ink); }
 .topic-choice[aria-pressed="true"] { background: var(--soft); border-color: var(--accent-ink); color: var(--accent-ink); font-weight: 650; }
 .topic-choice:disabled { color: var(--faint); cursor: default; opacity: 0.6; }
-.topic-count { color: var(--faint); font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.topic-count { color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .topic-choice[aria-pressed="true"] .topic-count { color: inherit; }
 .topic-filter-status {
   display: flex;

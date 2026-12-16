@@ -93,8 +93,17 @@ export function enhanceTopicFilter(document, location, history) {
     selected = [];
     last = undefined;
     update();
-    // The button hides itself, so the focus goes to the first topic.
-    buttons.find((button) => button.checkVisibility())?.focus();
+    // The button hides itself, so the focus goes to the first topic,
+    // opening the collapsed list on narrow screens when it is closed.
+    let target = buttons.find((button) => button.checkVisibility());
+    if (!target) {
+      const list = [...document.querySelectorAll("details.topic-filter")].find((details) => details.checkVisibility());
+      if (list) {
+        list.open = true;
+        target = list.querySelector("button[data-cfgb-topic]");
+      }
+    }
+    target?.focus();
   });
   // A shared address with topics shows the list of topics on narrow screens.
   if (selected.length) {

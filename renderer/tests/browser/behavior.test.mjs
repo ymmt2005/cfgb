@@ -229,6 +229,16 @@ describe(
         await inline.getByRole("button", { name: /^Interaction \d+$/ }).click();
         assert.deepEqual(await page.locator(".post-list > li:not([hidden]) h2").allTextContents(), ["Browser interactions"]);
 
+        // Clear topics, with the list collapsed, opens it to give the focus
+        // to the first topic.
+        await inline.locator("summary").click();
+        assert.equal(await inline.getAttribute("open"), null);
+        await page.getByRole("button", { name: "Clear topics" }).click();
+        const first = inline.getByRole("button", { name: /^Diagrams \d+$/ });
+        assert.equal(await inline.getAttribute("open"), "");
+        assert.equal(await first.evaluate((element) => element === document.activeElement), true);
+        assert.equal(await first.isVisible(), true);
+
         await page.goto(`${site.origin}/en/posts/?topic=layout`);
         await page.waitForFunction(() => document.querySelector("details.topic-filter-inline").open);
         assert.equal(await inline.getByRole("button", { name: /^Layout \d+$/ }).getAttribute("aria-pressed"), "true");
