@@ -44,11 +44,12 @@ async function exchange(env, params, send) {
   throw new Error("GitHub's token response has no token.");
 }
 
-// The stored session for a token response. A token that does not expire has
-// no expiry and no refresh token.
-function session(login, reply, now) {
+// The stored session for a token response of the GitHub App app, its client
+// ID. A token that does not expire has no expiry and no refresh token.
+function session(app, login, reply, now) {
   const until = (seconds) => Number.isFinite(seconds) ? now + seconds * 1000 : null;
   return {
+    app,
     login,
     token: reply.access_token,
     expires: until(reply.expires_in),
@@ -107,13 +108,22 @@ export class SignIn {
     if (error === "bad_verification_code") return { problem: "expired", back: item.back };
     if (error) throw new Error(`GitHub refused the sign-in: ${error}.`);
     const login = await gitHubLogin(reply.access_token, this.send, AbortSignal.timeout(GITHUB_TIMEOUT));
-    this.storage.put("session", session(login, reply, Date.now()));
+    this.storage.put("session", session(this.env.CFGB_CLIENT_ID, login, reply, Date.now()));
     return { back: item.back };
+  }
+
+  // The stored session, if this editor's GitHub App issued it. A session of
+  // another App, from before editor.github.clientId changed, is forgotten.
+  ownSession() {
+    const stored = this.storage.get("session");
+    if (!stored || stored.app === this.env.CFGB_CLIENT_ID) return stored;
+    this.storage.delete("session");
+    return undefined;
   }
 
   // The signed-in person's login, or null.
   login() {
-    return this.storage.get("session")?.login ?? null;
+    return this.ownSession()?.login ?? null;
   }
 
   // The person's token and login, or null when they need to sign in. A token
@@ -131,7 +141,7 @@ export class SignIn {
   }
 
   async current(stale) {
-    const stored = this.storage.get("session");
+    const stored = this.ownSession();
     if (!stored) return null;
     const now = Date.now();
     const kept = tokenOf(stored);
@@ -143,18 +153,21 @@ export class SignIn {
       this.storage.delete("session");
       return null;
     }
-    let result;
+    let result, failure;
     try {
       result = await exchange(this.env, { grant_type: "refresh_token", refresh_token: stored.refresh }, this.send);
     } catch (error) {
-      // GitHub is unavailable: a token that still works is used for now.
-      if (!usable) throw error;
-      console.error(error.message);
-      return kept;
+      failure = error;
     }
     // A sign-in that finished meanwhile replaced the session, which stays.
-    const latest = this.storage.get("session");
+    const latest = this.ownSession();
     if (latest?.refresh !== stored.refresh) return tokenOf(latest);
+    if (failure) {
+      // GitHub is unavailable: a token that still works is used for now.
+      if (!usable) throw failure;
+      console.error(failure.message);
+      return kept;
+    }
     if (result.error === "bad_refresh_token") {
       this.storage.delete("session");
       return null;
@@ -165,7 +178,7 @@ export class SignIn {
       console.error(message);
       return kept;
     }
-    const renewed = session(stored.login, result.reply, Date.now());
+    const renewed = session(stored.app, stored.login, result.reply, Date.now());
     this.storage.put("session", renewed);
     return tokenOf(renewed);
   }

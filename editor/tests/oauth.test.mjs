@@ -113,12 +113,13 @@ function harness({ firstExpiresIn = 8 * HOUR, answer, hold, repoError, refuse = 
         },
       };
     },
+    // A deploy with another GitHub App starts the object again, on the same
+    // storage.
     signIn(workerEnv, _, subject) {
-      if (!signIns.has(subject)) {
-        stores.set(subject, storage());
-        signIns.set(subject, new SignIn(stores.get(subject), workerEnv, send));
-      }
-      return signIns.get(subject);
+      if (!stores.has(subject)) stores.set(subject, storage());
+      const key = `${workerEnv.CFGB_CLIENT_ID}/${subject}`;
+      if (!signIns.has(key)) signIns.set(key, new SignIn(stores.get(subject), workerEnv, send));
+      return signIns.get(key);
     },
   });
   // Requests of the Access identity subject.
@@ -265,7 +266,7 @@ test("a save whose token GitHub refuses is saved with the refreshed token", asyn
 });
 
 test("a sign-in that finishes during a refresh is kept", async () => {
-  for (const answer of [undefined, () => Response.json({ error: "bad_refresh_token" })]) {
+  for (const answer of [undefined, () => Response.json({ error: "bad_refresh_token" }), () => new Response("unavailable", { status: 503 })]) {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
     let holding = false;
@@ -342,6 +343,22 @@ test("signing in again replaces the session", async () => {
   assert.deepEqual(used, ["ghu_2"]);
 });
 
+test("a session of another GitHub App asks to sign in, and is forgotten", async () => {
+  const { browser, signIn, used, exchanges, stores } = harness();
+  await signIn(browser());
+  const exchanged = exchanges.length;
+  const send = browser("writer", { ...env, CFGB_CLIENT_ID: "Iv23other" });
+  const refused = await send("/api/session");
+  assert.equal(refused.status, 401);
+  assert.equal((await refused.json()).signIn, true);
+  assert.ok(!stores.get("writer").values.has("session"));
+  assert.deepEqual(used, []);
+  assert.equal(exchanges.length, exchanged);
+  await signIn(send);
+  assert.equal((await send("/api/session")).status, 200);
+  assert.deepEqual(used, ["ghu_2"]);
+});
+
 test("a cancelled sign-in says so, and the page after a sign-in in another tab names the account", async () => {
   const { browser, signIn } = harness();
   const send = browser();
@@ -380,7 +397,7 @@ test("without the client secret, sign-in fails", async () => {
 
 test("a refused token is refreshed once, even while another request reads the token", async () => {
   const store = storage();
-  store.put("session", { login: "octocat", token: "ghu_1", expires: Date.now() + HOUR * 1000, refresh: "ghr_1", refreshExpires: null });
+  store.put("session", { app: env.CFGB_CLIENT_ID, login: "octocat", token: "ghu_1", expires: Date.now() + HOUR * 1000, refresh: "ghr_1", refreshExpires: null });
   let refreshes = 0;
   const session = new SignIn(store, env, async () => {
     refreshes++;

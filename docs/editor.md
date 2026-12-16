@@ -458,8 +458,8 @@ identity, so one sign-in serves all their tabs and browsers, and signing in
 again replaces it. That object refreshes the token when it is about to expire,
 for one request at a time, as GitHub's refresh tokens work once. Each refresh
 brings a new refresh token, so the session ends only when the person has not
-used the editor for six months, or when GitHub revokes the token. If it ends
-while they edit,
+used the editor for six months, when GitHub revokes the token, or when the
+editor is deployed with another `clientId`. If it ends while they edit,
 such as when GitHub revokes the token, the status bar links to a sign-in in a
 new tab, and the edits stay in the page; try the action again after signing
 in.
