@@ -120,6 +120,181 @@ describe(
       });
     });
 
+    test("the post list narrows to the articles that have every pressed topic", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        const side = page.getByRole("navigation", { name: "Topics" });
+        const titles = () => page.locator(".post-list > li:not([hidden]) h2").allTextContents();
+        const topic = (name) => side.getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
+        const status = page.locator(".topic-filter-status");
+        await topic("Diagrams").waitFor();
+        assert.deepEqual(await side.getByRole("button").allTextContents(), ["Diagrams 2", "Interaction 1", "Layout 2", "Notes 4"]);
+        assert.deepEqual(await titles(), ["Browser interactions", "Diagram syntax error", "Large diagram", "No headings"]);
+        assert.equal(await status.isVisible(), false);
+
+        await topic("Diagrams").click();
+        assert.equal(await topic("Diagrams").getAttribute("aria-pressed"), "true");
+        assert.deepEqual(await titles(), ["Diagram syntax error", "Large diagram"]);
+        assert.equal(new URL(page.url()).search, "?topic=diagrams");
+        assert.equal(await status.locator("[data-cfgb-topic-message]").textContent(), "Showing 2 of 4 posts");
+        // Counts are those of the narrowed list; a topic none of it has
+        // cannot be pressed.
+        assert.deepEqual(await side.getByRole("button").allTextContents(), ["Diagrams 2", "Interaction 0", "Layout 1", "Notes 2"]);
+        assert.equal(await topic("Interaction").isDisabled(), true);
+
+        await topic("Layout").click();
+        assert.deepEqual(await titles(), ["Large diagram"]);
+        assert.equal(new URL(page.url()).search, "?topic=diagrams&topic=layout");
+
+        // The address keeps the selection.
+        await page.reload();
+        await page.waitForFunction(() => document.querySelectorAll(".post-list > li:not([hidden])").length === 1);
+        assert.deepEqual(await titles(), ["Large diagram"]);
+        assert.equal(await topic("Layout").getAttribute("aria-pressed"), "true");
+
+        await topic("Diagrams").click();
+        assert.deepEqual(await titles(), ["Large diagram", "No headings"]);
+        assert.equal(new URL(page.url()).search, "?topic=layout");
+        await status.getByRole("button", { name: "Clear topics" }).click();
+        assert.equal(await titles().then((list) => list.length), 4);
+        assert.equal(new URL(page.url()).search, "");
+        assert.equal(await status.isVisible(), false);
+        // The hidden button gives the focus to the first topic, and the
+        // live region stays in the page, empty.
+        assert.equal(await topic("Diagrams").evaluate((element) => element === document.activeElement), true);
+        const message = status.locator("[data-cfgb-topic-message]");
+        assert.equal(await message.getAttribute("role"), "status");
+        assert.equal(await message.evaluate((element) => element.checkVisibility()), true);
+        assert.equal(await message.textContent(), "");
+      });
+    });
+
+    test("a shared address with topics that no article has together can be undone from the keyboard", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/?topic=diagrams&topic=interaction`);
+        const side = page.getByRole("navigation", { name: "Topics" });
+        const message = page.locator("[data-cfgb-topic-message]");
+        await page.waitForFunction(() => document.querySelector("[data-cfgb-topic-message]").textContent !== "");
+        assert.equal(await message.textContent(), "Showing 0 of 4 posts");
+        const interaction = side.getByRole("button", { name: /^Interaction \d+$/ });
+        await interaction.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(new URL(page.url()).search, "?topic=diagrams");
+        assert.equal(await message.textContent(), "Showing 2 of 4 posts");
+        // The topic just released has no article among these, but it keeps
+        // the focus and can be pressed again.
+        assert.equal(await interaction.textContent(), "Interaction 0");
+        assert.equal(await interaction.isDisabled(), false);
+        assert.equal(await interaction.evaluate((element) => element === document.activeElement), true);
+      });
+    });
+
+    test("a side list of topics taller than the window scrolls by itself", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 260 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        const side = page.getByRole("navigation", { name: "Topics" });
+        const notes = side.getByRole("button", { name: /^Notes \d+$/ });
+        await notes.waitFor();
+        // Down the page, the list sticks below the header and fits the
+        // window; its own scrolling reaches the last topic.
+        await page.evaluate(() => window.scrollTo(0, 400));
+        const box = await side.evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight, bottom: element.getBoundingClientRect().bottom }));
+        assert.ok(box.scroll > box.client, JSON.stringify(box));
+        assert.ok(box.bottom <= 260, JSON.stringify(box));
+        await side.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+        const last = await notes.boundingBox();
+        assert.ok(last.y >= 0 && last.y + last.height <= 260, JSON.stringify(last));
+        assert.equal(await page.evaluate(() => window.scrollY), 400);
+      });
+    });
+
+    test("a post list without topics keeps the main column's width", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/zh-Hans/posts/`);
+        await page.locator(".post-list h2").first().waitFor();
+        assert.equal(await page.locator(".topic-filter, [data-cfgb-topic-message]").count(), 0);
+        const main = await page.locator(".frame-main").boundingBox();
+        assert.ok(main.width > 600, JSON.stringify(main));
+      });
+    });
+
+    test("on narrow screens the topics are a collapsed list above the posts, opened by a shared address", async () => {
+      await withPage(site, { viewport: { width: 390, height: 844 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        assert.equal(await page.getByRole("navigation", { name: "Topics" }).isVisible(), false);
+        const inline = page.locator("details.topic-filter-inline");
+        assert.equal(await inline.isVisible(), true);
+        assert.equal(await inline.getAttribute("open"), null);
+        await inline.locator("summary").click();
+        await inline.getByRole("button", { name: /^Interaction \d+$/ }).click();
+        assert.deepEqual(await page.locator(".post-list > li:not([hidden]) h2").allTextContents(), ["Browser interactions"]);
+
+        // Clear topics, with the list collapsed, opens it to give the focus
+        // to the first topic.
+        await inline.locator("summary").click();
+        assert.equal(await inline.getAttribute("open"), null);
+        await page.getByRole("button", { name: "Clear topics" }).click();
+        const first = inline.getByRole("button", { name: /^Diagrams \d+$/ });
+        assert.equal(await inline.getAttribute("open"), "");
+        assert.equal(await first.evaluate((element) => element === document.activeElement), true);
+        assert.equal(await first.isVisible(), true);
+
+        await page.goto(`${site.origin}/en/posts/?topic=layout`);
+        await page.waitForFunction(() => document.querySelector("details.topic-filter-inline").open);
+        assert.equal(await inline.getByRole("button", { name: /^Layout \d+$/ }).getAttribute("aria-pressed"), "true");
+      });
+    });
+
+    test("without JavaScript the topics link to their pages, and the home page links to every post", async () => {
+      await withPage(site, { javaScriptEnabled: false, viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        const link = page.getByRole("navigation", { name: "Topics" }).getByRole("link", { name: "Diagrams 2" });
+        assert.equal(await link.getAttribute("href"), "/en/topics/diagrams/");
+        assert.equal(await page.locator(".post-list > li:not([hidden])").count(), 4);
+        await link.click();
+        await page.waitForURL(`${site.origin}/en/topics/diagrams/`);
+        assert.deepEqual(await page.locator(".post-list h2").allTextContents(), ["Diagram syntax error", "Large diagram"]);
+
+        await page.goto(`${site.origin}/en/`);
+        assert.equal(await page.getByRole("link", { name: "Show all posts" }).getAttribute("href"), "/en/posts/");
+        // The header no longer has a page of topics.
+        assert.deepEqual(
+          await page.getByRole("navigation", { name: "Site" }).getByRole("link").allTextContents(),
+          ["Home", "Posts", "Archive", "Search", "About"],
+        );
+      });
+    });
+
+    test("small captions and topic counts have at least 4.5:1 contrast in both themes", async () => {
+      for (const colorScheme of ["light", "dark"]) {
+        await withPage(site, { colorScheme, viewport: { width: 1280, height: 900 } }, async (page) => {
+          for (const [route, selectors] of [
+            ["/en/posts/", [".topic-filter-side h2", ".topic-count"]],
+            ["/en/posts/browser/", [".toc summary"]],
+            ["/en/archive/2026/10/", [".kicker"]],
+          ]) {
+            await page.goto(`${site.origin}${route}`);
+            for (const selector of selectors) {
+              const ratio = await page.locator(selector).first().evaluate((element) => {
+                const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+                const luminance = (value) => {
+                  const [r, g, b] = rgb(value).map((channel) => {
+                    const c = channel / 255;
+                    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                  });
+                  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                };
+                const text = luminance(getComputedStyle(element).color);
+                const background = luminance(getComputedStyle(document.body).backgroundColor);
+                return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+              });
+              assert.ok(ratio >= 4.5, `${colorScheme} ${route} ${selector}: ${ratio.toFixed(2)}:1`);
+            }
+          }
+        });
+      }
+    });
+
     test("aside ID namespaces preserve native popover and dialog targets without JavaScript", async () => {
       await withPage(site, { javaScriptEnabled: false }, async (page) => {
         await page.goto(`${site.origin}/en/`);

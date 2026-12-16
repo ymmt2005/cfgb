@@ -112,23 +112,26 @@ func TestExampleCorpus(t *testing.T) {
 			t.Errorf("missing %s", rel)
 		}
 	}
-	// The header's Topics opens the list of the language's topics, which
-	// links to each topic's page.
+	// The post list's topics link to each topic's page, and the home page
+	// links to the post list.
+	postList, err := os.ReadFile(filepath.Join(out, "site", "en", "posts", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []string{`href="/en/topics/protobuf/" data-cfgb-topic="protobuf"`, `href="/en/topics/oss/" data-cfgb-topic="oss"`} {
+		if !bytes.Contains(postList, []byte(link)) {
+			t.Errorf("the post list's topics have no %s", link)
+		}
+	}
 	englishHome, err := os.ReadFile(filepath.Join(out, "site", "en", "index.html"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(englishHome, []byte(`href="/en/topics/">Topics</a>`)) {
-		t.Errorf("the home page's header does not link Topics to /en/topics/")
+	if !bytes.Contains(englishHome, []byte(`<a href="/en/posts/">Show all posts</a>`)) {
+		t.Errorf("the home page does not link to every post")
 	}
-	topicList, err := os.ReadFile(filepath.Join(out, "site", "en", "topics", "index.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, link := range []string{`href="/en/topics/protobuf/"`, `href="/en/topics/oss/"`} {
-		if !bytes.Contains(topicList, []byte(link)) {
-			t.Errorf("the topic list has no %s", link)
-		}
+	if _, err := os.Stat(filepath.Join(out, "site", "en", "topics", "index.html")); !os.IsNotExist(err) {
+		t.Errorf("the site still has a page of topics: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(out, ".tmp")); !os.IsNotExist(err) {
 		t.Fatal("staging directory was left in the artifact")

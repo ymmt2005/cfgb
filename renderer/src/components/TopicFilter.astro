@@ -1,0 +1,24 @@
+---
+import { sitePath, copyFor, loadSite } from "../lib/load-site.mjs";
+
+interface Props {
+  locale: string;
+  // The topics to list, from topicCounts.
+  list: { topic: string; count: number; name: string }[];
+  // The side column's list, beside the posts on wide windows, or the
+  // collapsed list above them on narrower ones.
+  variant: "side" | "inline";
+}
+const { locale, list, variant } = Astro.props;
+const copy = copyFor(locale);
+const { site } = loadSite();
+const Wrapper = variant === "side" ? "nav" : "details";
+---
+<Wrapper class={`topic-filter topic-filter-${variant}`} aria-label={variant === "side" ? copy.topics : undefined}>
+  {variant === "side" ? <h2>{copy.topics}</h2> : <summary>{copy.topics}</summary>}
+  <ul>
+    {list.map(({ topic, count, name }) => (
+      <li><a class="topic-choice" href={sitePath(site, `/${locale}/topics/${topic}/`)} data-cfgb-topic={topic}><span class="topic-name">{name}</span> <span class="topic-count">{count}</span></a></li>
+    ))}
+  </ul>
+</Wrapper>

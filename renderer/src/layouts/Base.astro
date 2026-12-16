@@ -48,11 +48,14 @@ const canonical = absolute(site, path);
 const pageTitle = path === `/${locale}/` ? name : `${title} · ${name}`;
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
 const hasToc = toc.length > 0;
+// A page's own side column, such as the post list's topics, takes the place
+// of a table of contents. A side slot that renders nothing leaves no column.
+const side = Astro.slots.has("side") ? (await Astro.slots.render("side")).trim() : "";
+const hasSide = side !== "";
 const nav = [
   [copy.home, `/${locale}/`],
   [copy.posts, `/${locale}/posts/`],
   [copy.archive, `/${locale}/archive/`],
-  [copy.topics, `/${locale}/topics/`],
   [copy.search, `/${locale}/search/`],
   [copy.about, `/${locale}/about/`],
 ];
@@ -62,8 +65,10 @@ function localeChoice(lang: string) {
   if (site.static) return sitePath(site, destination);
   return `${sitePath(site, "/__locale")}?lang=${encodeURIComponent(lang)}&next=${encodeURIComponent(destination)}`;
 }
+// A topic's page lists posts, so Posts is its section.
 function currentNav(href: string) {
   if (href === `/${locale}/`) return path === href;
+  if (href === `/${locale}/posts/` && path.startsWith(`/${locale}/topics/`)) return true;
   return path === href || path.startsWith(href);
 }
 const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
@@ -164,7 +169,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
   </div>
 </header>
 <main id="cfgb-content">
-  <div class:list={["wrap", "frame", hasToc && "frame-article", article && !hasToc && "frame-wide", !showAside && "frame-no-rail"]}>
+  <div class:list={["wrap", "frame", (hasToc || hasSide) && "frame-article", article && !hasToc && "frame-wide", !showAside && "frame-no-rail"]}>
     {hasToc && (
       <details class="toc toc-desktop" open>
         <summary>{copy.toc}</summary>
@@ -175,6 +180,7 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
         </ol>
       </details>
     )}
+    {hasSide && <Fragment set:html={side} />}
     <div class="frame-main">
       <slot name="before" />
       {translations.length > 0 && <p class="translation">{copy.hasTranslation} {translations.map((item) => <a href={sitePath(site, item.href)} lang={item.locale} hreflang={item.locale}>{site.locales[item.locale].label}</a>)}</p>}
@@ -220,6 +226,8 @@ const json = jsonLd ? JSON.stringify(jsonLd).replaceAll("<", "\\u003c") : "";
 <script>
   import { localizeDates } from "../lib/dates.mjs";
   localizeDates(document);
+  import { enhanceTopicFilter } from "../lib/topic-filter.mjs";
+  enhanceTopicFilter(document, window.location, window.history);
   import { createDiagramViewer } from "../lib/diagram-viewer.mjs";
   const blocks = document.querySelectorAll("pre.mermaid");
   async function drawDiagrams() {

@@ -110,14 +110,17 @@ test(
         );
         assert.ok(html.includes(label));
         assert.ok(html.includes("Visible article"));
-        assert.ok(html.includes('<a href="/en/topics/" aria-current="page">'), "the header marks Topics on a topic page");
+        assert.ok(html.includes('<a href="/en/posts/" aria-current="page">'), "the header marks Posts on a topic page");
       }
-      // The topic list counts an article once for each topic it lists, even
-      // a topic listed twice, and leaves out names that are not topics.
-      const list = readFileSync(path.join(dist, "en", "topics", "index.html"), "utf8");
-      assert.ok(list.includes('<a href="/en/topics/constructor/">Registered constructor</a> (1)'), "a repeated topic counts the article once");
-      assert.ok(list.includes('<a href="/en/topics/__proto__/">Registered prototype</a> (1)'));
-      assert.equal(list.includes("toString"), false);
+      // The post list's topics count an article once for each topic it
+      // lists, even a topic listed twice, and leave out names that are not
+      // topics.
+      const list = readFileSync(path.join(dist, "en", "posts", "index.html"), "utf8");
+      const side = list.slice(list.indexOf('<nav class="topic-filter topic-filter-side"'), list.indexOf("</nav>", list.indexOf('<nav class="topic-filter topic-filter-side"')));
+      assert.ok(side.includes('href="/en/topics/constructor/" data-cfgb-topic="constructor"><span class="topic-name">Registered constructor</span> <span class="topic-count">1</span>'), "a repeated topic counts the article once");
+      assert.ok(side.includes('href="/en/topics/__proto__/" data-cfgb-topic="__proto__"><span class="topic-name">Registered prototype</span> <span class="topic-count">1</span>'));
+      assert.equal(side.includes("toString"), false);
+      assert.equal(existsSync(path.join(dist, "en", "topics", "index.html")), false, "there is no page of topics");
       for (const name of ["toString", "hasOwnProperty"]) {
         assert.equal(
           existsSync(path.join(dist, "en", "topics", name)),

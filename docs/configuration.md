@@ -38,7 +38,7 @@ deploy:
 | `content.root` | `src/content` | The content directory. |
 | `content.topics` | `src/data/topics.yaml` | The topic names. |
 | `content.linkcards` | `src/data/linkcards` | Link-card metadata. |
-| `home.latestPosts` | `5` | How many recent articles the home page lists. |
+| `home.latestPosts` | `5` | How many recent articles the home page lists, above its link to every post. |
 | `search.provider` | `pagefind` | The only search provider. |
 | `deploy.productionBranch` | `main` | The Git branch that `cfgb deploy` publishes from. Other branches can only be previewed. |
 | `security.previewAccess` | `true` | Previews require Cloudflare Access. With `false`, `cfgb preview` fails. |

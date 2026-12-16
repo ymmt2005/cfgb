@@ -5,15 +5,17 @@ import type { PostEntry } from "../lib/content";
 interface Props {
   locale: string;
   posts: PostEntry[];
+  // Mark each article with its topics for the topic filter.
+  filterable?: boolean;
 }
-const { locale, posts } = Astro.props;
+const { locale, posts, filterable = false } = Astro.props;
 const { topics, site } = loadSite();
 ---
 <ol class="post-list">
   {posts.map((post) => {
     const month = post.archive;
     return (
-      <li>
+      <li data-cfgb-topics={filterable ? JSON.stringify(post.data.topics) : undefined}>
         <p class="post-meta"><a href={sitePath(site, `/${locale}/archive/${month.year}/${month.month}/`)}><time datetime={post.data.publishedAt} data-cfgb-date={locale}>{formatDate(post.data.publishedAt, locale, "UTC")}</time></a></p>
         <h2><a href={sitePath(site, post.url)}>{post.data.title}</a></h2>
         {post.data.lead && <p class="lead">{post.data.lead}</p>}

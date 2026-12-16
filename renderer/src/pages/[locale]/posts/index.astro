@@ -1,8 +1,9 @@
 ---
 import Base from "../../../layouts/Base.astro";
 import PostList from "../../../components/PostList.astro";
+import TopicFilter from "../../../components/TopicFilter.astro";
 import { posts, renderedProse } from "../../../lib/content";
-import { copyFor, loadSite } from "../../../lib/load-site.mjs";
+import { copyFor, loadSite, topicCounts } from "../../../lib/load-site.mjs";
 
 export function getStaticPaths() {
   const { site } = loadSite();
@@ -11,10 +12,22 @@ export function getStaticPaths() {
 const { locale } = Astro.params;
 const copy = copyFor(locale);
 const list = (await posts()).filter((post) => post.locale === locale);
+// Without topics, the page has no topic list and no side column.
+const topics = topicCounts(list.map((post) => post.data.topics), loadSite().topics, locale);
 const aside = await renderedProse("aside", locale);
 ---
 <Base locale={locale} title={copy.postsTitle} path={`/${locale}/posts/`} showAside={!!aside}>
   {aside && <Fragment slot="aside"><aside.Content /></Fragment>}
+  {topics.length > 0 && <TopicFilter slot="side" locale={locale} list={topics} variant="side" />}
   <h1 class="home-title">{copy.postsTitle}</h1>
-  <PostList locale={locale} posts={list} />
+  {topics.length > 0 && (
+    <>
+      <TopicFilter locale={locale} list={topics} variant="inline" />
+      <p class="topic-filter-status" data-cfgb-topic-status={copy.topicFilterShown}>
+        <span data-cfgb-topic-message role="status"></span>
+        <button type="button" data-cfgb-topic-clear hidden>{copy.topicFilterClear}</button>
+      </p>
+    </>
+  )}
+  <PostList locale={locale} posts={list} filterable />
 </Base>
