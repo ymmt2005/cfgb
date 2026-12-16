@@ -818,6 +818,8 @@ func readRootDir(root *os.Root, name string) (entries []fs.DirEntry, err error) 
 type editorSiteJSON struct {
 	SchemaVersion int                   `json:"schemaVersion"`
 	CFGBVersion   string                `json:"cfgbVersion"`
+	Title         string                `json:"title"`
+	Image         string                `json:"image,omitempty"`
 	BaseURL       string                `json:"baseUrl"`
 	ContentRoot   string                `json:"contentRoot"`
 	TopicsFile    string                `json:"topicsFile"`
@@ -826,10 +828,13 @@ type editorSiteJSON struct {
 }
 
 // editorSite returns the browser editor's site settings from cfg: the
-// repository paths of the content, topics file and link cards, the languages
-// and the site's address.
+// repository paths of the content, topics file, link cards and site image, the
+// site's name, languages and address.
 func editorSite(cfg *config.File) (editorSiteJSON, error) {
-	site := editorSiteJSON{SchemaVersion: 1, CFGBVersion: version.Version, BaseURL: cfg.Site.BaseURL, Locales: map[string]localeJSON{}}
+	site := editorSiteJSON{SchemaVersion: 1, CFGBVersion: version.Version, Title: cfg.Site.Title, BaseURL: cfg.Site.BaseURL, Locales: map[string]localeJSON{}}
+	repoPath := func(value string) (string, error) {
+		return RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), value)
+	}
 	for locale, item := range cfg.Locales {
 		site.Locales[locale] = localeJSON{Label: item.Label, Title: item.Title}
 	}
@@ -839,11 +844,18 @@ func editorSite(cfg *config.File) (editorSiteJSON, error) {
 	}{
 		{&site.ContentRoot, cfg.Content.Root}, {&site.TopicsFile, cfg.Content.Topics}, {&site.LinkcardsDir, cfg.Content.Linkcards},
 	} {
-		rel, err := RepoRelative(cfg.Root(), filepath.Dir(cfg.Path()), path.value)
+		rel, err := repoPath(path.value)
 		if err != nil {
 			return site, err
 		}
 		*path.dest = rel
+	}
+	if cfg.Site.Image != "" {
+		rel, err := repoPath(cfg.Site.Image)
+		if err != nil {
+			return site, err
+		}
+		site.Image = rel
 	}
 	return site, nil
 }

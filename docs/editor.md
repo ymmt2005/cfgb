@@ -11,8 +11,12 @@ The editor runs in two ways:
 - **On Cloudflare Workers** behind Cloudflare Access, committing each draft to
   its own branch and pull request through a GitHub App.
 
-The screenshots below show the local editor. On Cloudflare, the header also
-has the **Draft** menu and **Open draft PR**.
+The header and the browser tab show your blog's `site.title` and, when set,
+its `site.image`. The editor shows the image file itself when it is a regular
+file, not a symlink, that the browser can display; an SVG needs the `.svg`
+extension. Otherwise it keeps its own mark. The screenshots below show the
+local editor. On Cloudflare, the header also has the **Draft** menu and
+**Open draft PR**.
 
 ## Editing
 
@@ -385,7 +389,9 @@ cfgb build --force --out dist && cfgb deploy --from dist && cfgb deploy-editor
 
 The command deploys again when the release or a setting changed: the editor's
 host name, Access application, repository, App, production branch, content
-locations, languages or base URL. A new `editor.workerName` is a new Worker,
+locations, languages, base URL, site title or site image path. The deployed
+editor shows the title from its last deploy, and reads the image from the
+commit it edits. A new `editor.workerName` is a new Worker,
 which needs `--private-key`; delete the old Worker in the Cloudflare
 dashboard.
 

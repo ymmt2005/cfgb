@@ -7,13 +7,13 @@ import { localFiles } from "../local/files.mjs";
 import { cachedFacts, factsFromTexts, linkcardFile, siteIndex, siteSettings } from "../src/site-index.mjs";
 
 const settings = siteSettings(JSON.stringify({
-  schemaVersion: 1, cfgbVersion: "v1.2.3", baseUrl: "https://example.invalid/blog/", contentRoot: "src/content",
+  schemaVersion: 1, cfgbVersion: "v1.2.3", title: "Example Blog", image: "brand/mark.svg", baseUrl: "https://example.invalid/blog/", contentRoot: "src/content",
   topicsFile: "src/data/topics.yaml", linkcardsDir: "src/data/linkcards", locales: { ja: { label: "日本語" }, en: { label: "English" } },
   entries: { ignored: {} },
 }));
 
 test("site settings keep only what cfgb.yaml decides", () => {
-  assert.deepEqual(Object.keys(settings), ["schemaVersion", "cfgbVersion", "baseUrl", "contentRoot", "topicsFile", "linkcardsDir", "locales"]);
+  assert.deepEqual(Object.keys(settings), ["schemaVersion", "cfgbVersion", "title", "image", "baseUrl", "contentRoot", "topicsFile", "linkcardsDir", "locales"]);
   assert.equal(siteSettings(JSON.stringify(settings)).contentRoot, "src/content");
   assert.throws(() => siteSettings(JSON.stringify({ schemaVersion: 2, contentRoot: "", locales: {} })));
   assert.throws(() => siteSettings("{}"));

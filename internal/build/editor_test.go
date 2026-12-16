@@ -335,7 +335,8 @@ func TestDeployEditorFirstDeploymentNeedsTheKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	if site["schemaVersion"] != float64(1) || site["contentRoot"] != "src/content" || site["topicsFile"] != "src/data/topics.yaml" ||
-		site["linkcardsDir"] != "src/data/linkcards" || site["baseUrl"] != "https://example.invalid" || site["cfgbVersion"] != version.Version {
+		site["linkcardsDir"] != "src/data/linkcards" || site["baseUrl"] != "https://example.invalid" || site["cfgbVersion"] != version.Version ||
+		site["title"] != "CFGB Example" || site["image"] != nil {
 		t.Fatalf("CFGB_SITE = %v", site)
 	}
 	if worker.Env[editorSecret]["type"] != "secret" || worker.Env["ASSETS"]["type"] != "assets" || worker.Env["AI"]["type"] != "ai" {
