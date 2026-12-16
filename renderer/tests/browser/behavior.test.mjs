@@ -265,6 +265,36 @@ describe(
       });
     });
 
+    test("small captions and topic counts have at least 4.5:1 contrast in both themes", async () => {
+      for (const colorScheme of ["light", "dark"]) {
+        await withPage(site, { colorScheme, viewport: { width: 1280, height: 900 } }, async (page) => {
+          for (const [route, selectors] of [
+            ["/en/posts/", [".topic-filter-side h2", ".topic-count"]],
+            ["/en/posts/browser/", [".toc summary"]],
+            ["/en/archive/2026/10/", [".kicker"]],
+          ]) {
+            await page.goto(`${site.origin}${route}`);
+            for (const selector of selectors) {
+              const ratio = await page.locator(selector).first().evaluate((element) => {
+                const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+                const luminance = (value) => {
+                  const [r, g, b] = rgb(value).map((channel) => {
+                    const c = channel / 255;
+                    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                  });
+                  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                };
+                const text = luminance(getComputedStyle(element).color);
+                const background = luminance(getComputedStyle(document.body).backgroundColor);
+                return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+              });
+              assert.ok(ratio >= 4.5, `${colorScheme} ${route} ${selector}: ${ratio.toFixed(2)}:1`);
+            }
+          }
+        });
+      }
+    });
+
     test("aside ID namespaces preserve native popover and dialog targets without JavaScript", async () => {
       await withPage(site, { javaScriptEnabled: false }, async (page) => {
         await page.goto(`${site.origin}/en/`);
