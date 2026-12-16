@@ -85,7 +85,6 @@ function buildRoutes(site, posts, topics) {
     routes.add(`/${locale}/`);
     routes.add(`/${locale}/posts/`);
     routes.add(`/${locale}/archive/`);
-    routes.add(`/${locale}/topics/`);
     routes.add(`/${locale}/search/`);
     routes.add(`/${locale}/about/`);
     routes.add(`/${locale}/feed.xml`);

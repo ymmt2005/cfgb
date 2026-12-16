@@ -573,7 +573,7 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
   padding: 1.15rem 0;
   border-top: 1px solid var(--line);
 }
-.post-list li:last-child { border-bottom: 1px solid var(--line); }
+.post-list:has(> li:not([hidden])) { border-bottom: 1px solid var(--line); }
 
 .archive-months { list-style: none; margin: 0; padding: 0; }
 .archive-months > li { margin: 0.35rem 0; }
@@ -730,6 +730,76 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
 .toc .sub, .toc-mobile .sub { padding-left: 0.8rem; }
 
 .toc-mobile { display: none; margin: 0 0 1.2rem; }
+
+/* The post list's topics: links to the topic pages, and toggle buttons that
+   filter the list with JavaScript. */
+.topic-filter-side {
+  position: sticky;
+  top: 6.2rem;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.topic-filter-side h2 {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.topic-filter-inline { display: none; margin: 0 0 1.2rem; font-size: 0.9rem; color: var(--muted); }
+.topic-filter-inline summary {
+  cursor: pointer;
+  color: var(--faint);
+  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+.topic-filter ul { list-style: none; margin: 0.55rem 0 0; padding: 0; }
+/* The side list's names line up with its heading. */
+.topic-filter-side ul { margin-left: -0.55rem; }
+.topic-filter-inline ul { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.topic-filter li { margin: 0.15rem 0; }
+.topic-choice {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.topic-filter-inline .topic-choice { border-color: var(--line); }
+.topic-choice:hover { color: var(--accent-ink); }
+.topic-choice[aria-pressed="true"] { background: var(--soft); border-color: var(--accent-ink); color: var(--accent-ink); font-weight: 650; }
+.topic-choice:disabled { color: var(--faint); cursor: default; opacity: 0.6; }
+.topic-count { color: var(--faint); font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.topic-choice[aria-pressed="true"] .topic-count { color: inherit; }
+.topic-filter-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.8rem;
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.topic-filter-status[hidden] { display: none; }
+.topic-filter-status button {
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.all-posts { margin: 1.2rem 0 0; }
 
 .expressive-code { margin: 1.1rem 0 1.3rem; }
 
@@ -1037,8 +1107,8 @@ footer.site a { color: var(--muted); }
 }
 
 @media (max-width: 1219px) {
-  .toc-desktop { display: none; }
-  .toc-mobile { display: block; }
+  .toc-desktop, .topic-filter-side { display: none; }
+  .toc-mobile, .topic-filter-inline { display: block; }
 }
 
 @media (max-width: 960px) {

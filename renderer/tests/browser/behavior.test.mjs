@@ -120,6 +120,85 @@ describe(
       });
     });
 
+    test("the post list narrows to the articles that have every pressed topic", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        const side = page.getByRole("navigation", { name: "Topics" });
+        const titles = () => page.locator(".post-list > li:not([hidden]) h2").allTextContents();
+        const topic = (name) => side.getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
+        const status = page.locator(".topic-filter-status");
+        await topic("Diagrams").waitFor();
+        assert.deepEqual(await side.getByRole("button").allTextContents(), ["Diagrams 2", "Interaction 1", "Layout 2", "Notes 4"]);
+        assert.deepEqual(await titles(), ["Browser interactions", "Diagram syntax error", "Large diagram", "No headings"]);
+        assert.equal(await status.isVisible(), false);
+
+        await topic("Diagrams").click();
+        assert.equal(await topic("Diagrams").getAttribute("aria-pressed"), "true");
+        assert.deepEqual(await titles(), ["Diagram syntax error", "Large diagram"]);
+        assert.equal(new URL(page.url()).search, "?topic=diagrams");
+        assert.equal(await status.locator("[data-cfgb-topic-message]").textContent(), "Showing 2 of 4 posts");
+        // Counts are those of the narrowed list; a topic none of it has
+        // cannot be pressed.
+        assert.deepEqual(await side.getByRole("button").allTextContents(), ["Diagrams 2", "Interaction 0", "Layout 1", "Notes 2"]);
+        assert.equal(await topic("Interaction").isDisabled(), true);
+
+        await topic("Layout").click();
+        assert.deepEqual(await titles(), ["Large diagram"]);
+        assert.equal(new URL(page.url()).search, "?topic=diagrams&topic=layout");
+
+        // The address keeps the selection.
+        await page.reload();
+        await page.waitForFunction(() => document.querySelectorAll(".post-list > li:not([hidden])").length === 1);
+        assert.deepEqual(await titles(), ["Large diagram"]);
+        assert.equal(await topic("Layout").getAttribute("aria-pressed"), "true");
+
+        await topic("Diagrams").click();
+        assert.deepEqual(await titles(), ["Large diagram", "No headings"]);
+        assert.equal(new URL(page.url()).search, "?topic=layout");
+        await status.getByRole("button", { name: "Clear topics" }).click();
+        assert.equal(await titles().then((list) => list.length), 4);
+        assert.equal(new URL(page.url()).search, "");
+        assert.equal(await status.isVisible(), false);
+      });
+    });
+
+    test("on narrow screens the topics are a collapsed list above the posts, opened by a shared address", async () => {
+      await withPage(site, { viewport: { width: 390, height: 844 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        assert.equal(await page.getByRole("navigation", { name: "Topics" }).isVisible(), false);
+        const inline = page.locator("details.topic-filter-inline");
+        assert.equal(await inline.isVisible(), true);
+        assert.equal(await inline.getAttribute("open"), null);
+        await inline.locator("summary").click();
+        await inline.getByRole("button", { name: /^Interaction \d+$/ }).click();
+        assert.deepEqual(await page.locator(".post-list > li:not([hidden]) h2").allTextContents(), ["Browser interactions"]);
+
+        await page.goto(`${site.origin}/en/posts/?topic=layout`);
+        await page.waitForFunction(() => document.querySelector("details.topic-filter-inline").open);
+        assert.equal(await inline.getByRole("button", { name: /^Layout \d+$/ }).getAttribute("aria-pressed"), "true");
+      });
+    });
+
+    test("without JavaScript the topics link to their pages, and the home page links to every post", async () => {
+      await withPage(site, { javaScriptEnabled: false, viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        const link = page.getByRole("navigation", { name: "Topics" }).getByRole("link", { name: "Diagrams 2" });
+        assert.equal(await link.getAttribute("href"), "/en/topics/diagrams/");
+        assert.equal(await page.locator(".post-list > li:not([hidden])").count(), 4);
+        await link.click();
+        await page.waitForURL(`${site.origin}/en/topics/diagrams/`);
+        assert.deepEqual(await page.locator(".post-list h2").allTextContents(), ["Diagram syntax error", "Large diagram"]);
+
+        await page.goto(`${site.origin}/en/`);
+        assert.equal(await page.getByRole("link", { name: "Show all posts" }).getAttribute("href"), "/en/posts/");
+        // The header no longer has a page of topics.
+        assert.deepEqual(
+          await page.getByRole("navigation", { name: "Site" }).getByRole("link").allTextContents(),
+          ["Home", "Posts", "Archive", "Search", "About"],
+        );
+      });
+    });
+
     test("aside ID namespaces preserve native popover and dialog targets without JavaScript", async () => {
       await withPage(site, { javaScriptEnabled: false }, async (page) => {
         await page.goto(`${site.origin}/en/`);

@@ -1,6 +1,7 @@
 ---
 import Base from "../../../layouts/Base.astro";
 import PostList from "../../../components/PostList.astro";
+import TopicFilter from "../../../components/TopicFilter.astro";
 import { posts, renderedProse } from "../../../lib/content";
 import { copyFor, loadSite } from "../../../lib/load-site.mjs";
 
@@ -15,6 +16,12 @@ const aside = await renderedProse("aside", locale);
 ---
 <Base locale={locale} title={copy.postsTitle} path={`/${locale}/posts/`} showAside={!!aside}>
   {aside && <Fragment slot="aside"><aside.Content /></Fragment>}
+  <TopicFilter slot="side" locale={locale} posts={list} variant="side" />
   <h1 class="home-title">{copy.postsTitle}</h1>
-  <PostList locale={locale} posts={list} />
+  <TopicFilter locale={locale} posts={list} variant="inline" />
+  <p class="topic-filter-status" data-cfgb-topic-status={copy.topicFilterShown} role="status" hidden>
+    <span data-cfgb-topic-message></span>
+    <button type="button">{copy.topicFilterClear}</button>
+  </p>
+  <PostList locale={locale} posts={list} filterable />
 </Base>

@@ -90,12 +90,16 @@ oss:
   en: Open Source
 ```
 
-Each topic used by an article gets a page at `/<locale>/topics/<id>/`. The
-header's **Topics** opens `/<locale>/topics/`, which lists the topics of that
-language's articles in the order of their names, each with its number of
-articles. An article with a topic that the file does not list fails the build
-with `E_TOPIC`. A topic without a name in some language shows its ID there.
-A topic ID of `index.html` collides with the list page and fails the build.
+Each topic used by an article gets a page at `/<locale>/topics/<id>/`, which
+lists that language's articles with the topic; an article's topics link
+there. The header's **Posts** page lists the topics of that language's
+articles in the order of their names, each with its number of articles,
+beside the posts on wide screens and as a collapsed list above them on
+narrower ones. Pressing topics narrows the list to the articles that have all
+of them, and the address, such as `/en/posts/?topic=protobuf&topic=oss`, keeps
+the selection to share. Without JavaScript, each topic links to its page. An
+article with a topic that the file does not list fails the build with
+`E_TOPIC`. A topic without a name in some language shows its ID there.
 
 ## Home, About and the side column
 
