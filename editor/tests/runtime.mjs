@@ -30,14 +30,15 @@ const texts = new Map([
 ]);
 
 // GitHub's REST and GraphQL answers for one repository, example/blog, whose
-// main branch holds one article and one link card.
-function github(request, body, calls) {
+// main branch holds one article and one link card, to requests with token.
+function github(request, body, calls, token = "installation-token") {
   const url = new URL(request.url);
   const route = `${request.method} ${url.pathname}${url.search}`;
   calls.push(route);
   const repo = "/repos/example/blog";
   if (route === "POST /app/installations/123/access_tokens") return Response.json({ token: "installation-token" }, { status: 201 });
-  assert.equal(request.headers.get("Authorization"), "Bearer installation-token");
+  assert.equal(request.headers.get("Authorization"), `Bearer ${token}`);
+  if (route === "GET /user") return Response.json({ login: "octocat" });
   if (route === `GET ${repo}/git/ref/heads/main`) return Response.json({ ref: "refs/heads/main", object: { sha: head } });
   if (route === `GET ${repo}/git/commits/${head}`) return Response.json({ tree: { sha: treeSHA } });
   if (route === `GET ${repo}/git/trees/${treeSHA}?recursive=1`) {
@@ -162,4 +163,95 @@ test("the built Worker serves a session, a page, a save and a pull request in wo
   }));
   assert.equal(pull.url, "https://github.com/example/blog/pull/1");
   assert.ok(calls.includes("POST /repos/example/blog/git/refs"), calls.join("\n"));
+});
+
+test("the built Worker signs a person in to GitHub and uses their token in workerd", async (t) => {
+  const config = JSON.parse(await readFile(path.join(output, "worker.config.json"), "utf8"));
+  const access = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwks = { keys: [{ ...(await exportJWK(access.publicKey)), kid: "access", alg: "RS256", use: "sig" }] };
+  const calls = [];
+  const exchanges = [];
+  const text = (value) => ({ type: "text", value });
+  // As cfgb deploy-editor stages it for editor.github.auth: user.
+  const env = { ...config.env };
+  for (const name of ["CFGB_APP_ID", "CFGB_INSTALLATION_ID", "CFGB_APP_PRIVATE_KEY"]) delete env[name];
+  const mf = new Miniflare({
+    workers: [{
+      config: {
+        ...config,
+        domains: [],
+        manifest: {
+          mainModule: config.manifest.mainModule,
+          modules: { [config.manifest.mainModule]: { type: "esm", contents: await readFile(path.join(output, "bundle", config.manifest.mainModule), "utf8") } },
+        },
+        assets: { ...config.assets, directory: path.join(output, "assets"), hasUserWorker: true },
+        env: {
+          ...env,
+          CFGB_ACCESS_ISSUER: text(issuer),
+          CFGB_ACCESS_AUD: text(audience),
+          CFGB_REPOSITORY: text("example/blog"),
+          CFGB_BASE_BRANCH: text("main"),
+          CFGB_GITHUB_AUTH: text("user"),
+          CFGB_CLIENT_ID: text("Iv23client"),
+          CFGB_CLIENT_SECRET: text("client-secret"),
+          CFGB_SITE: text(JSON.stringify({
+            schemaVersion: 1, cfgbVersion: "v0.0.0", baseUrl: "https://blog.example.invalid",
+            contentRoot: "src/content", linkcardsDir: "src/data/linkcards", locales: { ja: { label: "日本語" } },
+          })),
+        },
+      },
+      dev: {
+        outboundService: {
+          type: "fetcher",
+          handler: async (request) => {
+            if (request.url === `${issuer}/cdn-cgi/access/certs`) return Response.json(jwks);
+            if (request.url === "https://github.com/login/oauth/access_token") {
+              exchanges.push(Object.fromEntries(new URLSearchParams(await request.text())));
+              return Response.json({ access_token: "ghu_person", expires_in: 28800, refresh_token: "ghr_person", refresh_token_expires_in: 15897600 });
+            }
+            const body = request.method === "POST" ? await request.text() : "";
+            return github(request, body ? JSON.parse(body) : undefined, calls, "ghu_person");
+          },
+        },
+      },
+    }],
+  });
+  t.after(() => mf.dispose());
+
+  const assertion = await new SignJWT({})
+    .setProtectedHeader({ alg: "RS256", kid: "access" })
+    .setIssuer(issuer).setAudience(audience).setSubject("writer")
+    .setIssuedAt().setExpirationTime("5m")
+    .sign(access.privateKey);
+  const origin = "https://edit.example.invalid";
+  const cookies = new Map();
+  const send = async (pathname) => {
+    const response = await mf.dispatchFetch(origin + pathname, {
+      redirect: "manual",
+      headers: { "Cf-Access-Jwt-Assertion": assertion, Cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join("; ") },
+    });
+    for (const line of response.headers.getSetCookie()) {
+      const [name, value] = line.split(";")[0].split("=");
+      if (line.includes("Max-Age=0")) cookies.delete(name);
+      else cookies.set(name, value);
+    }
+    return response;
+  };
+
+  const anonymous = await send("/api/session");
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).signIn, true);
+  const start = await send("/api/auth/login?return=%2F");
+  assert.equal(start.status, 302, await start.clone().text());
+  const state = new URL(start.headers.get("Location")).searchParams.get("state");
+  const back = await send("/api/auth/callback?" + new URLSearchParams({ code: "code-1", state }));
+  assert.equal(back.status, 302, await back.clone().text());
+  assert.equal(back.headers.get("Location"), "/");
+  assert.equal(exchanges[0].code, "code-1");
+  const session = await send("/api/session");
+  assert.equal(session.status, 200, await session.clone().text());
+  const body = await session.json();
+  assert.equal(body.user, "octocat");
+  assert.equal(body.head, head);
+  assert.ok(!calls.includes("POST /app/installations/123/access_tokens"), calls.join("\n"));
 });

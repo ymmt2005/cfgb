@@ -2116,3 +2116,86 @@ test("slow loads show a spinner and what the editor is doing", async (t) => {
     await browser.close();
   }
 });
+
+test("with GitHub sign-in, the editor signs in first and keeps the edits when a sign-in ends", async () => {
+  const ja = "src/content/posts/2026/guide/ja.md";
+  const index = {
+    contentRoot: "src/content", cfgbVersion: "older", baseUrl: "https://example.invalid/",
+    locales: { ja: { label: "日本語" } }, entries: {}, linkcards: {},
+  };
+  const signIns = [];
+  let signedIn = false;
+  const signInRequired = (response) => {
+    response.writeHead(401, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: "Sign in to GitHub to continue.", signIn: true }));
+  };
+  const server = await createServer({
+    root, mode: "checkout", server: { host: "127.0.0.1", port: 0 },
+    plugins: [{
+      name: "editor-sign-in-fixture",
+      configureServer(vite) {
+        vite.middlewares.use("/api", async (request, response) => {
+          const url = new URL(request.url, "https://editor.invalid");
+          // GitHub's sign-in, which returns at once to where it was asked to.
+          if (url.pathname === "/auth/login") {
+            signIns.push(url.searchParams.get("return"));
+            signedIn = true;
+            response.writeHead(302, { Location: url.searchParams.get("return") }).end();
+            return;
+          }
+          if (!signedIn) return signInRequired(response);
+          let result;
+          if (url.pathname === "/session")
+            result = { index, base: "main", head: "a".repeat(40), branch: url.searchParams.get("draft"), drafts: [], files: [{ path: ja, kind: "article" }], user: "octocat" };
+          else if (url.pathname === "/file") result = { text: "---\ntitle: 記事\n---\n\n本文\n" };
+          else if (url.pathname === "/save") {
+            // The person's GitHub sign-in ended while they edited.
+            signedIn = false;
+            return signInRequired(response);
+          } else {
+            response.writeHead(404).end();
+            return;
+          }
+          response.setHeader("Content-Type", "application/json");
+          response.end(JSON.stringify(result));
+        });
+      },
+    }],
+  });
+  await server.listen();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CFGB_TEST_CHROMIUM_EXECUTABLE });
+    const page = await editorPage(browser);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    const start = new URL("/?draft=edit/20261215-000000-guide", server.resolvedUrls.local[0]);
+    await page.goto(start.href);
+    // Nothing is edited yet, so the editor signs in and comes back.
+    await page.getByText("@octocat", { exact: true }).waitFor();
+    assert.deepEqual(signIns, ["/?draft=edit/20261215-000000-guide"]);
+    assert.equal(page.url(), start.href);
+
+    await page.getByRole("button", { name: /^guide/ }).click();
+    const prose = page.locator("#milkdown .ProseMirror");
+    await prose.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("の追記");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("dialog").locator("#message").fill("Edit the guide");
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    // A sign-in that ends later leaves the page, and its edits, where they
+    // are, and offers a sign-in in another tab.
+    const link = page.getByRole("link", { name: "Sign in to GitHub in a new tab, then try again." });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), "/api/auth/login?return=%2Fapi%2Fauth%2Fdone");
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(page.url(), start.href);
+    assert.deepEqual(signIns, ["/?draft=edit/20261215-000000-guide"]);
+    assert.match(await prose.textContent(), /本文の追記/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

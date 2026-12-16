@@ -69,10 +69,17 @@ export async function installationToken(env, send = fetch) {
   return token;
 }
 
-export async function connectRepository(env, send = fetch) {
+// The signed-in person's GitHub login, from their user access token.
+export async function gitHubLogin(token, send = fetch) {
+  return (await request(send, "/user", token)).login;
+}
+
+// The repository, reached with userToken, a person's GitHub App user access
+// token, or without one with a new installation token of the App.
+export async function connectRepository(env, userToken, send = fetch) {
   if (typeof env.CFGB_REPOSITORY !== "string" || !/^[^/]+\/[^/]+$/.test(env.CFGB_REPOSITORY))
     throw new Error("Configure one GitHub repository as owner/name.");
-  const token = await installationToken(env, send);
+  const token = userToken ?? await installationToken(env, send);
   const repo = "/repos/" + env.CFGB_REPOSITORY.split("/").map(encodeURIComponent).join("/");
   const api = (path, method, body) => request(send, repo + path, token, method, body);
   const ref = (branch) => "heads/" + branch.split("/").map(encodeURIComponent).join("/");
@@ -85,9 +92,9 @@ export async function connectRepository(env, send = fetch) {
   };
   const commit = (sha) => api("/git/commits/" + sha);
   const treeAt = async (sha) => {
-    // Reuse one immutable snapshot per isolate. Authorization still runs for
-    // every connection. Keep only resolved metadata, never request I/O.
-    const key = JSON.stringify([repo, env.CFGB_INSTALLATION_ID, sha]);
+    // Reuse one immutable snapshot per isolate and per token holder: the App's
+    // installation, or a person. Keep only resolved metadata, never request I/O.
+    const key = JSON.stringify([repo, userToken ?? env.CFGB_INSTALLATION_ID, sha]);
     if (lastTree?.key === key) return lastTree;
     const treeSHA = (await commit(sha)).tree.sha;
     const { tree, truncated } = await api(`/git/trees/${treeSHA}?recursive=1`);

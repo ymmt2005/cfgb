@@ -162,12 +162,21 @@
               "description": "The blog repository as owner/name.",
               "type": ["string", "number", "boolean", "null"]
             },
+            "auth": {
+              "description": "How the editor reaches the repository: installation, with the GitHub App's installation token, or user, with each person's own token from signing in to GitHub.",
+              "type": ["string", "number", "boolean", "null"],
+              "default": "installation"
+            },
             "appId": {
-              "description": "The GitHub App ID.",
+              "description": "The GitHub App ID, for auth: installation.",
               "type": ["string", "number", "boolean", "null"]
             },
             "installationId": {
-              "description": "The App's installation ID on the repository.",
+              "description": "The App's installation ID on the repository, for auth: installation.",
+              "type": ["string", "number", "boolean", "null"]
+            },
+            "clientId": {
+              "description": "The GitHub App's client ID, for auth: user.",
               "type": ["string", "number", "boolean", "null"]
             }
           }

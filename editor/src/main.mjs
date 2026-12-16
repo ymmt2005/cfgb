@@ -43,16 +43,22 @@ const changes = new Map();
 const assets = new Map();
 
 // The backend's successful reply to a request, or its error thrown with the
-// reply's status.
+// reply's status. signIn marks an error that asks the person to sign in to
+// GitHub.
 async function request(path, body) {
   const response = await fetch("/api/" + path, body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : {});
   if (response.ok) return response;
-  const error = new Error((await response.json()).error);
+  const reply = await response.json();
+  const error = new Error(reply.error);
   error.status = response.status;
+  error.signIn = reply.signIn === true;
   throw error;
 }
+
+// GitHub sign-in, returning to back, a path of the editor.
+const signInURL = (back) => "/api/auth/login?" + new URLSearchParams({ return: back });
 const api = async (path, body) => (await request(path, body)).json();
 
 function status(message) { $("status").textContent = message; }
@@ -77,6 +83,9 @@ async function loadSession() {
 function showDraft() {
   const fresh = `New draft from ${session.base}`;
   $("branch").textContent = session.branch ?? fresh;
+  // With GitHub sign-in, the person's account commits and opens pull requests.
+  $("github-user").hidden = !session.user;
+  if (session.user) $("github-user").textContent = "@" + session.user;
   $("pull").disabled = !session.branch;
   // A new draft has no pull request yet; never link a previous draft's.
   if (!session.branch) $("pr-link").hidden = true;
@@ -108,7 +117,16 @@ async function run(action, { message = "Working…", control } = {}) {
       $("diff-dialog").close();
       $("reload").hidden = false;
     }
-    status(error.message);
+    if (error.signIn) {
+      // Signing in here would leave the page and its edits; sign in in
+      // another tab, which ends on a page that says so.
+      const note = document.createElement("span");
+      note.append("Your GitHub sign-in has ended. Your edits are kept here. ", Object.assign(document.createElement("a"), {
+        href: signInURL("/api/auth/done"), target: "_blank", rel: "noopener",
+        textContent: "Sign in to GitHub in a new tab, then try again.",
+      }));
+      $("status").replaceChildren(note);
+    } else status(error.message);
   }
   finally {
     clearTimeout(indicator);
@@ -1488,7 +1506,14 @@ $("reload").onclick = () => run(async () => {
 }, { message: "Reloading…", control: $("reload") });
 
 void run(async () => {
-  const loaded = await loadSession();
+  let loaded;
+  try { loaded = await loadSession(); }
+  catch (error) {
+    // Nothing is edited yet: sign in to GitHub and come back here.
+    if (!error.signIn) throw error;
+    location.assign(signInURL(location.pathname + location.search));
+    return;
+  }
   session = loaded.session;
   const gone = loaded.gone;
   loadGroups();

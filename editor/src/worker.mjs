@@ -3,6 +3,7 @@ import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
 import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
 import { aidOf, AI_REPLIES, STREAM_HEADERS } from "./ai.mjs";
+import { CALLBACK, DONE, finishSignIn, signedIn, startSignIn, userMode, userToken } from "./oauth.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -64,11 +65,13 @@ function reply(value, status = 200) {
 const facts = new Map();
 const FACTS = 20000;
 
-export function editorWorker({ verify = authenticate, connect = connectRepository } = {}) {
+// send is the fetch for GitHub's sign-in.
+export function editorWorker({ verify = authenticate, connect = connectRepository, send = fetch } = {}) {
   return {
     async fetch(request, env) {
+      let subject;
       try {
-        await verify(request, env);
+        subject = await verify(request, env);
       } catch {
         return reply({ error: "Cloudflare Access authentication is required." }, 401);
       }
@@ -84,6 +87,18 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       if (!["GET", "POST"].includes(request.method)) return reply({ error: "Method not allowed." }, 405);
       if (request.method === "POST" && request.headers.get("Origin") !== url.origin)
         return reply({ error: "Requests must come from this editor." }, 403);
+      if (url.pathname.startsWith("/api/auth/")) {
+        if (!userMode(env) || request.method !== "GET") return reply({ error: "Not found." }, 404);
+        try {
+          if (url.pathname === "/api/auth/login") return await startSignIn(url, env, subject);
+          if (url.pathname === CALLBACK) return await finishSignIn(request, url, env, subject, send);
+          if (url.pathname === DONE) return await signedIn(request, env, subject);
+        } catch (error) {
+          console.error(error.message);
+          return reply({ error: "GitHub sign-in failed." }, 502);
+        }
+        return reply({ error: "Not found." }, 404);
+      }
       try {
         // cfgb deploy-editor sets CFGB_SITE from cfgb.yaml.
         const site = siteSettings(env.CFGB_SITE);
@@ -96,86 +111,113 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           const { status, body, stream } = await AI_REPLIES[aid](env.AI, data, site.locales);
           return stream ? new Response(stream, { headers: STREAM_HEADERS }) : reply(body, status);
         }
-        const repo = await connect(env);
-        if (request.method === "GET" && url.pathname === "/api/session") {
-          // Without a draft, start from the publication branch. The first save
-          // creates the draft branch.
-          const branch = url.searchParams.get("draft");
-          if (branch !== null && !isDraft(branch, base)) return reply({ error: "Draft not found." }, 404);
-          let head;
-          try { head = await repo.head(branch ?? base); }
-          catch (error) {
-            if (branch === null || !(error instanceof GitHubError) || error.status !== 404) throw error;
-            return reply({ error: "This draft branch no longer exists." }, 404);
-          }
-          const tree = await repo.tree(head);
-          const pages = [...tree.values()].filter((entry) =>
-            regularBlob(entry) &&
-            ["article", "prose"].includes(contentPath(entry.path, site)))
-            .map(({ path }) => ({ path, kind: contentPath(path, site) }));
-          const cards = [...tree.values()].filter((entry) =>
-            regularBlob(entry) && linkcardFile(entry.path, site))
-            .map(({ path }) => path);
-          const index = await siteIndex(site, pages, cards,
-            cachedFacts(site, facts, FACTS, (path) => tree.get(path).sha, repo.texts));
-          const files = pages.concat(topicsEntry(tree, site));
-          const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
-          return reply({ index, base, branch, head, files, drafts, ai: Boolean(env.AI) });
+        // In user mode, each person reaches the repository with their own
+        // token. A refreshed token's cookie goes with the reply, even an
+        // error one, as the old token no longer works.
+        let auth = {};
+        if (userMode(env)) {
+          auth = await userToken(request, env, subject, { refresh: url.pathname !== "/api/asset", send });
+          if (!auth) return signInReply();
         }
-        if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
-          const path = url.searchParams.get("path");
-          const head = url.searchParams.get("head");
-          const kind = contentPath(path, site);
-          const asset = url.pathname === "/api/asset";
-          if (!shaPattern.test(head ?? "") || !kind || (kind === "asset") !== asset)
-            return reply({ error: "File not found." }, 404);
-          const tree = await repo.tree(head);
-          const entry = tree.get(path);
-          if (!regularBlob(entry)) return reply({ error: "File not found." }, 404);
-          const { content } = await repo.blob(entry.sha);
-          const bytes = Uint8Array.from(atob(content), (ch) => ch.charCodeAt(0));
-          if (asset) return assetResponse(path, bytes);
-          return reply({ text: readText(bytes) });
-        }
-        if (request.method === "POST" && url.pathname === "/api/save") {
-          const { draft = null, head, changes, message } = await request.json();
-          if (!shaPattern.test(head ?? "") || !Array.isArray(changes) || !changes.length ||
-              typeof message !== "string" || !message.trim() ||
-              (draft !== null && !isDraft(draft, base)))
-            return reply({ error: "Provide the draft, loaded head, changes and a commit message." }, 400);
-          const tree = await repo.tree(head);
-          const paths = new Set();
-          for (const { path, content, encoding } of changes) {
-            const kind = contentPath(path, site);
-            const existing = tree.get(path);
-            if (!kind || paths.has(path) || typeof content !== "string" ||
-                encoding !== (kind === "asset" ? "base64" : "utf-8") ||
-                (existing && !regularBlob(existing)) || throughLink(tree, path))
-              return reply({ error: "A change is outside the editable content or uses an unsupported encoding." }, 400);
-            paths.add(path);
-          }
-          // The first page Markdown names the draft; images or the topics file
-          // alone name none.
-          const page = changes.find(({ path }) => ["article", "prose"].includes(contentPath(path, site)));
-          const branch = draft ?? draftName(page ? page.path.slice(0, page.path.lastIndexOf("/")) : "", new Date());
-          return reply({ branch, head: await repo.save(branch, head, changes, message, draft === null) });
-        }
-        if (request.method === "POST" && url.pathname === "/api/pull-request") {
-          const { draft, title } = await request.json();
-          if (!isDraft(draft, base)) return reply({ error: "Save the draft before opening a pull request." }, 400);
-          if (typeof title !== "string" || !title.trim()) return reply({ error: "Enter a pull request title." }, 400);
-          const pr = await repo.pullRequest(draft, base, title);
-          return reply({ url: pr.html_url });
-        }
-        return reply({ error: "Not found." }, 404);
+        let response;
+        try { response = await repositoryReply(request, url, env, site, base, await connect(env, auth.token), auth.login); }
+        catch (error) { response = errorReply(error, env); }
+        if (auth.cookie) response.headers.append("Set-Cookie", auth.cookie);
+        return response;
       } catch (error) {
-        if (error instanceof GitHubError && error.status === 409)
-          return reply({ error: "The branch changed. Keep your edits, reload the changed files and review them before saving again." }, 409);
-        console.error(error.message);
-        return reply({ error: "The editor could not complete the repository operation." }, 502);
+        return errorReply(error, env);
       }
     },
   };
+}
+
+function signInReply() {
+  return reply({ error: "Sign in to GitHub to continue.", signIn: true }, 401);
+}
+
+function errorReply(error, env) {
+  if (error instanceof GitHubError && error.status === 409)
+    return reply({ error: "The branch changed. Keep your edits, reload the changed files and review them before saving again." }, 409);
+  // A person's token that GitHub no longer accepts, such as a revoked one.
+  if (error instanceof GitHubError && error.status === 401 && userMode(env)) return signInReply();
+  console.error(error.message);
+  return reply({ error: "The editor could not complete the repository operation." }, 502);
+}
+
+// The reply to a request that reads or changes the repository. user is the
+// signed-in person's GitHub login in user mode.
+async function repositoryReply(request, url, env, site, base, repo, user) {
+  if (request.method === "GET" && url.pathname === "/api/session") {
+    // Without a draft, start from the publication branch. The first save
+    // creates the draft branch.
+    const branch = url.searchParams.get("draft");
+    if (branch !== null && !isDraft(branch, base)) return reply({ error: "Draft not found." }, 404);
+    let head;
+    try { head = await repo.head(branch ?? base); }
+    catch (error) {
+      if (branch === null || !(error instanceof GitHubError) || error.status !== 404) throw error;
+      return reply({ error: "This draft branch no longer exists." }, 404);
+    }
+    const tree = await repo.tree(head);
+    const pages = [...tree.values()].filter((entry) =>
+      regularBlob(entry) &&
+      ["article", "prose"].includes(contentPath(entry.path, site)))
+      .map(({ path }) => ({ path, kind: contentPath(path, site) }));
+    const cards = [...tree.values()].filter((entry) =>
+      regularBlob(entry) && linkcardFile(entry.path, site))
+      .map(({ path }) => path);
+    const index = await siteIndex(site, pages, cards,
+      cachedFacts(site, facts, FACTS, (path) => tree.get(path).sha, repo.texts));
+    const files = pages.concat(topicsEntry(tree, site));
+    const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
+    return reply({ index, base, branch, head, files, drafts, ai: Boolean(env.AI), ...(user ? { user } : {}) });
+  }
+  if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
+    const path = url.searchParams.get("path");
+    const head = url.searchParams.get("head");
+    const kind = contentPath(path, site);
+    const asset = url.pathname === "/api/asset";
+    if (!shaPattern.test(head ?? "") || !kind || (kind === "asset") !== asset)
+      return reply({ error: "File not found." }, 404);
+    const tree = await repo.tree(head);
+    const entry = tree.get(path);
+    if (!regularBlob(entry)) return reply({ error: "File not found." }, 404);
+    const { content } = await repo.blob(entry.sha);
+    const bytes = Uint8Array.from(atob(content), (ch) => ch.charCodeAt(0));
+    if (asset) return assetResponse(path, bytes);
+    return reply({ text: readText(bytes) });
+  }
+  if (request.method === "POST" && url.pathname === "/api/save") {
+    const { draft = null, head, changes, message } = await request.json();
+    if (!shaPattern.test(head ?? "") || !Array.isArray(changes) || !changes.length ||
+        typeof message !== "string" || !message.trim() ||
+        (draft !== null && !isDraft(draft, base)))
+      return reply({ error: "Provide the draft, loaded head, changes and a commit message." }, 400);
+    const tree = await repo.tree(head);
+    const paths = new Set();
+    for (const { path, content, encoding } of changes) {
+      const kind = contentPath(path, site);
+      const existing = tree.get(path);
+      if (!kind || paths.has(path) || typeof content !== "string" ||
+          encoding !== (kind === "asset" ? "base64" : "utf-8") ||
+          (existing && !regularBlob(existing)) || throughLink(tree, path))
+        return reply({ error: "A change is outside the editable content or uses an unsupported encoding." }, 400);
+      paths.add(path);
+    }
+    // The first page Markdown names the draft; images or the topics file
+    // alone name none.
+    const page = changes.find(({ path }) => ["article", "prose"].includes(contentPath(path, site)));
+    const branch = draft ?? draftName(page ? page.path.slice(0, page.path.lastIndexOf("/")) : "", new Date());
+    return reply({ branch, head: await repo.save(branch, head, changes, message, draft === null) });
+  }
+  if (request.method === "POST" && url.pathname === "/api/pull-request") {
+    const { draft, title } = await request.json();
+    if (!isDraft(draft, base)) return reply({ error: "Save the draft before opening a pull request." }, 400);
+    if (typeof title !== "string" || !title.trim()) return reply({ error: "Enter a pull request title." }, 400);
+    const pr = await repo.pullRequest(draft, base, title);
+    return reply({ url: pr.html_url });
+  }
+  return reply({ error: "Not found." }, 404);
 }
 
 export default editorWorker();

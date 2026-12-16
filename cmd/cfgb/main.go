@@ -175,7 +175,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 			return build.EditorSettings(dir, configPath, cmd.OutOrStdout())
 		},
 	})
-	var privateKey string
+	var privateKey, clientSecretFile string
 	var editorDryRun bool
 	editorCmd := &cobra.Command{
 		Use: "deploy-editor", Short: "Deploy the browser editor to Cloudflare unless it is up to date",
@@ -186,7 +186,7 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 				return &build.ExitError{Code: 3, Err: err}
 			}
 			opts := build.DeployEditorOptions{
-				Dir: dir, Config: configPath, PrivateKey: privateKey, DryRun: editorDryRun,
+				Dir: dir, Config: configPath, PrivateKey: privateKey, ClientSecret: clientSecretFile, DryRun: editorDryRun,
 				Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
 			}
 			if stdin := int(os.Stdin.Fd()); term.IsTerminal(stdin) {
@@ -195,7 +195,8 @@ func newRootCommand(buildRun func(build.Options) error) *cobra.Command {
 			return build.DeployEditor(opts)
 		},
 	}
-	editorCmd.Flags().StringVar(&privateKey, "private-key", "", "the GitHub App's private key, the .pem file GitHub downloads, to deploy with that key")
+	editorCmd.Flags().StringVar(&privateKey, "private-key", "", "the GitHub App's private key, the .pem file GitHub downloads, to deploy with that key (editor.github.auth: installation)")
+	editorCmd.Flags().StringVar(&clientSecretFile, "client-secret", "", "a file holding the GitHub App's client secret, to deploy with that secret (editor.github.auth: user)")
 	editorCmd.Flags().BoolVar(&editorDryRun, "dry-run", false, "check the upload with cf without publishing")
 	root.AddCommand(editorCmd)
 	root.AddCommand(newImportCommand(&configPath))

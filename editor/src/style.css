@@ -1,7 +1,7 @@
 /* The status bar's height, which the side columns leave free. */
 :root { --status: 2.4rem; }
 
-#branch, .hint { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+#branch, #github-user, .hint { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 #draft-picker { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .9rem; }
 #draft-picker select { max-width: 22rem; }
 #pr-link { font-weight: 600; }

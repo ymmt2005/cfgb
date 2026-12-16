@@ -35,6 +35,18 @@ const editorConfig = `editor:
     installationId: "456"
 `
 
+// userEditorConfig deploys an editor with GitHub sign-in.
+const userEditorConfig = `editor:
+  hostname: edit.example.invalid
+  access:
+    issuer: https://team.example.invalid
+    audience: audience-tag
+  github:
+    repository: example/blog
+    auth: user
+    clientId: Iv23client
+`
+
 // editorArchive is a Build Output of the editor as its release build makes it,
 // with placeholder settings.
 func editorArchive(t *testing.T, env map[string]any) []byte {
@@ -77,8 +89,11 @@ func editorArchive(t *testing.T, env map[string]any) []byte {
 
 // releaseEnv is the editor's bindings, as cloudflare.config.ts declares them.
 func releaseEnv() map[string]any {
-	env := map[string]any{"ASSETS": map[string]any{"type": "assets"}, editorSecret: map[string]any{"type": "secret"}, "AI": map[string]any{"type": "ai"}}
-	for _, name := range []string{"CFGB_ACCESS_ISSUER", "CFGB_ACCESS_AUD", "CFGB_REPOSITORY", "CFGB_BASE_BRANCH", "CFGB_APP_ID", "CFGB_INSTALLATION_ID", "CFGB_SITE"} {
+	env := map[string]any{
+		"ASSETS": map[string]any{"type": "assets"}, "AI": map[string]any{"type": "ai"},
+		appKeySecret: map[string]any{"type": "secret"}, clientSecret: map[string]any{"type": "secret"},
+	}
+	for _, name := range []string{"CFGB_ACCESS_ISSUER", "CFGB_ACCESS_AUD", "CFGB_REPOSITORY", "CFGB_BASE_BRANCH", "CFGB_GITHUB_AUTH", "CFGB_APP_ID", "CFGB_INSTALLATION_ID", "CFGB_CLIENT_ID", "CFGB_SITE"} {
 		env[name] = map[string]any{"type": "text", "value": "placeholder"}
 	}
 	return env
@@ -208,7 +223,7 @@ func deployedAs(t *testing.T, opts DeployEditorOptions, secret bool) []workerBin
 	if err != nil {
 		t.Fatal(err)
 	}
-	wanted, err := editorSettings(cfg)
+	wanted, auth, err := editorSettings(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +232,7 @@ func deployedAs(t *testing.T, opts DeployEditorOptions, secret bool) []workerBin
 		bindings = append(bindings, workerBinding{Name: setting.name, Type: "plain_text", Text: setting.value})
 	}
 	if secret {
-		bindings = append(bindings, workerBinding{Name: editorSecret, Type: "secret_text"})
+		bindings = append(bindings, workerBinding{Name: auth.secret, Type: "secret_text"})
 	}
 	return append(bindings, workerBinding{Name: "ASSETS", Type: "assets"})
 }
@@ -338,7 +353,7 @@ func TestDeployEditorFirstDeploymentNeedsTheKey(t *testing.T) {
 		site["linkcardsDir"] != "src/data/linkcards" || site["baseUrl"] != "https://example.invalid" || site["cfgbVersion"] != version.Version {
 		t.Fatalf("CFGB_SITE = %v", site)
 	}
-	if worker.Env[editorSecret]["type"] != "secret" || worker.Env["ASSETS"]["type"] != "assets" || worker.Env["AI"]["type"] != "ai" {
+	if worker.Env[appKeySecret]["type"] != "secret" || worker.Env["ASSETS"]["type"] != "assets" || worker.Env["AI"]["type"] != "ai" {
 		t.Fatalf("staged bindings = %v", worker.Env)
 	}
 	if !strings.Contains(out.String(), "as it is not deployed") || !strings.HasSuffix(out.String(), "deployed editor cfgb-editor to https://edit.example.invalid/\n") {
@@ -375,7 +390,7 @@ func TestDeployEditorReplacesTheKey(t *testing.T) {
 	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.runs) != 1 || !strings.Contains(out.String(), "as a private key was given") {
+	if len(h.runs) != 1 || !strings.Contains(out.String(), "as --private-key was given") {
 		t.Fatalf("runs = %v, output = %q", h.runs, out.String())
 	}
 	sentKey(t, h)
@@ -489,7 +504,7 @@ func TestDeployEditorKeepsTheKeyWhenTheVersionOrSettingsChange(t *testing.T) {
 
 func TestDeployEditorReportsADeploymentThatLostTheKey(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
-	h.bindings = []workerBinding{{Name: editorSecret, Type: "secret_text"}}
+	h.bindings = []workerBinding{{Name: appKeySecret, Type: "secret_text"}}
 	h.deploy = deployed(t, opts, false)
 	exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "E_EDITOR_SECRET")
 	if len(h.runs) != 1 {
@@ -500,7 +515,7 @@ func TestDeployEditorReportsADeploymentThatLostTheKey(t *testing.T) {
 
 func TestDeployEditorDryRun(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
-	h.bindings = []workerBinding{{Name: editorSecret, Type: "secret_text"}}
+	h.bindings = []workerBinding{{Name: appKeySecret, Type: "secret_text"}}
 	opts.DryRun = true
 	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
 		t.Fatal(err)
@@ -530,7 +545,7 @@ func TestDeployEditorNeedsItsSettingsAndTheEditor(t *testing.T) {
 
 func TestDeployEditorRefusesAnEditorSettingItDoesNotSet(t *testing.T) {
 	opts, h, client, tools := editorFixture(t, editorConfig)
-	h.bindings = []workerBinding{{Name: editorSecret, Type: "secret_text"}}
+	h.bindings = []workerBinding{{Name: appKeySecret, Type: "secret_text"}}
 	env := releaseEnv()
 	env["CFGB_NEW_SETTING"] = map[string]any{"type": "text", "value": "placeholder"}
 	exitCode(t, deployEditor(opts, editorArchive(t, env), client, tools), 3, "CFGB_NEW_SETTING")
@@ -540,24 +555,38 @@ func TestDeployEditorRefusesAnEditorSettingItDoesNotSet(t *testing.T) {
 }
 
 // The editor's Cloudflare configuration declares the settings that
-// deploy-editor fills in.
+// deploy-editor fills in, or leaves out for the other GitHub authentication,
+// and the secrets of both.
 func TestDeployEditorSetsEveryEditorSetting(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "editor", "cloudflare.config.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts, _, _, _ := editorFixture(t, editorConfig)
-	set := map[string]bool{}
-	for _, binding := range deployedAs(t, opts, false) {
-		set[binding.Name] = true
-	}
 	declared := regexp.MustCompile(`(CFGB_[A-Z_]+): bindings\.text\(`).FindAllStringSubmatch(string(raw), -1)
 	if len(declared) == 0 {
 		t.Fatal("found no text settings in cloudflare.config.ts")
 	}
-	for _, match := range declared {
-		if !set[match[1]] {
-			t.Errorf("deploy-editor does not set %s", match[1])
+	for _, config := range []string{editorConfig, userEditorConfig} {
+		opts, _, _, _ := editorFixture(t, config)
+		cfg, err := LoadConfig(opts.Dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, auth, err := editorSettings(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set := map[string]bool{}
+		for _, binding := range deployedAs(t, opts, false) {
+			set[binding.Name] = true
+		}
+		for _, match := range declared {
+			if !set[match[1]] && !slices.Contains(auth.unused, match[1]) {
+				t.Errorf("%s: deploy-editor neither sets nor leaves out %s", auth.mode, match[1])
+			}
+		}
+		if !strings.Contains(string(raw), auth.secret+": bindings.secret()") {
+			t.Errorf("cloudflare.config.ts does not declare the secret %s", auth.secret)
 		}
 	}
 }
@@ -596,31 +625,38 @@ func TestDeployEditorStagesTheEmbeddedEditor(t *testing.T) {
 		}
 		t.Skip("this build has no editor")
 	}
-	opts, _, _, _ := editorFixture(t, editorConfig)
-	cfg, err := LoadConfig(opts.Dir, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wanted, err := editorSettings(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	upload := t.TempDir()
-	if err := writeEditorOutput(archive, upload, cfg, "test-account", wanted); err != nil {
-		t.Fatal(err)
-	}
-	staged := readBuildOutput(t, upload)
-	for _, file := range []string{"bundle/index.js", "assets/index.html", "assets/preview.html"} {
-		if _, err := os.Stat(filepath.Join(staged.Dir, file)); err != nil {
-			t.Error(err)
+	for _, config := range []string{editorConfig, userEditorConfig} {
+		opts, _, _, _ := editorFixture(t, config)
+		cfg, err := LoadConfig(opts.Dir, "")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if staged.Worker.Name != "cfgb-editor" || !slices.Equal(staged.Worker.Domains, []string{"edit.example.invalid"}) {
-		t.Fatalf("staged %s for %v", staged.Worker.Name, staged.Worker.Domains)
-	}
-	for _, setting := range wanted {
-		if staged.Worker.Env[setting.name]["value"] != setting.value {
-			t.Errorf("%s = %q, want %q", setting.name, staged.Worker.Env[setting.name]["value"], setting.value)
+		wanted, auth, err := editorSettings(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		upload := t.TempDir()
+		if err := writeEditorOutput(archive, upload, cfg, "test-account", wanted, auth); err != nil {
+			t.Fatal(err)
+		}
+		staged := readBuildOutput(t, upload)
+		for _, file := range []string{"bundle/index.js", "assets/index.html", "assets/preview.html"} {
+			if _, err := os.Stat(filepath.Join(staged.Dir, file)); err != nil {
+				t.Error(err)
+			}
+		}
+		if staged.Worker.Name != "cfgb-editor" || !slices.Equal(staged.Worker.Domains, []string{"edit.example.invalid"}) {
+			t.Fatalf("staged %s for %v", staged.Worker.Name, staged.Worker.Domains)
+		}
+		for _, setting := range wanted {
+			if staged.Worker.Env[setting.name]["value"] != setting.value {
+				t.Errorf("%s = %q, want %q", setting.name, staged.Worker.Env[setting.name]["value"], setting.value)
+			}
+		}
+		for _, name := range auth.unused {
+			if _, ok := staged.Worker.Env[name]; ok {
+				t.Errorf("staged %s, which editor.github.auth: %s does not use", name, auth.mode)
+			}
 		}
 	}
 }
@@ -695,5 +731,104 @@ func TestDeployEditorFindsTheAccount(t *testing.T) {
 		if len(h.runs) != runs {
 			t.Fatal("deployed without an account")
 		}
+	}
+}
+
+// writeClientSecret stands for a file of the client secret that GitHub
+// shows, ending with a newline.
+func writeClientSecret(t *testing.T, opts *DeployEditorOptions, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(opts.Dir, "client-secret"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts.ClientSecret = "client-secret"
+}
+
+func TestDeployEditorWithGitHubSignIn(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, userEditorConfig)
+	exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "pass --client-secret FILE")
+	if len(h.runs) != 0 {
+		t.Fatal("deployed without the client secret")
+	}
+	writeClientSecret(t, &opts, "client-secret-value\n")
+	h.deploy = deployed(t, opts, true)
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{clientSecret: "client-secret-value", "mode": "-rw-------"}; !maps.Equal(h.secrets, want) {
+		t.Fatalf("cf read secrets %q, want %q", h.secrets, want)
+	}
+	h.cleanedUp(t)
+	env := h.staged.Worker.Env
+	if env["CFGB_GITHUB_AUTH"]["value"] != "user" || env["CFGB_CLIENT_ID"]["value"] != "Iv23client" || env[clientSecret]["type"] != "secret" {
+		t.Fatalf("staged bindings = %v", env)
+	}
+	for _, name := range []string{"CFGB_APP_ID", "CFGB_INSTALLATION_ID", appKeySecret} {
+		if _, ok := env[name]; ok {
+			t.Errorf("staged the installation setting %s", name)
+		}
+	}
+	// A later deployment keeps the secret.
+	h.runs = nil
+	opts.ClientSecret = ""
+	var out bytes.Buffer
+	opts.Stdout = &out
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.runs) != 0 || !strings.Contains(out.String(), "is up to date") {
+		t.Fatalf("runs = %v, output = %q", h.runs, out.String())
+	}
+}
+
+// An editor that moves from the App's installation token to GitHub sign-in
+// needs the client secret, even though it has the App's key.
+func TestDeployEditorSwitchesToGitHubSignIn(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, editorConfig)
+	h.bindings = deployedAs(t, opts, true)
+	h.hosts = []string{"edit.example.invalid"}
+	if err := os.WriteFile(filepath.Join(opts.Dir, "cfgb.yaml"), []byte(testConfig+userEditorConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "has no CFGB_CLIENT_SECRET")
+	writeClientSecret(t, &opts, "client-secret-value")
+	h.deploy = deployed(t, opts, true)
+	var out bytes.Buffer
+	opts.Stdout = &out
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "as it has no CFGB_CLIENT_SECRET") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func TestDeployEditorGitHubAuthFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		setup        func(t *testing.T, opts *DeployEditorOptions)
+		code         int
+		want         string
+	}{
+		{"private key with sign-in", userEditorConfig, writeKey, 2, "--private-key is for editor.github.auth: installation"},
+		{"client secret with installation", editorConfig, func(t *testing.T, opts *DeployEditorOptions) {
+			writeClientSecret(t, opts, "secret")
+		}, 2, "--client-secret is for editor.github.auth: user"},
+		{"empty client secret", userEditorConfig, func(t *testing.T, opts *DeployEditorOptions) {
+			writeClientSecret(t, opts, "\n")
+		}, 2, "is empty"},
+		{"missing client ID", strings.Replace(userEditorConfig, "    clientId: Iv23client\n", "", 1), nil, 2, "editor.github.clientId"},
+		{"unknown authentication", strings.Replace(userEditorConfig, "auth: user", "auth: oauth", 1), nil, 2, `editor.github.auth is "oauth"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, h, client, tools := editorFixture(t, tc.config)
+			if tc.setup != nil {
+				tc.setup(t, &opts)
+			}
+			exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), tc.code, tc.want)
+			if len(h.runs) != 0 {
+				t.Fatalf("deployed: %v", h.runs)
+			}
+		})
 	}
 }
