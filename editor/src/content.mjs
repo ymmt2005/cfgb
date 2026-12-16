@@ -3,6 +3,12 @@ export function validPath(path) {
     part && part !== "." && part !== ".." && !part.includes("\0") && !part.includes("\\"));
 }
 
+// What the editor serves at path: the site image is served as an asset, and
+// other paths as contentPath gives them.
+export function servedKind(path, index) {
+  return validPath(path) && path === index.image ? "asset" : contentPath(path, index);
+}
+
 // What a repository path is in the content: "topics", "asset", "article" or
 // "prose", or null.
 export function contentPath(path, index) {

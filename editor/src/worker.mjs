@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { connectRepository, GitHubError } from "./github.mjs";
-import { assetResponse, contentPath, readText } from "./content.mjs";
+import { assetResponse, contentPath, readText, servedKind } from "./content.mjs";
 import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
 import { aidOf, AI_REPLIES, STREAM_HEADERS } from "./ai.mjs";
 import { CALLBACK, DONE, finishSignIn, LOGIN, signedIn, startSignIn, userMode } from "./oauth.mjs";
@@ -185,7 +185,7 @@ async function repositoryReply(request, url, env, site, base, repo) {
   if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
     const path = url.searchParams.get("path");
     const head = url.searchParams.get("head");
-    const kind = contentPath(path, site);
+    const kind = servedKind(path, site);
     const asset = url.pathname === "/api/asset";
     if (!shaPattern.test(head ?? "") || !kind || (kind === "asset") !== asset)
       return reply({ error: "File not found." }, 404);

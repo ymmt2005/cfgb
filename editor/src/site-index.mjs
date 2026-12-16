@@ -4,15 +4,15 @@ import { readSlug } from "./frontmatter.mjs";
 import { splitArticle } from "./source.mjs";
 
 // The site settings the editor needs from cfgb.yaml, from their JSON as CFGB
-// writes it: repository paths, the languages and the site's address. The
-// pages' URLs and the link cards come from the repository, by siteIndex.
+// writes it: repository paths, the site's name, image, languages and address.
+// The pages' URLs and the link cards come from the repository, by siteIndex.
 export function siteSettings(json) {
   const settings = JSON.parse(json);
   if (settings?.schemaVersion !== 1 || typeof settings.contentRoot !== "string" ||
       !settings.locales || typeof settings.locales !== "object")
     throw new Error("Use site settings from a compatible CFGB.");
-  const { schemaVersion, cfgbVersion, baseUrl, contentRoot, topicsFile, linkcardsDir, locales } = settings;
-  return { schemaVersion, cfgbVersion, baseUrl, contentRoot, topicsFile, linkcardsDir, locales };
+  const { schemaVersion, cfgbVersion, title, image, baseUrl, contentRoot, topicsFile, linkcardsDir, locales } = settings;
+  return { schemaVersion, cfgbVersion, title, image, baseUrl, contentRoot, topicsFile, linkcardsDir, locales };
 }
 
 // The link-card files: JSON files directly in the link-card directory, as

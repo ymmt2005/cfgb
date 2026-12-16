@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { contentPath, readText, validPath, writeText } from "../src/content.mjs";
+import { contentPath, readText, servedKind, validPath, writeText } from "../src/content.mjs";
 import { linkcardFile, linkcardPrefix } from "../src/site-index.mjs";
 
 export class LocalError extends Error {
@@ -54,7 +54,7 @@ export async function localFiles(directory, index) {
   }
 
   async function read(relative) {
-    if (!contentPath(relative, index)) throw new LocalError(404, "File not found.");
+    if (!servedKind(relative, index)) throw new LocalError(404, "File not found.");
     const { file, info } = await entry(relative);
     if (!info) return { bytes: null, revision: null };
     const bytes = await readFile(file);

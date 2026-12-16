@@ -48,8 +48,9 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
   const en = "src/content/posts/2026/Guide/en.md";
   const image = "src/content/posts/2026/Guide/assets/a.png";
   const card = "src/data/linkcards/example.json";
+  const mark = "brand/mark.png";
   const site = {
-    schemaVersion: 1, cfgbVersion: "v1.2.3", baseUrl: "https://example.invalid/", contentRoot: "src/content",
+    schemaVersion: 1, cfgbVersion: "v1.2.3", title: "Example Blog", image: mark, baseUrl: "https://example.invalid/", contentRoot: "src/content",
     linkcardsDir: "src/data/linkcards", locales: { ja: {}, en: {} },
   };
   const env = {
@@ -78,6 +79,7 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
           return new Map([
             [ja, { path: ja, type: "blob", mode: "100755", sha: "article-sha" }],
             [card, { path: card, type: "blob", mode: "100644", sha: "card-sha" }],
+            [mark, { path: mark, type: "blob", mode: "100644", sha: "mark-sha" }],
           ]);
         },
         async blob() { return { content: Buffer.from("こんにちは").toString("base64") }; },
@@ -116,6 +118,12 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
   // Without an AI binding, the editor offers no writing aids.
   assert.equal(session.ai, false);
   assert.equal(session.index.cfgbVersion, "v1.2.3");
+  // The site image is served as an asset, wherever it is; it is not editable.
+  assert.equal(session.index.title, "Example Blog");
+  const markResponse = await request("/api/asset?" + new URLSearchParams({ head, path: mark }));
+  assert.equal(markResponse.status, 200);
+  assert.equal(markResponse.headers.get("Content-Type"), "image/png");
+  assert.equal((await request("/api/file?" + new URLSearchParams({ head, path: mark }))).status, 404);
   for (const name of ["release", "main", "edit/", "edit/missing"])
     assert.equal((await request("/api/session?" + new URLSearchParams({ draft: name }))).status, 404);
   assert.equal((await (await request("/api/file?" + new URLSearchParams({ head, path: ja }))).json()).text, "こんにちは");
@@ -129,6 +137,8 @@ test("Worker authenticates UI and API, gates changes and saves each draft on its
     const invalid = { ...body, changes: [{ path, content: "text", encoding: "utf-8" }] };
     assert.equal((await request("/api/save", { body: invalid })).status, 400);
   }
+  const markChange = { ...body, changes: [{ path: mark, content: "AA==", encoding: "base64" }] };
+  assert.equal((await request("/api/save", { body: markChange })).status, 400);
   for (const name of ["release", "main", "edit/", 1])
     assert.equal((await request("/api/save", { body: { ...body, draft: name } })).status, 400);
   assert.deepEqual(saves, []);

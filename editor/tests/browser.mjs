@@ -361,8 +361,10 @@ test("the built local editor saves to a checkout without provider credentials", 
   ));
   // cfgb gives the site settings; the editor reads the pages' URLs and the
   // link cards from the checkout.
+  await mkdir(path.join(repo, "brand"));
+  await writeFile(path.join(repo, "brand/mark.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
   const cfgb = await fakeCfgb(repo, {
-    schemaVersion: 1, contentRoot: "src/content", baseUrl: "https://example.invalid",
+    schemaVersion: 1, title: "Example Blog", image: "brand/mark.svg", contentRoot: "src/content", baseUrl: "https://example.invalid",
     linkcardsDir: "src/data/linkcards", locales: { ja: { label: "日本語" } },
   });
   await mkdir(path.join(repo, "src/data/linkcards"), { recursive: true });
@@ -377,6 +379,10 @@ test("the built local editor saves to a checkout without provider credentials", 
   const { index } = await (await fetch(server.origin + "/api/session")).json();
   assert.deepEqual(index.entries[later], { url: "/ja/posts/later-post/", media: "/media/2026/later/" });
   assert.equal(index.linkcards["https://example.org/"].title, "Example card");
+  // The site image is served, as an asset only.
+  const mark = "?" + new URLSearchParams({ path: "brand/mark.svg" });
+  assert.equal((await fetch(server.origin + "/api/asset" + mark)).headers.get("Content-Type"), "image/svg+xml");
+  assert.equal((await fetch(server.origin + "/api/file" + mark)).status, 404);
   const unauthorized = await fetch(server.origin + "/api/save", {
     method: "POST", headers: { Origin: "https://elsewhere.invalid", "Content-Type": "application/json" }, body: "{}",
   });
@@ -400,6 +406,11 @@ test("the built local editor saves to a checkout without provider credentials", 
     });
     await page.getByRole("button", { name: /^guide/ }).click();
     await page.getByText("Local checkout", { exact: true }).waitFor();
+    // The header and the tab show the blog's name and, once loaded, its image.
+    assert.equal(await page.locator("#site-title").innerText(), "Example Blog");
+    assert.equal(await page.title(), "Example Blog · CFGB Editor");
+    await page.locator("#site-icon").waitFor();
+    assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "/api/asset" + mark);
     const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
     previewPage.on("pageerror", (error) => errors.push(error));
     assert.equal(await page.getByRole("button", { name: "Open draft PR" }).count(), 0);
