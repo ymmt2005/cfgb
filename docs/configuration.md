@@ -28,8 +28,8 @@ deploy:
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `schemaVersion` | | Always `1`. |
-| `site.title` | | The site name in the header, titles and feeds. |
-| `site.image` | none | A logo or mark. It appears before the site name in every page's header and on generated social-sharing cards, and becomes the favicon and Apple touch icon. Any format the image pipeline reads, such as SVG or PNG. The home page, post lists, archive, topics, search and About share a card per language with the site name, the host name of `site.baseUrl` and, when set, this image. |
+| `site.title` | | The site name in the header, titles and feeds, and in the [editor](editor.md)'s header. |
+| `site.image` | none | A logo or mark. It appears before the site name in every page's header and on generated social-sharing cards, and becomes the favicon and Apple touch icon. The [editor](editor.md) shows it in its header and tab. Any format the image pipeline reads, such as SVG or PNG. The home page, post lists, archive, topics, search and About share a card per language with the site name, the host name of `site.baseUrl` and, when set, this image. |
 | `site.baseUrl` | | The public URL, including a path when the site is served below one, such as `https://example.github.io/blog/`. `cfgb build --base-url` overrides it. |
 | `site.defaultLocale` | | The language for visitors whose preference CFGB does not support. One of `locales`. |
 | `site.timezone` | UTC | The IANA time zone that decides which monthly archive an article belongs to. |

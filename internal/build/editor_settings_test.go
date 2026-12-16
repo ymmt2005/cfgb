@@ -20,6 +20,7 @@ func TestEditorSettings(t *testing.T) {
 	}
 	// Paths are relative to the selected file and become repository paths.
 	config := strings.Replace(testConfig, "locales:", "content:\n  root: ../posts\nlocales:", 1)
+	config = strings.Replace(config, "  baseUrl:", "  image: ../brand/mark.svg\n  baseUrl:", 1)
 	if err := os.WriteFile(filepath.Join(dir, "blog.yaml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestEditorSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := editorSiteJSON{
-		SchemaVersion: 1, CFGBVersion: version.Version, BaseURL: "https://example.invalid",
+		SchemaVersion: 1, CFGBVersion: version.Version, Title: "CFGB Example", Image: "brand/mark.svg", BaseURL: "https://example.invalid",
 		ContentRoot: "posts", TopicsFile: "settings/src/data/topics.yaml", LinkcardsDir: "settings/src/data/linkcards",
 		Locales: map[string]localeJSON{"ja": {Label: "日本語"}},
 	}

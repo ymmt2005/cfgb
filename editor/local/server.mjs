@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { assetResponse, contentPath, readText } from "../src/content.mjs";
+import { assetResponse, readText, servedKind } from "../src/content.mjs";
 import { factsFromTexts, siteIndex, siteSettings } from "../src/site-index.mjs";
 import { LocalError, localFiles } from "./files.mjs";
 import { aidOf, AI_REPLIES, STREAM_HEADERS, workersAI } from "../src/ai.mjs";
@@ -94,7 +94,7 @@ export async function startLocalEditor({ repo, cfgb = "cfgb", config, port = 517
       }
       if (url.pathname === "/api/file" || url.pathname === "/api/asset") {
         const relative = url.searchParams.get("path");
-        const kind = contentPath(relative, site);
+        const kind = servedKind(relative, site);
         const asset = url.pathname === "/api/asset";
         if (!kind || (kind === "asset") !== asset) return json({ error: "File not found." }, 404);
         const { bytes, revision } = await files.read(relative);

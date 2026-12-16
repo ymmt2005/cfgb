@@ -11,8 +11,9 @@ The editor runs in two ways:
 - **On Cloudflare Workers** behind Cloudflare Access, committing each draft to
   its own branch and pull request through a GitHub App.
 
-The screenshots below show the local editor. On Cloudflare, the header also
-has the **Draft** menu and **Open draft PR**.
+The header and the browser tab show your blog's `site.title` and, when set,
+its `site.image`. The screenshots below show the local editor. On Cloudflare,
+the header also has the **Draft** menu and **Open draft PR**.
 
 ## Editing
 

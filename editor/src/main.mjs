@@ -13,7 +13,7 @@ import { renderBody, frameDocument, commitCache } from "./preview.mjs";
 import { editorPreviewName, previewChannel, previewWindowName } from "./preview-channel.mjs";
 import { bodyDiff, DIFF_CSS, reviewedBlock } from "./bodydiff.mjs";
 import { sourceDiff } from "./sourcediff.mjs";
-import { contentFile } from "./content.mjs";
+import { contentFile, validPath } from "./content.mjs";
 import {
   applyFix, LEAD_EXAMPLES, LEAD_LENGTH, locateFinding, styleSample, TRANSLATION_SAMPLES, translationOutput, translationText,
 } from "./ai.mjs";
@@ -72,6 +72,26 @@ async function loadSession() {
     window.history.replaceState(null, "", location.pathname);
     return { session: await api(sessionPath()), gone: true };
   }
+}
+
+// The header and the tab show the blog's name and, once it loads, its image.
+function showSite() {
+  const { title, image } = session.index;
+  if (title) {
+    $("site-title").textContent = title;
+    document.title = `${title} · CFGB Editor`;
+  }
+  if (!validPath(image)) return;
+  const icon = $("site-icon");
+  const url = servedURL(image);
+  icon.onload = () => {
+    icon.hidden = false;
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.href = url;
+    document.head.append(link);
+  };
+  icon.src = url;
 }
 
 function showDraft() {
@@ -623,8 +643,11 @@ function assetFile(url) {
 function assetURL(url) {
   const path = assetFile(url);
   if (!path) return url;
-  return assets.get(path)?.url ?? "/api/asset?" + new URLSearchParams({ path, ...(session.head ? { head: session.head } : {}) });
+  return assets.get(path)?.url ?? servedURL(path);
 }
+
+// The address of the repository file at path in the loaded commit.
+const servedURL = (path) => "/api/asset?" + new URLSearchParams({ path, ...(session.head ? { head: session.head } : {}) });
 
 // The preview window of this tab. The editor renders the open page, in the
 // language edited or the one the window asks for, and sends it whenever the
@@ -1491,6 +1514,7 @@ void run(async () => {
   const loaded = await loadSession();
   session = loaded.session;
   const gone = loaded.gone;
+  showSite();
   loadGroups();
   showDraft();
   if (isLocal()) {
