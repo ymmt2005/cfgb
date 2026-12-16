@@ -159,6 +159,62 @@ describe(
         assert.equal(await titles().then((list) => list.length), 4);
         assert.equal(new URL(page.url()).search, "");
         assert.equal(await status.isVisible(), false);
+        // The hidden button gives the focus to the first topic, and the
+        // live region stays in the page, empty.
+        assert.equal(await topic("Diagrams").evaluate((element) => element === document.activeElement), true);
+        const message = status.locator("[data-cfgb-topic-message]");
+        assert.equal(await message.getAttribute("role"), "status");
+        assert.equal(await message.evaluate((element) => element.checkVisibility()), true);
+        assert.equal(await message.textContent(), "");
+      });
+    });
+
+    test("a shared address with topics that no article has together can be undone from the keyboard", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/?topic=diagrams&topic=interaction`);
+        const side = page.getByRole("navigation", { name: "Topics" });
+        const message = page.locator("[data-cfgb-topic-message]");
+        await page.waitForFunction(() => document.querySelector("[data-cfgb-topic-message]").textContent !== "");
+        assert.equal(await message.textContent(), "Showing 0 of 4 posts");
+        const interaction = side.getByRole("button", { name: /^Interaction \d+$/ });
+        await interaction.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(new URL(page.url()).search, "?topic=diagrams");
+        assert.equal(await message.textContent(), "Showing 2 of 4 posts");
+        // The topic just released has no article among these, but it keeps
+        // the focus and can be pressed again.
+        assert.equal(await interaction.textContent(), "Interaction 0");
+        assert.equal(await interaction.isDisabled(), false);
+        assert.equal(await interaction.evaluate((element) => element === document.activeElement), true);
+      });
+    });
+
+    test("a side list of topics taller than the window scrolls by itself", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 260 } }, async (page) => {
+        await page.goto(`${site.origin}/en/posts/`);
+        const side = page.getByRole("navigation", { name: "Topics" });
+        const notes = side.getByRole("button", { name: /^Notes \d+$/ });
+        await notes.waitFor();
+        // Down the page, the list sticks below the header and fits the
+        // window; its own scrolling reaches the last topic.
+        await page.evaluate(() => window.scrollTo(0, 400));
+        const box = await side.evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight, bottom: element.getBoundingClientRect().bottom }));
+        assert.ok(box.scroll > box.client, JSON.stringify(box));
+        assert.ok(box.bottom <= 260, JSON.stringify(box));
+        await side.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+        const last = await notes.boundingBox();
+        assert.ok(last.y >= 0 && last.y + last.height <= 260, JSON.stringify(last));
+        assert.equal(await page.evaluate(() => window.scrollY), 400);
+      });
+    });
+
+    test("a post list without topics keeps the main column's width", async () => {
+      await withPage(site, { viewport: { width: 1280, height: 900 } }, async (page) => {
+        await page.goto(`${site.origin}/zh-Hans/posts/`);
+        await page.locator(".post-list h2").first().waitFor();
+        assert.equal(await page.locator(".topic-filter, [data-cfgb-topic-message]").count(), 0);
+        const main = await page.locator(".frame-main").boundingBox();
+        assert.ok(main.width > 600, JSON.stringify(main));
       });
     });
 

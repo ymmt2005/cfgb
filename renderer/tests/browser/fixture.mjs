@@ -172,7 +172,9 @@ function buildSite(basePath, staticSite, enabledLanguages, presentation, siteIma
         }[locale],
         slug: "browser",
         publishedAt: "2026-09-30T16:30:00Z",
-        topics: ["notes", "interaction"],
+        // Simplified Chinese has no topics, so its post list has no topic
+        // list and no side column.
+        topics: locale === "zh-Hans" ? [] : ["notes", "interaction"],
         lead: "Interaction test article.",
         aliases: [`/${locale}/posts/old-browser/`],
       },

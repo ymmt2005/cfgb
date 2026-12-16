@@ -692,25 +692,35 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
   border-radius: 0.4rem;
 }
 
-.toc {
+/* The table of contents and the post list's topics share the side column
+   and, on narrower windows, a collapsed list above the page. */
+.toc, .topic-filter-side {
   position: sticky;
   top: 6.2rem;
   font-size: 0.84rem;
   color: var(--muted);
 }
 .toc summary,
-.toc-mobile summary {
-  cursor: pointer;
+.toc-mobile summary,
+.topic-filter-inline summary,
+.topic-filter-side h2 {
   color: var(--faint);
   letter-spacing: 0.06em;
   font-size: 0.75rem;
   text-transform: uppercase;
+}
+.toc summary,
+.toc-mobile summary,
+.topic-filter-inline summary {
+  cursor: pointer;
   list-style: none;
 }
 .toc summary::-webkit-details-marker,
-.toc-mobile summary::-webkit-details-marker { display: none; }
+.toc-mobile summary::-webkit-details-marker,
+.topic-filter-inline summary::-webkit-details-marker { display: none; }
 .toc summary::before,
-.toc-mobile summary::before {
+.toc-mobile summary::before,
+.topic-filter-inline summary::before {
   content: "";
   display: inline-block;
   width: 0.35rem;
@@ -722,42 +732,29 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
   vertical-align: 0.1em;
 }
 .toc[open] > summary::before,
-.toc-mobile[open] > summary::before { transform: rotate(45deg); }
+.toc-mobile[open] > summary::before,
+.topic-filter-inline[open] > summary::before { transform: rotate(45deg); }
 .toc ol, .toc-mobile ol { list-style: none; margin: 0.55rem 0 0; padding: 0; }
 .toc li, .toc-mobile li { margin: 0.28rem 0; }
 .toc a, .toc-mobile a { color: var(--muted); text-decoration: none; text-wrap: pretty; }
 .toc a[aria-current="true"], .toc-mobile a[aria-current="true"] { color: var(--ink); }
 .toc .sub, .toc-mobile .sub { padding-left: 0.8rem; }
 
-.toc-mobile { display: none; margin: 0 0 1.2rem; }
+.toc-mobile, .topic-filter-inline { display: none; margin: 0 0 1.2rem; }
 
 /* The post list's topics: links to the topic pages, and toggle buttons that
-   filter the list with JavaScript. */
+   filter the list with JavaScript. The side list scrolls when it is taller
+   than the window. It starts left of the column, so the names line up with
+   its heading, with room for the focus ring. */
 .topic-filter-side {
-  position: sticky;
-  top: 6.2rem;
-  font-size: 0.84rem;
-  color: var(--muted);
+  max-height: calc(100vh - 7.2rem);
+  overflow-y: auto;
+  margin-left: -0.75rem;
+  padding-left: 0.2rem;
 }
-.topic-filter-side h2 {
-  margin: 0;
-  color: var(--faint);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.topic-filter-inline { display: none; margin: 0 0 1.2rem; font-size: 0.9rem; color: var(--muted); }
-.topic-filter-inline summary {
-  cursor: pointer;
-  color: var(--faint);
-  letter-spacing: 0.06em;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-}
+.topic-filter-side h2 { margin: 0; padding-left: 0.55rem; font-weight: 600; }
+.topic-filter-inline { font-size: 0.9rem; color: var(--muted); }
 .topic-filter ul { list-style: none; margin: 0.55rem 0 0; padding: 0; }
-/* The side list's names line up with its heading. */
-.topic-filter-side ul { margin-left: -0.55rem; }
 .topic-filter-inline ul { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .topic-filter li { margin: 0.15rem 0; }
 .topic-choice {
@@ -789,7 +786,8 @@ h1, h2, h3 { font-weight: 600; line-height: 1.35; }
   color: var(--muted);
   font-size: 0.9rem;
 }
-.topic-filter-status[hidden] { display: none; }
+/* Without a selection, the status line is an empty live region. */
+.topic-filter-status:has([data-cfgb-topic-message]:empty) { margin: 0; }
 .topic-filter-status button {
   padding: 0.1rem 0.6rem;
   border: 1px solid var(--line);

@@ -1,45 +1,24 @@
 ---
-import { sitePath, copyFor, loadSite, topicName } from "../lib/load-site.mjs";
-import type { PostEntry } from "../lib/content";
+import { sitePath, copyFor, loadSite } from "../lib/load-site.mjs";
 
 interface Props {
   locale: string;
-  posts: PostEntry[];
+  // The topics to list, from topicCounts.
+  list: { topic: string; count: number; name: string }[];
   // The side column's list, beside the posts on wide windows, or the
   // collapsed list above them on narrower ones.
   variant: "side" | "inline";
 }
-const { locale, posts, variant } = Astro.props;
+const { locale, list, variant } = Astro.props;
 const copy = copyFor(locale);
-const { site, topics } = loadSite();
-// The topics of these articles, each with its number of articles, in the
-// order of their names.
-const counts = new Map<string, number>();
-for (const post of posts) {
-  for (const topic of new Set(post.data.topics)) {
-    if (Object.hasOwn(topics, topic)) counts.set(topic, (counts.get(topic) ?? 0) + 1);
-  }
-}
-const collator = new Intl.Collator(locale);
-const list = [...counts].map(([topic, count]) => ({ topic, count, name: topicName(topics, topic, locale) }))
-  .sort((a, b) => collator.compare(a.name, b.name));
+const { site } = loadSite();
+const Wrapper = variant === "side" ? "nav" : "details";
 ---
-{list.length > 0 && (variant === "side" ? (
-  <nav class="topic-filter topic-filter-side" aria-label={copy.topics}>
-    <h2>{copy.topics}</h2>
-    <ul>
-      {list.map(({ topic, count, name }) => (
-        <li><a class="topic-choice" href={sitePath(site, `/${locale}/topics/${topic}/`)} data-cfgb-topic={topic}><span class="topic-name">{name}</span> <span class="topic-count">{count}</span></a></li>
-      ))}
-    </ul>
-  </nav>
-) : (
-  <details class="topic-filter topic-filter-inline">
-    <summary>{copy.topics}</summary>
-    <ul>
-      {list.map(({ topic, count, name }) => (
-        <li><a class="topic-choice" href={sitePath(site, `/${locale}/topics/${topic}/`)} data-cfgb-topic={topic}><span class="topic-name">{name}</span> <span class="topic-count">{count}</span></a></li>
-      ))}
-    </ul>
-  </details>
-))}
+<Wrapper class={`topic-filter topic-filter-${variant}`} aria-label={variant === "side" ? copy.topics : undefined}>
+  {variant === "side" ? <h2>{copy.topics}</h2> : <summary>{copy.topics}</summary>}
+  <ul>
+    {list.map(({ topic, count, name }) => (
+      <li><a class="topic-choice" href={sitePath(site, `/${locale}/topics/${topic}/`)} data-cfgb-topic={topic}><span class="topic-name">{name}</span> <span class="topic-count">{count}</span></a></li>
+    ))}
+  </ul>
+</Wrapper>

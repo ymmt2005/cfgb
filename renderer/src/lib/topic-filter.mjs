@@ -47,7 +47,9 @@ export function enhanceTopicFilter(document, location, history) {
   const url = new URL(location.href);
   let selected = selectedTopics(url.searchParams, new Set(topics));
   const message = status.querySelector("[data-cfgb-topic-message]");
-  const clear = status.querySelector("button");
+  const clear = status.querySelector("[data-cfgb-topic-clear]");
+  // The topic pressed last, which stays enabled so it keeps the focus.
+  let last;
 
   function update() {
     let shown = 0;
@@ -60,30 +62,39 @@ export function enhanceTopicFilter(document, location, history) {
       const topic = button.dataset.cfgbTopic;
       const pressed = selected.includes(topic);
       button.setAttribute("aria-pressed", String(pressed));
-      // A topic that no listed article has would empty the list.
-      button.disabled = !pressed && remaining.get(topic) === 0;
+      // A topic that no listed article has would empty the list. One that
+      // was just released keeps working: a shared address can name topics
+      // that no article has together.
+      button.disabled = !pressed && topic !== last && remaining.get(topic) === 0;
       const count = button.querySelector(".topic-count");
       if (count) count.textContent = String(remaining.get(topic));
     }
-    status.hidden = !selected.length;
-    message.textContent = status.dataset.cfgbTopicStatus
-      .replace("{shown}", String(shown))
-      .replace("{total}", String(articles.length));
+    // The message is a live region that stays in the page, so a screen
+    // reader announces each change; it is empty without a selection.
+    clear.hidden = !selected.length;
+    message.textContent = selected.length
+      ? status.dataset.cfgbTopicStatus.replace("{shown}", String(shown)).replace("{total}", String(articles.length))
+      : "";
+    const before = url.search;
     url.searchParams.delete("topic");
     for (const topic of selected) url.searchParams.append("topic", topic);
-    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    if (url.search !== before) history.replaceState(history.state, "", url.pathname + url.search + url.hash);
   }
 
   for (const button of buttons) {
     button.addEventListener("click", () => {
       const topic = button.dataset.cfgbTopic;
       selected = selected.includes(topic) ? selected.filter((item) => item !== topic) : [...selected, topic];
+      last = topic;
       update();
     });
   }
   clear.addEventListener("click", () => {
     selected = [];
+    last = undefined;
     update();
+    // The button hides itself, so the focus goes to the first topic.
+    buttons.find((button) => button.checkVisibility())?.focus();
   });
   // A shared address with topics shows the list of topics on narrow screens.
   if (selected.length) {

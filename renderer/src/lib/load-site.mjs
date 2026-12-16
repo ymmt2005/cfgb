@@ -114,6 +114,22 @@ export function topicName(topics, topic, locale) {
   return topics[topic]?.[locale] || topic;
 }
 
+// The topics of articles, a list of each article's topics, in the order of
+// their names in locale, each with its name and number of articles. An
+// article counts once for a topic it lists twice; names that topics does
+// not list are left out.
+export function topicCounts(articles, topics, locale) {
+  const counts = new Map();
+  for (const own of articles) {
+    for (const topic of new Set(own)) {
+      if (Object.hasOwn(topics, topic)) counts.set(topic, (counts.get(topic) ?? 0) + 1);
+    }
+  }
+  const collator = new Intl.Collator(locale);
+  return [...counts].map(([topic, count]) => ({ topic, count, name: topicName(topics, topic, locale) }))
+    .sort((a, b) => collator.compare(a.name, b.name));
+}
+
 export function archiveTitle(year, month, locale) {
   const entry = localeEntry(locale);
   if (entry.date.archive === "ymd-kanji") return `${year}年${Number(month)}月`;
