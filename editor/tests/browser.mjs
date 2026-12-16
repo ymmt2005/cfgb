@@ -2117,7 +2117,7 @@ test("slow loads show a spinner and what the editor is doing", async (t) => {
   }
 });
 
-test("with GitHub sign-in, the editor signs in first, refreshes the token by itself and keeps the edits when a sign-in ends", async () => {
+test("with GitHub sign-in, the editor signs in first, keeps the edits when a sign-in ends and follows the account", async () => {
   const ja = "src/content/posts/2026/guide/ja.md";
   const topics = "src/data/topics.yaml";
   const index = {
@@ -2125,14 +2125,12 @@ test("with GitHub sign-in, the editor signs in first, refreshes the token by its
     locales: { ja: { label: "日本語" } }, entries: {}, linkcards: {},
   };
   const signIns = [];
-  const requests = [];
-  let signedIn = false;
-  // Seconds the token has left, as the Worker counts them.
-  let expiresIn = 1800;
-  // The next save finds the token run out, as if another tab refreshed it.
-  let staleOnce = false;
-  const reply = (response, status, body) => {
-    response.writeHead(status, { "Content-Type": "application/json" });
+  // The GitHub account signed in, if any; the next sign-in is as next.
+  let user = null;
+  let next = "octocat";
+  const saves = [];
+  const reply = (response, status, body, headers = {}) => {
+    response.writeHead(status, { "Content-Type": "application/json", ...headers });
     response.end(JSON.stringify(body));
   };
   const signInRequired = (response) => reply(response, 401, { error: "Sign in to GitHub to continue.", signIn: true });
@@ -2143,34 +2141,30 @@ test("with GitHub sign-in, the editor signs in first, refreshes the token by its
       configureServer(vite) {
         vite.middlewares.use("/api", async (request, response) => {
           const url = new URL(request.url, "https://editor.invalid");
-          requests.push(`${request.method} ${url.pathname}`);
           // GitHub's sign-in, which returns at once to where it was asked to.
           if (url.pathname === "/auth/login") {
             signIns.push(url.searchParams.get("return"));
-            signedIn = true;
+            user = next;
             response.writeHead(302, { Location: url.searchParams.get("return") }).end();
             return;
           }
-          if (url.pathname === "/auth/refresh") {
-            if (!signedIn) return signInRequired(response);
-            expiresIn = 28800;
-            return reply(response, 200, { expiresIn });
+          if (url.pathname === "/auth/done") {
+            response.writeHead(200, { "Content-Type": "text/html" }).end(`<p>Signed in to GitHub as @${user}.</p>`);
+            return;
           }
-          if (!signedIn) return signInRequired(response);
+          if (!user) return signInRequired(response);
+          const ok = (body) => reply(response, 200, body, { "CFGB-GitHub-User": user });
           if (url.pathname === "/session")
-            return reply(response, 200, {
+            return ok({
               index, base: "main", head: "a".repeat(40), branch: url.searchParams.get("draft"), drafts: [],
-              files: [{ path: ja, kind: "article" }, { path: topics, kind: "topics" }], user: "octocat", expiresIn,
+              files: [{ path: ja, kind: "article" }, { path: topics, kind: "topics" }],
             });
           // The topics file is one this person cannot read.
           if (url.pathname === "/file" && url.searchParams.get("path") === topics) return signInRequired(response);
-          if (url.pathname === "/file") return reply(response, 200, { text: "---\ntitle: 記事\n---\n\n本文\n" });
+          if (url.pathname === "/file") return ok({ text: "---\ntitle: 記事\n---\n\n本文\n" });
           if (url.pathname === "/save") {
-            if (staleOnce) {
-              staleOnce = false;
-              return signInRequired(response);
-            }
-            return reply(response, 200, { branch: "edit/20261215-000000-guide", head: "b".repeat(40) });
+            saves.push(user);
+            return ok({ branch: "edit/20261215-000000-guide", head: "b".repeat(40) });
           }
           response.writeHead(404).end();
         });
@@ -2191,49 +2185,43 @@ test("with GitHub sign-in, the editor signs in first, refreshes the token by its
     assert.deepEqual(signIns, ["/?draft=edit/20261215-000000-guide"]);
     assert.equal(page.url(), start.href);
 
-    // The token has less than an hour left: the editor refreshes it once
-    // before it reads the page, even with reads in flight together.
-    requests.length = 0;
     await page.getByRole("button", { name: /^guide/ }).click();
     const prose = page.locator("#milkdown .ProseMirror");
     await prose.locator("p").first().waitFor();
-    assert.equal(requests.filter((line) => line === "POST /auth/refresh").length, 1);
-    assert.equal(requests[0], "POST /auth/refresh");
     // The topics file that asks for a sign-in leaves the picker read-only,
     // with a sign-in in another tab.
     await page.getByText("Sign in to GitHub to change the topics.").waitFor();
-    const link = page.getByRole("link", { name: "Sign in to GitHub in a new tab, then try again." });
+    const link = page.locator("#status").getByRole("link", { name: "Sign in to GitHub in a new tab, then try again." });
     await link.waitFor();
     assert.equal(await link.getAttribute("href"), "/api/auth/login?return=%2Fapi%2Fauth%2Fdone");
     assert.equal(await link.getAttribute("target"), "_blank");
 
+    // A sign-in that ends during a save leaves the page, and its edits,
+    // where they are, closes the review and offers a sign-in in another tab.
     await prose.locator("p").first().click();
     await page.keyboard.press("End");
     await page.keyboard.insertText("の追記");
-    // A save that finds the token run out refreshes it and saves.
-    staleOnce = true;
-    requests.length = 0;
+    user = null;
+    next = "hubot";
     await page.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("dialog").locator("#message").fill("Edit the guide");
     await page.getByRole("button", { name: "Commit to draft branch" }).click();
-    await page.getByText("Committed to edit/20261215-000000-guide.").waitFor();
-    // The topics file, read again after the save, asks for a sign-in and a
-    // refresh of its own.
-    assert.deepEqual(requests.filter((line) => line.startsWith("POST ")).slice(0, 3), ["POST /save", "POST /auth/refresh", "POST /save"]);
-
-    // A sign-in that ends later leaves the page, and its edits, where they
-    // are, and offers a sign-in in another tab.
-    signedIn = false;
-    await prose.locator("p").first().click();
-    await page.keyboard.press("End");
-    await page.keyboard.insertText("と再編集");
-    await page.getByRole("button", { name: "Review changes" }).click();
-    await page.getByRole("dialog").locator("#message").fill("Edit the guide again");
-    await page.getByRole("button", { name: "Commit to draft branch" }).click();
-    await page.locator("#status").getByRole("link", { name: "Sign in to GitHub in a new tab, then try again." }).waitFor();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal(page.url(), start.href);
-    assert.deepEqual(signIns, ["/?draft=edit/20261215-000000-guide"]);
-    assert.match(await prose.textContent(), /本文の追記と再編集/);
+    assert.match(await prose.textContent(), /本文の追記/);
+    const [tab] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+    await tab.getByText("Signed in to GitHub as @hubot.").waitFor();
+    await tab.close();
+
+    // Saving again commits as the account now signed in, which the header
+    // names, and the commit message is kept.
+    await page.getByRole("button", { name: "Review changes" }).click();
+    assert.equal(await page.getByRole("dialog").locator("#message").inputValue(), "Edit the guide");
+    await page.getByRole("button", { name: "Commit to draft branch" }).click();
+    await page.getByText("@hubot", { exact: true }).waitFor();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.deepEqual(saves, ["hubot"]);
+    assert.equal(await page.locator("#branch").textContent(), "edit/20261215-000000-guide");
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

@@ -3,7 +3,7 @@ import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
 import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
 import { aidOf, AI_REPLIES, STREAM_HEADERS } from "./ai.mjs";
-import { CALLBACK, DONE, finishSignIn, LOGIN, REFRESH, refreshSession, signedIn, startSignIn, userMode, userToken } from "./oauth.mjs";
+import { CALLBACK, DONE, finishSignIn, LOGIN, signedIn, startSignIn, userMode } from "./oauth.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -65,10 +65,13 @@ function reply(value, status = 200) {
 const facts = new Map();
 const FACTS = 20000;
 
-// send is the fetch for GitHub's sign-in and token refresh.
-export function editorWorker({ verify = authenticate, connect = connectRepository, send = fetch } = {}) {
+// The GitHub sign-in of the Access identity subject: its Durable Object.
+const gitHubSessions = (env, ctx, subject) => ctx.exports.GitHubSessions.getByName(subject);
+
+// sessions returns the GitHub sign-in of an Access identity.
+export function editorWorker({ verify = authenticate, connect = connectRepository, sessions = gitHubSessions } = {}) {
   return {
-    async fetch(request, env) {
+    async fetch(request, env, ctx) {
       let subject;
       try {
         subject = await verify(request, env);
@@ -88,18 +91,12 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       if (request.method === "POST" && request.headers.get("Origin") !== url.origin)
         return reply({ error: "Requests must come from this editor." }, 403);
       if (url.pathname.startsWith("/api/auth/")) {
-        if (!userMode(env)) return reply({ error: "Not found." }, 404);
+        if (!userMode(env) || request.method !== "GET") return reply({ error: "Not found." }, 404);
         try {
-          if (request.method === "POST" && url.pathname === REFRESH) {
-            const refreshed = await refreshSession(request, env, subject, send);
-            if (!refreshed) return signInReply();
-            const response = reply({ expiresIn: refreshed.expiresIn });
-            if (refreshed.cookie) response.headers.append("Set-Cookie", refreshed.cookie);
-            return response;
-          }
-          if (request.method === "GET" && url.pathname === LOGIN) return await startSignIn(url, env, subject);
-          if (request.method === "GET" && url.pathname === CALLBACK) return await finishSignIn(request, url, env, subject, send);
-          if (request.method === "GET" && url.pathname === DONE) return await signedIn(request, env, subject);
+          const person = sessions(env, ctx, subject);
+          if (url.pathname === LOGIN) return await startSignIn(url, env, person);
+          if (url.pathname === CALLBACK) return await finishSignIn(url, person);
+          if (url.pathname === DONE) return await signedIn(person);
         } catch (error) {
           console.error(error.message);
           return reply({ error: "GitHub sign-in failed." }, 502);
@@ -118,14 +115,26 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           const { status, body, stream } = await AI_REPLIES[aid](env.AI, data, site.locales);
           return stream ? new Response(stream, { headers: STREAM_HEADERS }) : reply(body, status);
         }
-        // In user mode, each person reaches the repository with their own
-        // token, which the editor refreshes by itself.
-        let auth = {};
-        if (userMode(env)) {
-          auth = await userToken(request, env, subject);
+        if (!userMode(env)) return await repositoryReply(request, url, env, site, base, await connect(env));
+        // Each person reaches the repository with their own token. A token
+        // that GitHub refuses, such as one that another request just
+        // refreshed, is replaced once.
+        const person = sessions(env, ctx, subject);
+        let auth = await person.token();
+        if (!auth) return signInReply();
+        let response;
+        try {
+          response = await repositoryReply(request.clone(), url, env, site, base, await connect(env, { token: auth.token }));
+        } catch (error) {
+          if (!(error instanceof GitHubError) || error.status !== 401) throw error;
+          auth = await person.token(auth.token);
           if (!auth) return signInReply();
+          response = await repositoryReply(request, url, env, site, base, await connect(env, { token: auth.token }));
         }
-        return await repositoryReply(request, url, env, site, base, await connect(env, { token: auth.token }), auth);
+        // The page shows whose account it uses, which another tab's sign-in
+        // can change.
+        response.headers.set("CFGB-GitHub-User", auth.login);
+        return response;
       } catch (error) {
         return errorReply(error, env);
       }
@@ -146,10 +155,8 @@ function errorReply(error, env) {
   return reply({ error: "The editor could not complete the repository operation." }, 502);
 }
 
-// The reply to a request that reads or changes the repository. In user mode,
-// person has the signed-in person's GitHub login and the seconds their token
-// has left.
-async function repositoryReply(request, url, env, site, base, repo, person) {
+// The reply to a request that reads or changes the repository.
+async function repositoryReply(request, url, env, site, base, repo) {
   if (request.method === "GET" && url.pathname === "/api/session") {
     // Without a draft, start from the publication branch. The first save
     // creates the draft branch.
@@ -173,8 +180,7 @@ async function repositoryReply(request, url, env, site, base, repo, person) {
       cachedFacts(site, facts, FACTS, (path) => tree.get(path).sha, repo.texts));
     const files = pages.concat(topicsEntry(tree, site));
     const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
-    return reply({ index, base, branch, head, files, drafts, ai: Boolean(env.AI),
-      ...(person.login ? { user: person.login, expiresIn: person.expiresIn } : {}) });
+    return reply({ index, base, branch, head, files, drafts, ai: Boolean(env.AI) });
   }
   if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
     const path = url.searchParams.get("path");

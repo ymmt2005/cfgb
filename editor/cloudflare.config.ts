@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
 
 // Each deployment supplies its own values, so none of them live in CFGB.
 // cfgb deploy-editor replaces every text setting with the values from the
@@ -15,7 +15,7 @@ export default defineConfig({
   worker: {
     name: "cfgb-editor",
     compatibilityDate: "2026-09-22",
-    entrypoint: "./src/worker.mjs",
+    entrypoint: "./src/index.mjs",
     domains: [setting("CFGB_EDITOR_HOSTNAME")],
     workersDev: false,
     previewUrls: false,
@@ -40,6 +40,12 @@ export default defineConfig({
       CFGB_CLIENT_SECRET: bindings.secret(),
       // Workers AI, for the writing aids such as lead suggestions.
       AI: bindings.ai(),
+    },
+    // GitHub sign-in keeps each Access identity's token in its own object.
+    // Every deployment declares the class, whichever GitHub authentication
+    // it uses, so switching never deletes the class or its sign-ins.
+    exports: {
+      GitHubSessions: exports.durableObject({ storage: "sqlite" }),
     },
   },
 });

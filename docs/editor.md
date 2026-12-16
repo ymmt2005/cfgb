@@ -392,7 +392,8 @@ The command deploys again when the release or a setting changed: the editor's
 host name, Access application, repository, App, GitHub authentication,
 production branch, content locations, languages or base URL. A new
 `editor.workerName` is a new Worker, which needs `--private-key` (or
-`--client-secret`); delete the old Worker in the Cloudflare dashboard.
+`--client-secret`), and where people sign in to GitHub again; delete the old
+Worker in the Cloudflare dashboard.
 
 The Cloudflare CLI moves `editor.hostname` to the editor's Worker even when
 another Worker, such as the blog's, serves that host name, so give the editor a
@@ -413,7 +414,7 @@ In the App's settings on GitHub:
 
 - Add the **Callback URL** `https://<editor.hostname>/api/auth/callback`.
 - Keep **Expire user authorization tokens** on, as GitHub recommends. The
-  editor refreshes a token before its eight hours run out.
+  editor refreshes a token when its eight hours are about to run out.
 - Generate a **client secret**, and note the **Client ID**.
 
 Then set the mode and the client ID in `cfgb.yaml`, in place of `appId` and
@@ -438,14 +439,15 @@ Later deploys keep it. Switching from the default mode needs
 `--client-secret` once, and `--private-key` is refused with
 `auth: user`, as is `--client-secret` without it.
 
-The editor sends people to GitHub when they open it without a session. It
-refreshes the token by itself, an hour before it expires or when it has run
-out, one tab at a time, as GitHub's refresh tokens work once. If their
-sign-in ends while they edit, such as when GitHub revokes the token, the
-status bar links to a sign-in in a new tab, and the edits stay in the page;
-try the action again after signing in. The session, kept in an encrypted cookie
-for the Access identity that signed in, lasts as long as GitHub's refresh
-token, six months. A new client secret signs everyone out.
+The editor sends people to GitHub when they open it without a session. The
+Worker keeps each person's token in a Durable Object for their Access
+identity, so one sign-in serves all their tabs and browsers, and signing in
+again replaces it. That object refreshes the token when it is about to expire,
+one request at a time, as GitHub's refresh tokens work once. The session lasts
+as long as GitHub's refresh token, six months. If it ends while they edit,
+such as when GitHub revokes the token, the status bar links to a sign-in in a
+new tab, and the edits stay in the page; try the action again after signing
+in.
 
 If Access also signs people in with GitHub, that is a separate sign-in:
 Access does not give the editor a GitHub token. Once a person has authorized

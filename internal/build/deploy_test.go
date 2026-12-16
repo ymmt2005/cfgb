@@ -384,6 +384,7 @@ type stagedBuildOutput struct {
 			RunWorkerFirst any `json:"runWorkerFirst"`
 		} `json:"assets"`
 		Env      map[string]map[string]string `json:"env"`
+		Exports  map[string]map[string]string `json:"exports"`
 		Manifest struct {
 			MainModule string `json:"mainModule"`
 		} `json:"manifest"`

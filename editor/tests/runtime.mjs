@@ -9,7 +9,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SignJWT, exportJWK } from "jose";
-import { cookieJar } from "./cookies.mjs";
 
 const editor = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const output = path.join(editor, ".cloudflare/output/v1/workers/default");
@@ -192,21 +191,16 @@ test("the built Worker signs a person in to GitHub and uses their token in worke
     outbound: async (request) => {
       if (request.url === "https://github.com/login/oauth/access_token") {
         exchanges.push(Object.fromEntries(new URLSearchParams(await request.text())));
-        // The first token is within the hour in which the editor refreshes it.
+        // The first token is about to expire.
         return Response.json({
-          access_token: "ghu_person", expires_in: exchanges.length === 1 ? 1800 : 28800,
+          access_token: "ghu_person", expires_in: exchanges.length === 1 ? 60 : 28800,
           refresh_token: `ghr_${exchanges.length}`, refresh_token_expires_in: 15897600,
         });
       }
       return answer(request, calls, "ghu_person");
     },
   });
-  const cookies = cookieJar();
-  const send = async (pathname, method = "GET") => {
-    const response = await request(pathname, { method, redirect: "manual", headers: { Cookie: cookies.header() } });
-    cookies.keep(response);
-    return response;
-  };
+  const send = (pathname) => request(pathname, { redirect: "manual" });
 
   const anonymous = await send("/api/session");
   assert.equal(anonymous.status, 401);
@@ -218,16 +212,14 @@ test("the built Worker signs a person in to GitHub and uses their token in worke
   assert.equal(back.status, 302, await back.clone().text());
   assert.equal(back.headers.get("Location"), "/");
   assert.equal(exchanges[0].code, "code-1");
+  // The Durable Object keeps the session for the Access identity, without
+  // a cookie, and refreshes the token that is about to expire.
   const session = await send("/api/session");
   assert.equal(session.status, 200, await session.clone().text());
-  const body = await session.json();
-  assert.equal(body.user, "octocat");
-  assert.equal(body.head, head);
-  assert.ok(body.expiresIn <= 1800, body.expiresIn);
-  const refreshed = await send("/api/auth/refresh", "POST");
-  assert.equal(refreshed.status, 200, await refreshed.clone().text());
-  assert.ok((await refreshed.json()).expiresIn > 1800);
+  assert.equal(session.headers.get("CFGB-GitHub-User"), "octocat");
+  assert.equal((await session.json()).head, head);
   assert.equal(exchanges[1].refresh_token, "ghr_1");
   assert.equal((await send("/api/session")).status, 200);
+  assert.equal(exchanges.length, 2);
   assert.ok(!calls.includes("POST /app/installations/123/access_tokens"), calls.join("\n"));
 });

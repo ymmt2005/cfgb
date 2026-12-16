@@ -42,47 +42,19 @@ const isLocal = () => session?.mode === "local";
 const changes = new Map();
 const assets = new Map();
 
-// With GitHub sign-in: when the person's token expires, by this page's
-// clock, or null; and, after a refresh that kept the old token, when to try
-// again.
-let tokenDeadline = null;
-let refreshAgainAt = 0;
-let refreshing;
-const REFRESH_EARLY = 60 * 60 * 1000;
-const noteExpiry = (seconds) => { tokenDeadline = seconds == null ? null : Date.now() + seconds * 1000; };
-
-// Refresh the GitHub token: true when the editor then has a working one. One
-// refresh runs at a time across the editor's tabs, as GitHub's refresh tokens
-// work once.
-function refreshToken() {
-  const refresh = async () => {
-    const response = await fetch("/api/auth/refresh", { method: "POST" });
-    if (!response.ok) return false;
-    noteExpiry((await response.json()).expiresIn);
-    // GitHub could not refresh it, so the old token is kept for now.
-    if (tokenDeadline !== null && tokenDeadline - Date.now() < REFRESH_EARLY) refreshAgainAt = Date.now() + 60 * 1000;
-    return true;
-  };
-  refreshing ??= (navigator.locks ? navigator.locks.request("cfgb-github-refresh", refresh) : refresh())
-    .catch(() => false)
-    .finally(() => { refreshing = undefined; });
-  return refreshing;
-}
-
 // The backend's successful reply to a request, or its error thrown with the
 // reply's status. signIn marks an error that asks the person to sign in to
-// GitHub. A token that has less than an hour left is refreshed first; one
-// that ran out, or that another tab refreshed, is refreshed and the request
-// tried once more.
-async function request(path, body, retry = true) {
-  if (tokenDeadline !== null && tokenDeadline - Date.now() < REFRESH_EARLY && Date.now() >= refreshAgainAt)
-    await refreshToken();
+// GitHub. With GitHub sign-in, a reply names the account it used.
+async function request(path, body) {
   const response = await fetch("/api/" + path, body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : {});
-  if (response.ok) return response;
+  if (response.ok) {
+    const user = response.headers.get("CFGB-GitHub-User");
+    if (user) showUser(user);
+    return response;
+  }
   const reply = await response.json();
-  if (reply.signIn === true && retry && await refreshToken()) return request(path, body, false);
   const error = new Error(reply.error);
   error.status = response.status;
   error.signIn = reply.signIn === true;
@@ -93,9 +65,17 @@ const api = async (path, body) => (await request(path, body)).json();
 // GitHub sign-in, returning to back, a path of the editor.
 const signInURL = (back) => "/api/auth/login?" + new URLSearchParams({ return: back });
 
+// The person's account, which commits and opens pull requests.
+function showUser(login) {
+  $("github-user").textContent = "@" + login;
+  $("github-user").hidden = false;
+}
+
 // Signing in here would leave the page and its edits; the status bar links to
-// a sign-in in another tab, which ends on a page that says so.
+// a sign-in in another tab, which ends on a page that says so. An open
+// dialog, which keeps what it holds, closes so the link can be used.
 function showSignIn() {
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   const note = document.createElement("span");
   note.append("Your GitHub sign-in has ended. Your edits are kept here. ", Object.assign(document.createElement("a"), {
     href: signInURL("/api/auth/done"), target: "_blank", rel: "noopener",
@@ -118,11 +98,7 @@ const sessionPath = () => "session" + draftSearch(draftParam());
 // Load the selected draft. A merged draft's branch can be deleted; then start
 // a new draft from the publication branch instead.
 async function loadSession() {
-  const load = async () => {
-    const loaded = await api(sessionPath());
-    noteExpiry(loaded.expiresIn);
-    return loaded;
-  };
+  const load = () => api(sessionPath());
   try { return { session: await load(), gone: false }; }
   catch (error) {
     if (error.status !== 404 || draftParam() === null) throw error;
@@ -134,9 +110,6 @@ async function loadSession() {
 function showDraft() {
   const fresh = `New draft from ${session.base}`;
   $("branch").textContent = session.branch ?? fresh;
-  // With GitHub sign-in, the person's account commits and opens pull requests.
-  $("github-user").hidden = !session.user;
-  if (session.user) $("github-user").textContent = "@" + session.user;
   $("pull").disabled = !session.branch;
   // A new draft has no pull request yet; never link a previous draft's.
   if (!session.branch) $("pr-link").hidden = true;

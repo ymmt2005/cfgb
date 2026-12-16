@@ -653,6 +653,11 @@ func TestDeployEditorStagesTheEmbeddedEditor(t *testing.T) {
 				t.Errorf("staged %s, which editor.github.auth: %s does not use", name, auth.mode)
 			}
 		}
+		// A deployment without the class would delete everyone's GitHub
+		// sign-ins, so every mode declares it.
+		if want := map[string]string{"type": "durable-object", "storage": "sqlite"}; !maps.Equal(staged.Worker.Exports["GitHubSessions"], want) {
+			t.Errorf("staged exports %v, want GitHubSessions %v", staged.Worker.Exports, want)
+		}
 	}
 }
 
