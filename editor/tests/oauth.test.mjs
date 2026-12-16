@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { GitHubError } from "../src/github.mjs";
 import { editorWorker } from "../src/worker.mjs";
+import { cookieJar } from "./cookies.mjs";
 
 const origin = "https://editor.example.invalid";
 const head = "a".repeat(40);
@@ -13,24 +14,34 @@ const env = {
   CFGB_GITHUB_AUTH: "user", CFGB_CLIENT_ID: "Iv23client", CFGB_CLIENT_SECRET: "client-secret",
   CFGB_REPOSITORY: "example/blog", CFGB_SITE: JSON.stringify(site), ASSETS: { fetch: () => new Response("editor") },
 };
+const HOUR = 60 * 60;
 
-// A Worker in user mode whose GitHub is github: the token endpoint answers
-// with tokens(params), and the repository records the token of each request.
-function harness({ tokens, repoError } = {}) {
+// A Worker in user mode with a fake GitHub. Its token endpoint issues
+// ghu_<n> and ghr_<n>, the first token with firstExpiresIn seconds and the
+// others with GitHub's eight hours, or tokens that do not expire, and it
+// accepts each refresh token once; answer, when given, replaces its reply to
+// a refresh. The repository records the token of each request and fails
+// with repoError.
+function harness({ firstExpiresIn = 8 * HOUR, answer, repoError, expiring = true } = {}) {
   const exchanges = [];
   const used = [];
+  const spent = new Set();
   let issued = 0;
-  const reply = tokens ?? (() => {
+  const tokens = () => {
     issued++;
-    return { access_token: `ghu_${issued}`, expires_in: 28800, refresh_token: `ghr_${issued}`, refresh_token_expires_in: 15897600 };
-  });
+    if (!expiring) return { access_token: `ghu_${issued}`, token_type: "bearer", scope: "" };
+    return {
+      access_token: `ghu_${issued}`, expires_in: issued === 1 ? firstExpiresIn : 8 * HOUR,
+      refresh_token: `ghr_${issued}`, refresh_token_expires_in: 15897600,
+    };
+  };
   const worker = editorWorker({
     async verify(request) {
       const subject = request.headers.get("X-Test-Subject");
       if (!subject) throw new Error("denied");
       return subject;
     },
-    async connect(_, token) {
+    async connect(_, { token }) {
       used.push(token);
       return {
         async head() {
@@ -54,7 +65,12 @@ function harness({ tokens, repoError } = {}) {
         assert.equal(init.headers.Accept, "application/json");
         const params = Object.fromEntries(init.body);
         exchanges.push(params);
-        return Response.json(reply(params));
+        if (params.grant_type === "refresh_token") {
+          if (answer) return answer(params);
+          if (spent.has(params.refresh_token)) return Response.json({ error: "bad_refresh_token" });
+          spent.add(params.refresh_token);
+        }
+        return Response.json(tokens());
       }
       if (url === "https://api.github.com/user") {
         assert.match(init.headers.Authorization, /^Bearer ghu_\d+$/);
@@ -66,23 +82,19 @@ function harness({ tokens, repoError } = {}) {
   // A browser of the Access identity subject, keeping the cookies the
   // Worker sets.
   function browser(subject = "writer") {
-    const jar = new Map();
+    const cookies = cookieJar();
     const send = async (path, init = {}) => {
-      const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+      const header = cookies.header();
       const response = await worker.fetch(new Request(origin + path, {
-        ...init, headers: { "X-Test-Subject": subject, Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...init.headers },
+        ...init, headers: { "X-Test-Subject": subject, Origin: origin, ...(header ? { Cookie: header } : {}), ...init.headers },
       }), env);
-      for (const line of response.headers.getSetCookie()) {
-        const [pair, ...attributes] = line.split("; ");
-        const [name, value] = pair.split("=");
-        assert.ok(attributes.includes("Secure") && attributes.includes("HttpOnly") && attributes.includes("Path=/") &&
-          attributes.includes("SameSite=Lax"), line);
-        if (attributes.includes("Max-Age=0")) jar.delete(name);
-        else jar.set(name, value);
+      for (const line of cookies.keep(response)) {
+        const attributes = line.split("; ");
+        assert.ok(["Secure", "HttpOnly", "Path=/", "SameSite=Lax"].every((item) => attributes.includes(item)), line);
       }
       return response;
     };
-    return { send, jar };
+    return { send, jar: cookies.jar, refresh: () => send("/api/auth/refresh", { method: "POST" }) };
   }
   // Sign in through GitHub as browser b, returning the callback's response.
   async function signIn(b, back = "/") {
@@ -94,11 +106,16 @@ function harness({ tokens, repoError } = {}) {
   return { worker, browser, signIn, exchanges, used };
 }
 
+const assetPath = "/api/asset?" + new URLSearchParams({ head, path: image });
+const filePath = "/api/file?" + new URLSearchParams({ head, path: article });
+
 test("installation mode has no GitHub sign-in", async () => {
   const { worker } = harness();
   const installation = { ...env, CFGB_GITHUB_AUTH: "installation" };
-  const response = await worker.fetch(new Request(origin + "/api/auth/login", { headers: { "X-Test-Subject": "writer" } }), installation);
-  assert.equal(response.status, 404);
+  for (const [path, method] of [["/api/auth/login", "GET"], ["/api/auth/refresh", "POST"]]) {
+    const response = await worker.fetch(new Request(origin + path, { method, headers: { "X-Test-Subject": "writer", Origin: origin } }), installation);
+    assert.equal(response.status, 404);
+  }
 });
 
 test("GitHub sign-in sends the browser to GitHub with state and PKCE, and returns signed in", async () => {
@@ -108,6 +125,7 @@ test("GitHub sign-in sends the browser to GitHub with state and PKCE, and return
   const anonymous = await b.send("/api/session");
   assert.equal(anonymous.status, 401);
   assert.deepEqual(await anonymous.json(), { error: "Sign in to GitHub to continue.", signIn: true });
+  assert.equal((await b.refresh()).status, 401);
   assert.deepEqual(used, []);
 
   const start = await b.send("/api/auth/login?" + new URLSearchParams({ return: "/?draft=edit/20260101-000000-guide" }));
@@ -135,10 +153,13 @@ test("GitHub sign-in sends the browser to GitHub with state and PKCE, and return
   assert.ok(!b.jar.has("__Host-cfgb-sign-in"));
   assert.ok(b.jar.has("__Host-cfgb-github"));
 
-  // The session uses the person's token and names their account.
+  // The session uses the person's token, names their account and says how
+  // long the token lasts.
   const session = await b.send("/api/session");
   assert.equal(session.status, 200);
-  assert.equal((await session.json()).user, "octocat");
+  const body = await session.json();
+  assert.equal(body.user, "octocat");
+  assert.ok(body.expiresIn > 8 * HOUR - 5 && body.expiresIn <= 8 * HOUR, body.expiresIn);
   assert.deepEqual(used, ["ghu_1"]);
   // A used sign-in cannot be finished again.
   assert.equal((await b.send("/api/auth/callback?code=code-1&state=" + target.searchParams.get("state"))).status, 400);
@@ -146,8 +167,10 @@ test("GitHub sign-in sends the browser to GitHub with state and PKCE, and return
 
 test("GitHub sign-in returns only to the editor's own pages", async () => {
   const { browser, signIn } = harness();
-  for (const back of ["https://elsewhere.invalid/", "//elsewhere.invalid/x", "relative"])
-    assert.equal((await signIn(browser(), back)).headers.get("Location"), "/");
+  for (const back of ["https://elsewhere.invalid/", "//elsewhere.invalid/x", "relative",
+    "/.//elsewhere.invalid/x", "/..//elsewhere.invalid/x", "/%2e//elsewhere.invalid/x", "/./\\elsewhere.invalid/x"])
+    assert.equal((await signIn(browser(), back)).headers.get("Location"), "/", back);
+  assert.equal((await signIn(browser(), "/a/../?draft=x")).headers.get("Location"), "/?draft=x");
 });
 
 test("a session belongs to the Access identity that signed in", async () => {
@@ -157,6 +180,7 @@ test("a session belongs to the Access identity that signed in", async () => {
   const other = browser("other");
   for (const [name, value] of writer.jar) other.jar.set(name, value);
   assert.equal((await other.send("/api/session")).status, 401);
+  assert.equal((await other.refresh()).status, 401);
   // An altered cookie is no session either.
   const value = writer.jar.get("__Host-cfgb-github");
   writer.jar.set("__Host-cfgb-github", value.slice(0, -2) + (value.endsWith("AA") ? "BB" : "AA"));
@@ -175,82 +199,100 @@ test("a sign-in started by one Access identity cannot be finished by another", a
   assert.deepEqual(exchanges, []);
 });
 
-test("requests sent one at a time refresh a token early; image loads use it as it is", async () => {
-  let issued = 0;
-  const { browser, signIn, exchanges, used } = harness({
-    tokens() {
-      issued++;
-      // The first token expires within the hour that requests refresh early.
-      return { access_token: `ghu_${issued}`, expires_in: issued === 1 ? 1800 : 28800, refresh_token: `ghr_${issued}`, refresh_token_expires_in: 15897600 };
-    },
-  });
+test("requests never refresh the token, so requests in flight together all use it", async () => {
+  const { browser, signIn, exchanges, used } = harness({ firstExpiresIn: HOUR / 2 });
   const b = browser();
   await signIn(b);
-  const asset = await b.send("/api/asset?" + new URLSearchParams({ head, path: image }));
-  assert.equal(asset.status, 200);
-  assert.deepEqual(used, ["ghu_1"]);
+  const replies = await Promise.all([filePath, filePath, filePath, assetPath].map((path) => b.send(path)));
+  assert.deepEqual(replies.map(({ status }) => status), [200, 200, 200, 200]);
+  assert.deepEqual(used, ["ghu_1", "ghu_1", "ghu_1", "ghu_1"]);
   assert.equal(exchanges.length, 1);
-
-  const session = await b.send("/api/session");
-  assert.equal(session.status, 200);
-  assert.equal((await session.json()).user, "octocat");
-  assert.deepEqual(used, ["ghu_1", "ghu_2"]);
-  assert.deepEqual(exchanges[1], { client_id: "Iv23client", client_secret: "client-secret", grant_type: "refresh_token", refresh_token: "ghr_1" });
-  // The refreshed token stays in the cookie.
-  await b.send("/api/session");
-  assert.deepEqual(used, ["ghu_1", "ghu_2", "ghu_2"]);
-  assert.equal(exchanges.length, 2);
 });
 
-test("an expired token needs a sign-in for image loads and a refresh for other requests", async () => {
-  let issued = 0;
-  const { browser, signIn, used } = harness({
-    tokens() {
-      issued++;
-      return issued === 1
-        ? { access_token: "ghu_1", expires_in: 0, refresh_token: "ghr_1", refresh_token_expires_in: 15897600 }
-        : { error: "bad_refresh_token" };
-    },
-  });
+test("the editor's refresh renews a token within the hour, and keeps a longer one", async () => {
+  const later = harness({ firstExpiresIn: 2 * HOUR });
+  const b = later.browser();
+  await later.signIn(b);
+  const early = await b.refresh();
+  assert.equal(early.status, 200);
+  assert.ok((await early.json()).expiresIn > HOUR);
+  assert.equal(early.headers.get("Set-Cookie"), null);
+  assert.equal(later.exchanges.length, 1);
+
+  const soon = harness({ firstExpiresIn: HOUR / 2 });
+  const c = soon.browser();
+  await soon.signIn(c);
+  const refreshed = await c.refresh();
+  assert.equal(refreshed.status, 200);
+  assert.ok((await refreshed.json()).expiresIn > 7 * HOUR);
+  assert.deepEqual(soon.exchanges[1], { client_id: "Iv23client", client_secret: "client-secret", grant_type: "refresh_token", refresh_token: "ghr_1" });
+  assert.equal((await c.send("/api/session")).status, 200);
+  assert.deepEqual(soon.used, ["ghu_2"]);
+  // Another tab that asks next finds the new token and leaves it.
+  assert.equal((await c.refresh()).status, 200);
+  assert.equal(soon.exchanges.length, 2);
+});
+
+test("an expired token needs a refresh, which renews it", async () => {
+  const { browser, signIn, used } = harness({ firstExpiresIn: 0 });
   const b = browser();
   await signIn(b);
-  assert.equal((await b.send("/api/asset?" + new URLSearchParams({ head, path: image }))).status, 401);
-  const session = await b.send("/api/session");
-  assert.equal(session.status, 401);
-  assert.equal((await session.json()).signIn, true);
-  assert.deepEqual(used, []);
+  assert.equal((await b.send(assetPath)).status, 401);
+  assert.equal((await b.send("/api/session")).status, 401);
+  assert.equal((await b.refresh()).status, 200);
+  assert.equal((await b.send("/api/session")).status, 200);
+  assert.deepEqual(used, ["ghu_2"]);
+});
+
+test("a refresh token that GitHub refuses asks to sign in", async () => {
+  const { browser, signIn } = harness({ firstExpiresIn: HOUR / 2, answer: () => Response.json({ error: "bad_refresh_token" }) });
+  const b = browser();
+  await signIn(b);
+  const refused = await b.refresh();
+  assert.equal(refused.status, 401);
+  assert.equal((await refused.json()).signIn, true);
+});
+
+test("a refresh that fails keeps a token that still works, and fails for one that does not", async () => {
+  for (const answer of [() => new Response("unavailable", { status: 503 }), () => Response.json({ error: "unsupported_grant_type" })]) {
+    const working = harness({ firstExpiresIn: HOUR / 2, answer });
+    const b = working.browser();
+    await working.signIn(b);
+    const kept = await b.refresh();
+    assert.equal(kept.status, 200);
+    assert.ok((await kept.json()).expiresIn <= HOUR / 2);
+    assert.equal(kept.headers.get("Set-Cookie"), null);
+    assert.equal((await b.send("/api/session")).status, 200);
+    assert.deepEqual(working.used, ["ghu_1"]);
+
+    const expired = harness({ firstExpiresIn: 0, answer });
+    const c = expired.browser();
+    await expired.signIn(c);
+    assert.equal((await c.refresh()).status, 502);
+  }
 });
 
 test("a token that does not expire is used without refreshing", async () => {
-  const { browser, signIn, exchanges, used } = harness({ tokens: () => ({ access_token: "ghu_1", token_type: "bearer", scope: "" }) });
+  const { browser, signIn, exchanges, used } = harness({ expiring: false });
   const b = browser();
   await signIn(b);
-  assert.equal((await b.send("/api/session")).status, 200);
+  const session = await b.send("/api/session");
+  assert.equal(session.status, 200);
+  assert.equal((await session.json()).expiresIn, null);
+  const refreshed = await b.refresh();
+  assert.deepEqual(await refreshed.json(), { expiresIn: null });
   assert.deepEqual(used, ["ghu_1"]);
   assert.equal(exchanges.length, 1);
 });
 
-test("a refreshed token's cookie comes with an error reply, and a refused token asks to sign in", async () => {
-  let issued = 0;
-  const tokens = () => {
-    issued++;
-    return { access_token: `ghu_${issued}`, expires_in: issued === 1 ? 1800 : 28800, refresh_token: `ghr_${issued}`, refresh_token_expires_in: 15897600 };
-  };
-  const failing = harness({ tokens, repoError: new GitHubError(503, "GET") });
-  const b = failing.browser();
-  await failing.signIn(b);
-  const before = b.jar.get("__Host-cfgb-github");
-  const response = await b.send("/api/session");
-  assert.equal(response.status, 502);
-  assert.notEqual(b.jar.get("__Host-cfgb-github"), before);
-
-  issued = 0;
-  const revoked = harness({ tokens, repoError: new GitHubError(401, "GET") });
-  const c = revoked.browser();
-  await revoked.signIn(c);
-  const refused = await c.send("/api/session");
+test("a token that GitHub refuses asks to sign in, and the refresh needs this editor's origin", async () => {
+  const { browser, signIn } = harness({ repoError: new GitHubError(401, "GET") });
+  const b = browser();
+  await signIn(b);
+  const refused = await b.send("/api/session");
   assert.equal(refused.status, 401);
   assert.equal((await refused.json()).signIn, true);
+  assert.equal((await b.send("/api/auth/refresh", { method: "POST", headers: { Origin: "https://elsewhere.invalid" } })).status, 403);
 });
 
 test("a cancelled sign-in says so, and the page after a sign-in in another tab names the account", async () => {

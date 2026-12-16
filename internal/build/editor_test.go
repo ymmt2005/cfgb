@@ -20,6 +20,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ymmt2005/cfgb/internal/config"
 	"github.com/ymmt2005/cfgb/internal/editorbuild"
 	"github.com/ymmt2005/cfgb/internal/version"
 )
@@ -216,8 +217,9 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 	return DeployEditorOptions{Dir: repo}, h, client, tools
 }
 
-// deployedAs is the Worker's settings after a deployment of this CFGB.
-func deployedAs(t *testing.T, opts DeployEditorOptions, secret bool) []workerBinding {
+// settingsOf returns the configuration in opts.Dir with the editor
+// Worker's settings and GitHub authentication from it.
+func settingsOf(t *testing.T, opts DeployEditorOptions) (*config.File, []editorSetting, editorAuth) {
 	t.Helper()
 	cfg, err := LoadConfig(opts.Dir, "")
 	if err != nil {
@@ -227,6 +229,13 @@ func deployedAs(t *testing.T, opts DeployEditorOptions, secret bool) []workerBin
 	if err != nil {
 		t.Fatal(err)
 	}
+	return cfg, wanted, auth
+}
+
+// deployedAs is the Worker's settings after a deployment of this CFGB.
+func deployedAs(t *testing.T, opts DeployEditorOptions, secret bool) []workerBinding {
+	t.Helper()
+	_, wanted, auth := settingsOf(t, opts)
 	var bindings []workerBinding
 	for _, setting := range wanted {
 		bindings = append(bindings, workerBinding{Name: setting.name, Type: "plain_text", Text: setting.value})
@@ -568,20 +577,13 @@ func TestDeployEditorSetsEveryEditorSetting(t *testing.T) {
 	}
 	for _, config := range []string{editorConfig, userEditorConfig} {
 		opts, _, _, _ := editorFixture(t, config)
-		cfg, err := LoadConfig(opts.Dir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, auth, err := editorSettings(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		_, _, auth := settingsOf(t, opts)
 		set := map[string]bool{}
 		for _, binding := range deployedAs(t, opts, false) {
 			set[binding.Name] = true
 		}
 		for _, match := range declared {
-			if !set[match[1]] && !slices.Contains(auth.unused, match[1]) {
+			if !set[match[1]] && !slices.Contains(auth.unused(), match[1]) {
 				t.Errorf("%s: deploy-editor neither sets nor leaves out %s", auth.mode, match[1])
 			}
 		}
@@ -627,14 +629,7 @@ func TestDeployEditorStagesTheEmbeddedEditor(t *testing.T) {
 	}
 	for _, config := range []string{editorConfig, userEditorConfig} {
 		opts, _, _, _ := editorFixture(t, config)
-		cfg, err := LoadConfig(opts.Dir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		wanted, auth, err := editorSettings(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		cfg, wanted, auth := settingsOf(t, opts)
 		upload := t.TempDir()
 		if err := writeEditorOutput(archive, upload, cfg, "test-account", wanted, auth); err != nil {
 			t.Fatal(err)
@@ -653,7 +648,7 @@ func TestDeployEditorStagesTheEmbeddedEditor(t *testing.T) {
 				t.Errorf("%s = %q, want %q", setting.name, staged.Worker.Env[setting.name]["value"], setting.value)
 			}
 		}
-		for _, name := range auth.unused {
+		for _, name := range auth.unused() {
 			if _, ok := staged.Worker.Env[name]; ok {
 				t.Errorf("staged %s, which editor.github.auth: %s does not use", name, auth.mode)
 			}
@@ -734,8 +729,8 @@ func TestDeployEditorFindsTheAccount(t *testing.T) {
 	}
 }
 
-// writeClientSecret stands for a file of the client secret that GitHub
-// shows, ending with a newline.
+// writeClientSecret stands for a file holding text, such as the client
+// secret that GitHub shows.
 func writeClientSecret(t *testing.T, opts *DeployEditorOptions, text string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(opts.Dir, "client-secret"), []byte(text), 0o600); err != nil {
@@ -807,28 +802,59 @@ func TestDeployEditorGitHubAuthFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name, config string
 		setup        func(t *testing.T, opts *DeployEditorOptions)
-		code         int
 		want         string
 	}{
-		{"private key with sign-in", userEditorConfig, writeKey, 2, "--private-key is for editor.github.auth: installation"},
+		{"private key with sign-in", userEditorConfig, writeKey, "--private-key is for editor.github.auth: installation"},
 		{"client secret with installation", editorConfig, func(t *testing.T, opts *DeployEditorOptions) {
 			writeClientSecret(t, opts, "secret")
-		}, 2, "--client-secret is for editor.github.auth: user"},
+		}, "--client-secret is for editor.github.auth: user"},
 		{"empty client secret", userEditorConfig, func(t *testing.T, opts *DeployEditorOptions) {
 			writeClientSecret(t, opts, "\n")
-		}, 2, "is empty"},
-		{"missing client ID", strings.Replace(userEditorConfig, "    clientId: Iv23client\n", "", 1), nil, 2, "editor.github.clientId"},
-		{"unknown authentication", strings.Replace(userEditorConfig, "auth: user", "auth: oauth", 1), nil, 2, `editor.github.auth is "oauth"`},
+		}, "is empty"},
+		{"missing client ID", strings.Replace(userEditorConfig, "    clientId: Iv23client\n", "", 1), nil, "editor.github.clientId"},
+		{"unknown authentication", strings.Replace(userEditorConfig, "auth: user", "auth: oauth", 1), nil, `editor.github.auth is "oauth"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts, h, client, tools := editorFixture(t, tc.config)
 			if tc.setup != nil {
 				tc.setup(t, &opts)
 			}
-			exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), tc.code, tc.want)
+			exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, tc.want)
 			if len(h.runs) != 0 {
 				t.Fatalf("deployed: %v", h.runs)
 			}
 		})
 	}
+}
+
+// A client secret replaces the secret even when the editor is up to date.
+func TestDeployEditorReplacesTheClientSecret(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, userEditorConfig)
+	h.bindings = deployedAs(t, opts, true)
+	h.hosts = []string{"edit.example.invalid"}
+	writeClientSecret(t, &opts, "new-secret\n")
+	h.deploy = deployed(t, opts, true)
+	var out bytes.Buffer
+	opts.Stdout = &out
+	if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.runs) != 1 || !strings.Contains(out.String(), "as --client-secret was given") {
+		t.Fatalf("runs = %v, output = %q", h.runs, out.String())
+	}
+	if want := map[string]string{clientSecret: "new-secret", "mode": "-rw-------"}; !maps.Equal(h.secrets, want) {
+		t.Fatalf("cf read secrets %q, want %q", h.secrets, want)
+	}
+	h.cleanedUp(t)
+}
+
+func TestDeployEditorReportsADeploymentThatLostTheClientSecret(t *testing.T) {
+	opts, h, client, tools := editorFixture(t, userEditorConfig)
+	h.bindings = []workerBinding{{Name: clientSecret, Type: "secret_text"}}
+	h.deploy = deployed(t, opts, false)
+	exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "has no CFGB_CLIENT_SECRET; deploy again with --client-secret FILE")
+	if len(h.runs) != 1 {
+		t.Fatalf("runs = %v", h.runs)
+	}
+	h.cleanedUp(t)
 }

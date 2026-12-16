@@ -3,7 +3,7 @@ import { connectRepository, GitHubError } from "./github.mjs";
 import { assetResponse, contentPath, readText } from "./content.mjs";
 import { cachedFacts, linkcardFile, siteIndex, siteSettings } from "./site-index.mjs";
 import { aidOf, AI_REPLIES, STREAM_HEADERS } from "./ai.mjs";
-import { CALLBACK, DONE, finishSignIn, signedIn, startSignIn, userMode, userToken } from "./oauth.mjs";
+import { CALLBACK, DONE, finishSignIn, LOGIN, REFRESH, refreshSession, signedIn, startSignIn, userMode, userToken } from "./oauth.mjs";
 
 const keySets = new Map();
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -65,7 +65,7 @@ function reply(value, status = 200) {
 const facts = new Map();
 const FACTS = 20000;
 
-// send is the fetch for GitHub's sign-in.
+// send is the fetch for GitHub's sign-in and token refresh.
 export function editorWorker({ verify = authenticate, connect = connectRepository, send = fetch } = {}) {
   return {
     async fetch(request, env) {
@@ -88,11 +88,18 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       if (request.method === "POST" && request.headers.get("Origin") !== url.origin)
         return reply({ error: "Requests must come from this editor." }, 403);
       if (url.pathname.startsWith("/api/auth/")) {
-        if (!userMode(env) || request.method !== "GET") return reply({ error: "Not found." }, 404);
+        if (!userMode(env)) return reply({ error: "Not found." }, 404);
         try {
-          if (url.pathname === "/api/auth/login") return await startSignIn(url, env, subject);
-          if (url.pathname === CALLBACK) return await finishSignIn(request, url, env, subject, send);
-          if (url.pathname === DONE) return await signedIn(request, env, subject);
+          if (request.method === "POST" && url.pathname === REFRESH) {
+            const refreshed = await refreshSession(request, env, subject, send);
+            if (!refreshed) return signInReply();
+            const response = reply({ expiresIn: refreshed.expiresIn });
+            if (refreshed.cookie) response.headers.append("Set-Cookie", refreshed.cookie);
+            return response;
+          }
+          if (request.method === "GET" && url.pathname === LOGIN) return await startSignIn(url, env, subject);
+          if (request.method === "GET" && url.pathname === CALLBACK) return await finishSignIn(request, url, env, subject, send);
+          if (request.method === "GET" && url.pathname === DONE) return await signedIn(request, env, subject);
         } catch (error) {
           console.error(error.message);
           return reply({ error: "GitHub sign-in failed." }, 502);
@@ -112,18 +119,13 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
           return stream ? new Response(stream, { headers: STREAM_HEADERS }) : reply(body, status);
         }
         // In user mode, each person reaches the repository with their own
-        // token. A refreshed token's cookie goes with the reply, even an
-        // error one, as the old token no longer works.
+        // token, which the editor refreshes by itself.
         let auth = {};
         if (userMode(env)) {
-          auth = await userToken(request, env, subject, { refresh: url.pathname !== "/api/asset", send });
+          auth = await userToken(request, env, subject);
           if (!auth) return signInReply();
         }
-        let response;
-        try { response = await repositoryReply(request, url, env, site, base, await connect(env, auth.token), auth.login); }
-        catch (error) { response = errorReply(error, env); }
-        if (auth.cookie) response.headers.append("Set-Cookie", auth.cookie);
-        return response;
+        return await repositoryReply(request, url, env, site, base, await connect(env, { token: auth.token }), auth);
       } catch (error) {
         return errorReply(error, env);
       }
@@ -144,9 +146,10 @@ function errorReply(error, env) {
   return reply({ error: "The editor could not complete the repository operation." }, 502);
 }
 
-// The reply to a request that reads or changes the repository. user is the
-// signed-in person's GitHub login in user mode.
-async function repositoryReply(request, url, env, site, base, repo, user) {
+// The reply to a request that reads or changes the repository. In user mode,
+// person has the signed-in person's GitHub login and the seconds their token
+// has left.
+async function repositoryReply(request, url, env, site, base, repo, person) {
   if (request.method === "GET" && url.pathname === "/api/session") {
     // Without a draft, start from the publication branch. The first save
     // creates the draft branch.
@@ -170,7 +173,8 @@ async function repositoryReply(request, url, env, site, base, repo, user) {
       cachedFacts(site, facts, FACTS, (path) => tree.get(path).sha, repo.texts));
     const files = pages.concat(topicsEntry(tree, site));
     const drafts = (await repo.branches(draftPrefix)).filter((name) => isDraft(name, base)).sort().reverse();
-    return reply({ index, base, branch, head, files, drafts, ai: Boolean(env.AI), ...(user ? { user } : {}) });
+    return reply({ index, base, branch, head, files, drafts, ai: Boolean(env.AI),
+      ...(person.login ? { user: person.login, expiresIn: person.expiresIn } : {}) });
   }
   if (request.method === "GET" && ["/api/file", "/api/asset"].includes(url.pathname)) {
     const path = url.searchParams.get("path");

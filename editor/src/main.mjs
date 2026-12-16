@@ -42,24 +42,70 @@ const isLocal = () => session?.mode === "local";
 const changes = new Map();
 const assets = new Map();
 
+// With GitHub sign-in: when the person's token expires, by this page's
+// clock, or null; and, after a refresh that kept the old token, when to try
+// again.
+let tokenDeadline = null;
+let refreshAgainAt = 0;
+let refreshing;
+const REFRESH_EARLY = 60 * 60 * 1000;
+const noteExpiry = (seconds) => { tokenDeadline = seconds == null ? null : Date.now() + seconds * 1000; };
+
+// Refresh the GitHub token: true when the editor then has a working one. One
+// refresh runs at a time across the editor's tabs, as GitHub's refresh tokens
+// work once.
+function refreshToken() {
+  const refresh = async () => {
+    const response = await fetch("/api/auth/refresh", { method: "POST" });
+    if (!response.ok) return false;
+    noteExpiry((await response.json()).expiresIn);
+    // GitHub could not refresh it, so the old token is kept for now.
+    if (tokenDeadline !== null && tokenDeadline - Date.now() < REFRESH_EARLY) refreshAgainAt = Date.now() + 60 * 1000;
+    return true;
+  };
+  refreshing ??= (navigator.locks ? navigator.locks.request("cfgb-github-refresh", refresh) : refresh())
+    .catch(() => false)
+    .finally(() => { refreshing = undefined; });
+  return refreshing;
+}
+
 // The backend's successful reply to a request, or its error thrown with the
 // reply's status. signIn marks an error that asks the person to sign in to
-// GitHub.
-async function request(path, body) {
+// GitHub. A token that has less than an hour left is refreshed first; one
+// that ran out, or that another tab refreshed, is refreshed and the request
+// tried once more.
+async function request(path, body, retry = true) {
+  if (tokenDeadline !== null && tokenDeadline - Date.now() < REFRESH_EARLY && Date.now() >= refreshAgainAt)
+    await refreshToken();
   const response = await fetch("/api/" + path, body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : {});
   if (response.ok) return response;
   const reply = await response.json();
+  if (reply.signIn === true && retry && await refreshToken()) return request(path, body, false);
   const error = new Error(reply.error);
   error.status = response.status;
   error.signIn = reply.signIn === true;
   throw error;
 }
+const api = async (path, body) => (await request(path, body)).json();
 
 // GitHub sign-in, returning to back, a path of the editor.
 const signInURL = (back) => "/api/auth/login?" + new URLSearchParams({ return: back });
-const api = async (path, body) => (await request(path, body)).json();
+
+// Signing in here would leave the page and its edits; the status bar links to
+// a sign-in in another tab, which ends on a page that says so.
+function showSignIn() {
+  const note = document.createElement("span");
+  note.append("Your GitHub sign-in has ended. Your edits are kept here. ", Object.assign(document.createElement("a"), {
+    href: signInURL("/api/auth/done"), target: "_blank", rel: "noopener",
+    textContent: "Sign in to GitHub in a new tab, then try again.",
+  }));
+  $("status").replaceChildren(note);
+}
+
+// Report a failure in the status bar.
+const report = (error) => error.signIn ? showSignIn() : status(error.message);
 
 function status(message) { $("status").textContent = message; }
 
@@ -72,11 +118,16 @@ const sessionPath = () => "session" + draftSearch(draftParam());
 // Load the selected draft. A merged draft's branch can be deleted; then start
 // a new draft from the publication branch instead.
 async function loadSession() {
-  try { return { session: await api(sessionPath()), gone: false }; }
+  const load = async () => {
+    const loaded = await api(sessionPath());
+    noteExpiry(loaded.expiresIn);
+    return loaded;
+  };
+  try { return { session: await load(), gone: false }; }
   catch (error) {
     if (error.status !== 404 || draftParam() === null) throw error;
     window.history.replaceState(null, "", location.pathname);
-    return { session: await api(sessionPath()), gone: true };
+    return { session: await load(), gone: true };
   }
 }
 
@@ -117,16 +168,7 @@ async function run(action, { message = "Working…", control } = {}) {
       $("diff-dialog").close();
       $("reload").hidden = false;
     }
-    if (error.signIn) {
-      // Signing in here would leave the page and its edits; sign in in
-      // another tab, which ends on a page that says so.
-      const note = document.createElement("span");
-      note.append("Your GitHub sign-in has ended. Your edits are kept here. ", Object.assign(document.createElement("a"), {
-        href: signInURL("/api/auth/done"), target: "_blank", rel: "noopener",
-        textContent: "Sign in to GitHub in a new tab, then try again.",
-      }));
-      $("status").replaceChildren(note);
-    } else status(error.message);
+    report(error);
   }
   finally {
     clearTimeout(indicator);
@@ -592,17 +634,21 @@ async function drawTopics() {
   // the article unopened.
   let names = null;
   let failure = "";
+  let signIn = false;
   try {
     const base = await topicsBase();
     names = base === null ? null : readTopics(base);
   } catch (error) {
     failure = ` (${error.message})`;
+    signIn = error.signIn;
+    if (signIn) showSignIn();
   }
   for (const [id, value] of names ? newTopics : []) if (!names.has(id)) names.set(id, value);
   const ids = articleTopics($("yaml").value);
   $("topic-add").disabled = $("topic-pick").disabled = ids === null || names === null;
   $("topic-new").disabled = ids === null || names === null;
-  $("topic-note").textContent = names === null ? `The editor cannot change the topics file${failure}; edit it in the repository.`
+  $("topic-note").textContent = signIn ? "Sign in to GitHub to change the topics."
+    : names === null ? `The editor cannot change the topics file${failure}; edit it in the repository.`
     : ids === null ? EDIT_TOPICS_YAML : "";
   const label = (id) => names?.get(id)?.[locale] || id;
   $("topic-list").replaceChildren(...(ids ?? []).map((id) => {
@@ -669,7 +715,7 @@ function schedulePreview(delay = 400) {
 }
 
 function refreshPreview() {
-  sendPreview().catch((error) => status(error.message));
+  sendPreview().catch(report);
 }
 
 async function sendPreview() {
@@ -1056,7 +1102,7 @@ function openFind(selected = "") {
 $("filter").oninput = drawPages;
 $("yaml").addEventListener("input", () => {
   drawFields();
-  drawTopics().catch((error) => status(error.message));
+  drawTopics().catch(report);
 });
 $("fields").onsubmit = (event) => event.preventDefault();
 // A field emptied while typing keeps its entry, so retyping a value keeps the

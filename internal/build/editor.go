@@ -62,20 +62,57 @@ const (
 	clientSecret = "CFGB_CLIENT_SECRET"
 )
 
-// editorAuth is how the editor's Worker reaches GitHub, as
-// editor.github.auth chooses: the Worker secret it needs, the flag and file
-// that give it, and the settings of the other way that its deployment leaves
-// out.
+// editorAuth is one way for the editor's Worker to reach GitHub, as
+// editor.github.auth chooses: the cfgb.yaml settings it needs and the Worker
+// settings they become, the Worker secret, and the flag and file that give
+// the secret. trim trims a secret that is copied as text.
 type editorAuth struct {
-	mode, secret, flag, what string
-	unused                   []string
+	mode               string
+	settings           []editorAuthSetting
+	secret, flag, what string
+	file               func(DeployEditorOptions) string
+	trim               bool
 }
 
-var editorAuths = map[string]editorAuth{
-	"installation": {mode: "installation", secret: appKeySecret, flag: "--private-key", what: "the GitHub App's private key",
-		unused: []string{"CFGB_CLIENT_ID", clientSecret}},
-	"user": {mode: "user", secret: clientSecret, flag: "--client-secret", what: "a file with the GitHub App's client secret",
-		unused: []string{"CFGB_APP_ID", "CFGB_INSTALLATION_ID", appKeySecret}},
+// editorAuthSetting is a cfgb.yaml setting of an editorAuth, the Worker
+// setting it becomes, and its value.
+type editorAuthSetting struct {
+	field, binding string
+	value          func(*config.File) string
+}
+
+var editorAuths = []editorAuth{
+	{
+		mode: "installation", secret: appKeySecret, flag: "--private-key", what: "the GitHub App's private key",
+		file: func(opts DeployEditorOptions) string { return opts.PrivateKey },
+		settings: []editorAuthSetting{
+			{"editor.github.appId", "CFGB_APP_ID", func(cfg *config.File) string { return cfg.Editor.GitHub.AppID }},
+			{"editor.github.installationId", "CFGB_INSTALLATION_ID", func(cfg *config.File) string { return cfg.Editor.GitHub.InstallationID }},
+		},
+	},
+	{
+		mode: "user", secret: clientSecret, flag: "--client-secret", what: "a file with the GitHub App's client secret", trim: true,
+		file: func(opts DeployEditorOptions) string { return opts.ClientSecret },
+		settings: []editorAuthSetting{
+			{"editor.github.clientId", "CFGB_CLIENT_ID", func(cfg *config.File) string { return cfg.Editor.GitHub.ClientID }},
+		},
+	},
+}
+
+// unused returns the Worker settings and secrets of the other ways, which a
+// deployment of auth leaves out.
+func (auth editorAuth) unused() []string {
+	var names []string
+	for _, other := range editorAuths {
+		if other.mode == auth.mode {
+			continue
+		}
+		for _, setting := range other.settings {
+			names = append(names, setting.binding)
+		}
+		names = append(names, other.secret)
+	}
+	return names
 }
 
 // DeployEditor deploys this CFGB's browser editor to Cloudflare, unless the
@@ -105,13 +142,13 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 	if err != nil {
 		return err
 	}
-	keyFile, otherFile, other := opts.PrivateKey, opts.ClientSecret, editorAuths["user"]
-	if auth.mode == "user" {
-		keyFile, otherFile, other = opts.ClientSecret, opts.PrivateKey, editorAuths["installation"]
+	// The other way's secret has no place on this Worker.
+	for _, other := range editorAuths {
+		if other.mode != auth.mode && other.file(opts) != "" {
+			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: %s is for editor.github.auth: %s; with %s, pass %s FILE", other.flag, other.mode, auth.mode, auth.flag)}
+		}
 	}
-	if otherFile != "" {
-		return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: %s is for editor.github.auth: %s; with %s, pass %s FILE", other.flag, other.mode, auth.mode, auth.flag)}
-	}
+	keyFile := auth.file(opts)
 	if archive == nil {
 		return &ExitError{Code: 2, Err: fmt.Errorf("E_TOOLCHAIN: this cfgb was built without the editor; use a release binary or image")}
 	}
@@ -174,8 +211,8 @@ func deployEditor(opts DeployEditorOptions, archive []byte, client *previewClien
 			return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: read %s: %w", auth.what, err)}
 		}
 		// GitHub shows the client secret to copy; a file of it may end
-		// with a newline.
-		if auth.mode == "user" {
+		// with a newline. An empty one cannot sign anyone in.
+		if auth.trim {
 			key = bytes.TrimSpace(key)
 			if len(key) == 0 {
 				return &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_SECRET: %s is empty", keyFile)}
@@ -298,21 +335,20 @@ func progress(w io.Writer, format string, args ...any) error {
 // missing editor setting.
 func editorSettings(cfg *config.File) ([]editorSetting, editorAuth, error) {
 	editor := cfg.Editor
-	auth, ok := editorAuths[editor.GitHub.Auth]
-	if !ok {
-		return nil, auth, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: editor.github.auth is %q; use installation or user", editor.GitHub.Auth)}
+	i := slices.IndexFunc(editorAuths, func(auth editorAuth) bool { return auth.mode == editor.GitHub.Auth })
+	if i < 0 {
+		return nil, editorAuth{}, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: editor.github.auth is %q; use installation or user", editor.GitHub.Auth)}
 	}
-	fields := []editorSetting{
+	auth := editorAuths[i]
+	fields := []struct{ name, value string }{
 		{"editor.hostname", editor.Hostname},
 		{"editor.workerName", editor.WorkerName},
 		{"editor.access.issuer", editor.Access.Issuer},
 		{"editor.access.audience", editor.Access.Audience},
 		{"editor.github.repository", editor.GitHub.Repository},
 	}
-	if auth.mode == "user" {
-		fields = append(fields, editorSetting{"editor.github.clientId", editor.GitHub.ClientID})
-	} else {
-		fields = append(fields, editorSetting{"editor.github.appId", editor.GitHub.AppID}, editorSetting{"editor.github.installationId", editor.GitHub.InstallationID})
+	for _, setting := range auth.settings {
+		fields = append(fields, struct{ name, value string }{setting.field, setting.value(cfg)})
 	}
 	for _, field := range fields {
 		if field.value == "" {
@@ -338,10 +374,8 @@ func editorSettings(cfg *config.File) ([]editorSetting, editorAuth, error) {
 		{"CFGB_BASE_BRANCH", cfg.Deploy.ProductionBranch},
 		{"CFGB_GITHUB_AUTH", auth.mode},
 	}
-	if auth.mode == "user" {
-		settings = append(settings, editorSetting{"CFGB_CLIENT_ID", editor.GitHub.ClientID})
-	} else {
-		settings = append(settings, editorSetting{"CFGB_APP_ID", editor.GitHub.AppID}, editorSetting{"CFGB_INSTALLATION_ID", editor.GitHub.InstallationID})
+	for _, setting := range auth.settings {
+		settings = append(settings, editorSetting{setting.binding, setting.value(cfg)})
 	}
 	return settings, auth, nil
 }
@@ -425,7 +459,7 @@ func writeEditorOutput(archive []byte, upload string, cfg *config.File, account 
 	if !ok {
 		return &ExitError{Code: 3, Err: fmt.Errorf("the editor's Worker settings have no bindings")}
 	}
-	for _, name := range auth.unused {
+	for _, name := range auth.unused() {
 		delete(env, name)
 	}
 	values := map[string]string{}

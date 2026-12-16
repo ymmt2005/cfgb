@@ -438,8 +438,10 @@ Later deploys keep it. Switching from the default mode needs
 `--client-secret` once, and `--private-key` is refused with
 `auth: user`, as is `--client-secret` without it.
 
-The editor sends people to GitHub when they open it without a session. If
-their sign-in ends while they edit, such as when GitHub revokes the token, the
+The editor sends people to GitHub when they open it without a session. It
+refreshes the token by itself, an hour before it expires or when it has run
+out, one tab at a time, as GitHub's refresh tokens work once. If their
+sign-in ends while they edit, such as when GitHub revokes the token, the
 status bar links to a sign-in in a new tab, and the edits stay in the page;
 try the action again after signing in. The session, kept in an encrypted cookie
 for the Access identity that signed in, lasts as long as GitHub's refresh
