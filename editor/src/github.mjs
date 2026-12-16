@@ -2,6 +2,8 @@ import { SignJWT, importPKCS8 } from "jose";
 import { writeText } from "./content.mjs";
 
 const github = "https://api.github.com";
+// The User-Agent of every request to GitHub, which requires one.
+export const USER_AGENT = "CFGB-Editor";
 let lastTree;
 const objectID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -12,16 +14,17 @@ export class GitHubError extends Error {
   }
 }
 
-async function request(send, path, token, method = "GET", body) {
+async function request(send, path, token, method = "GET", body, signal) {
   // GitHub's API does not redirect these requests; a redirect fails as an
   // HTTP error rather than carrying the token elsewhere.
   const response = await send(github + path, {
     method,
     redirect: "manual",
+    signal,
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
-      "User-Agent": "CFGB-Editor",
+      "User-Agent": USER_AGENT,
       "X-GitHub-Api-Version": "2022-11-28",
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
@@ -70,8 +73,9 @@ export async function installationToken(env, send = fetch) {
 }
 
 // The signed-in person's GitHub login, from their user access token.
-export async function gitHubLogin(token, send = fetch) {
-  return (await request(send, "/user", token)).login;
+// The login of the account that token belongs to. signal aborts the request.
+export async function gitHubLogin(token, send = fetch, signal) {
+  return (await request(send, "/user", token, "GET", undefined, signal)).login;
 }
 
 // The repository, reached with token, a person's GitHub App user access

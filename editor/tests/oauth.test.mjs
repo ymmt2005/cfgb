@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { GitHubError } from "../src/github.mjs";
-import { GitHubSession } from "../src/oauth.mjs";
+import { SignIn } from "../src/oauth.mjs";
 import { editorWorker } from "../src/worker.mjs";
 
 const origin = "https://editor.example.invalid";
@@ -29,15 +29,18 @@ function storage() {
   };
 }
 
-// A Worker in user mode with a fake GitHub and a GitHubSession for each
-// Access identity. GitHub's token endpoint issues ghu_<n> and ghr_<n>, the
+// A Worker in user mode with a fake GitHub and a SignIn for each Access
+// identity. GitHub's token endpoint issues ghu_<n> and ghr_<n>, the
 // first token with firstExpiresIn seconds and the others with GitHub's eight
 // hours, or tokens that do not expire, and it accepts each refresh token
-// once; answer, when given, replaces its reply to a refresh. The repository
-// records the token of each request; refuse lists the tokens it answers with
-// 401, and repoError fails every request.
-function harness({ firstExpiresIn = 8 * HOUR, answer, repoError, refuse = [], expiring = true } = {}) {
+// once; answer, when given, replaces its reply to a refresh, and hold, when
+// given, is awaited before GitHub answers a refresh. Every request to GitHub
+// must carry a deadline. The repository records the token of each request;
+// refuse lists the tokens it answers with 401, repoError fails every request,
+// and saves records the bodies it saves.
+function harness({ firstExpiresIn = 8 * HOUR, answer, hold, repoError, refuse = [], expiring = true } = {}) {
   const exchanges = [];
+  const saves = [];
   const used = [];
   const spent = new Set();
   const stores = new Map();
@@ -51,12 +54,14 @@ function harness({ firstExpiresIn = 8 * HOUR, answer, repoError, refuse = [], ex
     };
   };
   async function send(url, init) {
+    assert.ok(init.signal instanceof AbortSignal, `${url} has no deadline`);
     if (url === "https://github.com/login/oauth/access_token") {
       assert.equal(init.method, "POST");
       assert.equal(init.headers.Accept, "application/json");
       const params = Object.fromEntries(init.body);
       exchanges.push(params);
       if (params.grant_type === "refresh_token") {
+        await hold?.();
         if (answer) return answer(params);
         if (spent.has(params.refresh_token)) return Response.json({ error: "bad_refresh_token" });
         spent.add(params.refresh_token);
@@ -71,7 +76,7 @@ function harness({ firstExpiresIn = 8 * HOUR, answer, repoError, refuse = [], ex
     }
     throw new Error(`unexpected request ${url}`);
   }
-  const sessions = new Map();
+  const signIns = new Map();
   const worker = editorWorker({
     async verify(request) {
       const subject = request.headers.get("X-Test-Subject");
@@ -101,14 +106,19 @@ function harness({ firstExpiresIn = 8 * HOUR, answer, repoError, refuse = [], ex
           await check();
           return { content: "AA==" };
         },
+        async save(branch, base, changes, message) {
+          await check();
+          saves.push({ branch, changes, message });
+          return "b".repeat(40);
+        },
       };
     },
-    sessions(workerEnv, _, subject) {
-      if (!sessions.has(subject)) {
+    signIn(workerEnv, _, subject) {
+      if (!signIns.has(subject)) {
         stores.set(subject, storage());
-        sessions.set(subject, new GitHubSession(stores.get(subject), workerEnv, send));
+        signIns.set(subject, new SignIn(stores.get(subject), workerEnv, send));
       }
-      return sessions.get(subject);
+      return signIns.get(subject);
     },
   });
   // Requests of the Access identity subject.
@@ -127,15 +137,18 @@ function harness({ firstExpiresIn = 8 * HOUR, answer, repoError, refuse = [], ex
     const values = stores.get(subject).values;
     values.get("session").expires = Date.now() + seconds * 1000;
   }
-  return { browser, signIn, exchanges, used, expireIn, stores };
+  return { browser, signIn, exchanges, used, saves, expireIn, stores };
 }
 
 const assetPath = "/api/asset?" + new URLSearchParams({ head, path: image });
 
-test("installation mode has no GitHub sign-in", async () => {
+test("installation mode has no GitHub sign-in, and sign-in has only its own pages", async () => {
   const { browser } = harness();
-  const send = browser("writer", { ...env, CFGB_GITHUB_AUTH: "installation" });
-  assert.equal((await send("/api/auth/login")).status, 404);
+  const installation = browser("writer", { ...env, CFGB_GITHUB_AUTH: "installation" });
+  assert.equal((await installation("/api/auth/login")).status, 404);
+  const send = browser();
+  assert.equal((await send("/api/auth/elsewhere")).status, 404);
+  assert.equal((await send("/api/auth/login", { method: "POST" })).status, 404);
 });
 
 test("GitHub sign-in sends the browser to GitHub with state and PKCE, and returns signed in", async () => {
@@ -149,7 +162,6 @@ test("GitHub sign-in sends the browser to GitHub with state and PKCE, and return
 
   const start = await send("/api/auth/login?" + new URLSearchParams({ return: "/?draft=edit/20260101-000000-guide" }));
   assert.equal(start.status, 302);
-  assert.equal(start.headers.get("Set-Cookie"), null);
   const target = new URL(start.headers.get("Location"));
   assert.equal(target.origin + target.pathname, "https://github.com/login/oauth/authorize");
   assert.equal(target.searchParams.get("client_id"), "Iv23client");
@@ -237,6 +249,45 @@ test("a token that GitHub refuses is refreshed, and the request tried again once
   assert.equal(exchanges.length, 2);
 });
 
+test("a save whose token GitHub refuses is saved with the refreshed token", async () => {
+  const { browser, signIn, used, saves } = harness({ refuse: ["ghu_1"] });
+  const send = browser();
+  await signIn(send);
+  const change = { path: article, content: "---\nslug: guide\n---\n", encoding: "utf-8" };
+  const response = await send("/api/save", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ head, changes: [change], message: "Edit the guide" }),
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.deepEqual(used, ["ghu_1", "ghu_2"]);
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].message, "Edit the guide");
+});
+
+test("a sign-in that finishes during a refresh is kept", async () => {
+  for (const answer of [undefined, () => Response.json({ error: "bad_refresh_token" })]) {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let holding = false;
+    const { browser, signIn, used, exchanges, expireIn } = harness({ answer, hold: () => holding ? held : undefined });
+    const send = browser();
+    await signIn(send);
+    // The token is about to expire, so this request refreshes it, and GitHub
+    // answers only after the person has signed in again.
+    expireIn("writer", 4 * MINUTE);
+    holding = true;
+    const during = send("/api/session");
+    while (!exchanges.some((params) => params.grant_type === "refresh_token"))
+      await new Promise((resolve) => setImmediate(resolve));
+    holding = false;
+    await signIn(send);
+    release();
+    assert.equal((await during).status, 200);
+    assert.equal((await send("/api/session")).status, 200);
+    assert.deepEqual(used, ["ghu_2", "ghu_2"]);
+  }
+});
+
 test("a token that GitHub refuses after a refresh asks to sign in", async () => {
   const { browser, signIn, used } = harness({ repoError: new GitHubError(401, "GET") });
   const send = browser();
@@ -300,6 +351,14 @@ test("a cancelled sign-in says so, and the page after a sign-in in another tab n
   assert.equal(cancelled.status, 403);
   assert.match(cancelled.headers.get("Content-Security-Policy"), /default-src 'none'/);
   assert.match(await cancelled.text(), /cancelled.*href="\/api\/auth\/login\?return=%2F%3Fdraft%3Dx"/s);
+  const unknown = await send("/api/auth/callback?error=access_denied&state=unknown");
+  assert.match(await unknown.text(), /href="\/api\/auth\/login\?return=%2F"/);
+  // GitHub's other errors are shown as GitHub gave them.
+  const suspended = await send("/api/auth/callback?" + new URLSearchParams({
+    error: "application_suspended", error_description: "This application has been suspended.", state,
+  }));
+  assert.equal(suspended.status, 400);
+  assert.match(await suspended.text(), /GitHub did not sign you in: application_suspended \(This application has been suspended\.\)/);
 
   const fresh = browser("fresh");
   assert.equal((await fresh("/api/auth/done")).status, 401);
@@ -311,20 +370,19 @@ test("a cancelled sign-in says so, and the page after a sign-in in another tab n
 });
 
 test("without the client secret, sign-in fails", async () => {
-  const { browser, signIn } = harness();
+  const { browser } = harness();
   const { CFGB_CLIENT_SECRET: _, ...unset } = env;
   const send = browser("writer", unset);
   const start = await send("/api/auth/login");
   const state = new URL(start.headers.get("Location")).searchParams.get("state");
   assert.equal((await send("/api/auth/callback?code=code-1&state=" + state)).status, 502);
-  assert.ok(signIn);
 });
 
 test("a refused token is refreshed once, even while another request reads the token", async () => {
   const store = storage();
   store.put("session", { login: "octocat", token: "ghu_1", expires: Date.now() + HOUR * 1000, refresh: "ghr_1", refreshExpires: null });
   let refreshes = 0;
-  const session = new GitHubSession(store, env, async () => {
+  const session = new SignIn(store, env, async () => {
     refreshes++;
     await new Promise((resolve) => setImmediate(resolve));
     return Response.json({ access_token: `ghu_${refreshes + 1}`, expires_in: 8 * HOUR, refresh_token: `ghr_${refreshes + 1}` });

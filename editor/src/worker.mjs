@@ -66,10 +66,10 @@ const facts = new Map();
 const FACTS = 20000;
 
 // The GitHub sign-in of the Access identity subject: its Durable Object.
-const gitHubSessions = (env, ctx, subject) => ctx.exports.GitHubSessions.getByName(subject);
+const gitHubSignIn = (env, ctx, subject) => ctx.exports.GitHubSignIn.getByName(subject);
 
-// sessions returns the GitHub sign-in of an Access identity.
-export function editorWorker({ verify = authenticate, connect = connectRepository, sessions = gitHubSessions } = {}) {
+// signIn returns the GitHub sign-in of an Access identity.
+export function editorWorker({ verify = authenticate, connect = connectRepository, signIn = gitHubSignIn } = {}) {
   return {
     async fetch(request, env, ctx) {
       let subject;
@@ -93,7 +93,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
       if (url.pathname.startsWith("/api/auth/")) {
         if (!userMode(env) || request.method !== "GET") return reply({ error: "Not found." }, 404);
         try {
-          const person = sessions(env, ctx, subject);
+          const person = signIn(env, ctx, subject);
           if (url.pathname === LOGIN) return await startSignIn(url, env, person);
           if (url.pathname === CALLBACK) return await finishSignIn(url, person);
           if (url.pathname === DONE) return await signedIn(person);
@@ -119,7 +119,7 @@ export function editorWorker({ verify = authenticate, connect = connectRepositor
         // Each person reaches the repository with their own token. A token
         // that GitHub refuses, such as one that another request just
         // refreshed, is replaced once.
-        const person = sessions(env, ctx, subject);
+        const person = signIn(env, ctx, subject);
         let auth = await person.token();
         if (!auth) return signInReply();
         let response;

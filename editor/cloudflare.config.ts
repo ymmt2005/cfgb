@@ -45,7 +45,7 @@ export default defineConfig({
     // Every deployment declares the class, whichever GitHub authentication
     // it uses, so switching never deletes the class or its sign-ins.
     exports: {
-      GitHubSessions: exports.durableObject({ storage: "sqlite" }),
+      GitHubSignIn: exports.durableObject({ storage: "sqlite" }),
     },
   },
 });

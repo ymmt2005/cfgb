@@ -1,16 +1,21 @@
 import { base64url } from "jose";
-import { gitHubLogin } from "./github.mjs";
+import { gitHubLogin, USER_AGENT } from "./github.mjs";
 
 // GitHub sign-in for editor.github.auth: user. Each person reaches the
 // repository with their own GitHub App user access token, which a Durable
-// Object keeps for the Access identity that signed in: one object for each
-// identity, which handles its requests one at a time.
+// Object keeps for the Access identity that signed in, one object for each
+// identity. The object takes other calls while it waits for GitHub, so it
+// refreshes for one request at a time and checks, before it stores a result,
+// that the session is still the one it read.
 
 // A sign-in has this many milliseconds to come back from GitHub.
 const SIGN_IN_AGE = 10 * 60 * 1000;
 // A token is refreshed when it has less than this many milliseconds left, so
 // a request does not outlive the token it was given.
 const REFRESH_EARLY = 5 * 60 * 1000;
+// GitHub's sign-in requests fail after this many milliseconds, so one that
+// never answers does not hold up the person's later requests.
+const GITHUB_TIMEOUT = 30 * 1000;
 export const LOGIN = "/api/auth/login";
 export const CALLBACK = "/api/auth/callback";
 export const DONE = "/api/auth/done";
@@ -28,7 +33,8 @@ async function exchange(env, params, send) {
   const response = await send("https://github.com/login/oauth/access_token", {
     method: "POST",
     redirect: "manual",
-    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "CFGB-Editor" },
+    signal: AbortSignal.timeout(GITHUB_TIMEOUT),
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
     body: new URLSearchParams({ client_id: env.CFGB_CLIENT_ID, client_secret: env.CFGB_CLIENT_SECRET, ...params }),
   });
   if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status} for the token request.`);
@@ -51,13 +57,17 @@ function session(login, reply, now) {
   };
 }
 
+const tokenOf = (stored) => stored ? { token: stored.token, login: stored.login } : null;
+
 // One Access identity's GitHub sign-in, kept in storage, the synchronous
 // key-value storage of its Durable Object. send is the fetch for GitHub.
-export class GitHubSession {
+export class SignIn {
   constructor(storage, env, send) {
     this.storage = storage;
     this.env = env;
     this.send = send;
+    // The token request that callers are waiting for, if any.
+    this.refreshing = undefined;
   }
 
   // Start a sign-in that returns to back: its state and PKCE challenge.
@@ -73,15 +83,15 @@ export class GitHubSession {
     return { state, challenge };
   }
 
-  // Where the pending sign-in that state names returns to, if there is one.
+  // The pending sign-in that state names, if there is one.
   pending(state) {
     const pending = this.storage.get("signIns") ?? {};
     const item = Object.hasOwn(pending, state) ? pending[state] : undefined;
     return item && item.until > Date.now() ? item : undefined;
   }
 
-  // Where a cancelled sign-in that state names would have returned to.
-  cancel(state) {
+  // Where the sign-in that state names returns to, or "/".
+  pendingReturn(state) {
     return this.pending(state)?.back ?? "/";
   }
 
@@ -96,7 +106,7 @@ export class GitHubSession {
     const { reply, error } = await exchange(this.env, { code, redirect_uri: redirectURI, code_verifier: item.verifier }, this.send);
     if (error === "bad_verification_code") return { problem: "expired", back: item.back };
     if (error) throw new Error(`GitHub refused the sign-in: ${error}.`);
-    const login = await gitHubLogin(reply.access_token, this.send);
+    const login = await gitHubLogin(reply.access_token, this.send, AbortSignal.timeout(GITHUB_TIMEOUT));
     this.storage.put("session", session(login, reply, Date.now()));
     return { back: item.back };
   }
@@ -124,7 +134,7 @@ export class GitHubSession {
     const stored = this.storage.get("session");
     if (!stored) return null;
     const now = Date.now();
-    const kept = { token: stored.token, login: stored.login };
+    const kept = tokenOf(stored);
     const refused = stale !== undefined && stale === stored.token;
     if (!refused && (stored.expires === null || stored.expires - now > REFRESH_EARLY)) return kept;
     const usable = !refused && stored.expires > now;
@@ -142,18 +152,22 @@ export class GitHubSession {
       console.error(error.message);
       return kept;
     }
+    // A sign-in that finished meanwhile replaced the session, which stays.
+    const latest = this.storage.get("session");
+    if (latest?.refresh !== stored.refresh) return tokenOf(latest);
     if (result.error === "bad_refresh_token") {
       this.storage.delete("session");
       return null;
     }
     if (result.error) {
-      if (!usable) throw new Error(`GitHub refused to refresh the token: ${result.error}.`);
-      console.error(`GitHub refused to refresh the token: ${result.error}.`);
+      const message = `GitHub refused to refresh the token: ${result.error}.`;
+      if (!usable) throw new Error(message);
+      console.error(message);
       return kept;
     }
     const renewed = session(stored.login, result.reply, Date.now());
     this.storage.put("session", renewed);
-    return { token: renewed.token, login: renewed.login };
+    return tokenOf(renewed);
   }
 }
 
@@ -170,9 +184,9 @@ const signInPath = (back) => LOGIN + "?" + new URLSearchParams({ return: back })
 const redirect = (location) => new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
 
 // Start signing in: send the browser to GitHub with a new state and PKCE
-// challenge. sessions is the person's GitHubSession.
-export async function startSignIn(url, env, sessions) {
-  const { state, challenge } = await sessions.start(returnPath(url.searchParams.get("return"), url.origin));
+// challenge. person is the person's SignIn.
+export async function startSignIn(url, env, person) {
+  const { state, challenge } = await person.start(returnPath(url.searchParams.get("return"), url.origin));
   const target = new URL("https://github.com/login/oauth/authorize");
   target.search = new URLSearchParams({
     client_id: env.CFGB_CLIENT_ID,
@@ -186,12 +200,19 @@ export async function startSignIn(url, env, sessions) {
 
 // GitHub's redirect back: exchange the code for a token and return to the
 // editor signed in. Only the person who started a sign-in can finish it.
-export async function finishSignIn(url, sessions) {
+export async function finishSignIn(url, person) {
   const state = url.searchParams.get("state") ?? "";
-  if (url.searchParams.get("error") === "access_denied")
-    return page(403, "GitHub sign-in was cancelled.", signInPath(await sessions.cancel(state)), "Sign in to GitHub");
+  const error = url.searchParams.get("error");
+  if (error === "access_denied")
+    return page(403, "GitHub sign-in was cancelled.", signInPath(await person.pendingReturn(state)), "Sign in to GitHub");
+  // GitHub could not sign the person in, such as for a suspended App.
+  if (error) {
+    const reason = url.searchParams.get("error_description");
+    return page(400, `GitHub did not sign you in: ${error}${reason ? ` (${reason})` : ""}.`,
+      signInPath(await person.pendingReturn(state)), "Sign in to GitHub again");
+  }
   const code = url.searchParams.get("code");
-  const result = code ? await sessions.finish(state, code, url.origin + CALLBACK) : { problem: "unknown" };
+  const result = code ? await person.finish(state, code, url.origin + CALLBACK) : { problem: "unknown" };
   if (result.problem === "unknown")
     return page(400, "This sign-in has expired or did not start here.", signInPath("/"), "Sign in to GitHub again");
   if (result.problem === "expired")
@@ -200,8 +221,8 @@ export async function finishSignIn(url, sessions) {
 }
 
 // The page a sign-in started from another tab returns to.
-export async function signedIn(sessions) {
-  const login = await sessions.login();
+export async function signedIn(person) {
+  const login = await person.login();
   if (!login) return page(401, "You are not signed in to GitHub.", signInPath(DONE), "Sign in to GitHub");
   return page(200, `Signed in to GitHub as @${login}. Close this tab and try again in the editor.`);
 }

@@ -395,6 +395,12 @@ production branch, content locations, languages or base URL. A new
 `--client-secret`), and where people sign in to GitHub again; delete the old
 Worker in the Cloudflare dashboard.
 
+The editor's Worker declares a Durable Object for [GitHub sign-in](#github-sign-in),
+whichever GitHub authentication it uses. Once a CFGB release with GitHub sign-in
+has deployed the editor, Cloudflare refuses to deploy it from an older release
+or to roll it back to an earlier version: update CFGB instead, or delete the
+Worker and deploy it again.
+
 The Cloudflare CLI moves `editor.hostname` to the editor's Worker even when
 another Worker, such as the blog's, serves that host name, so give the editor a
 host name of its own.
@@ -437,14 +443,18 @@ cfgb deploy-editor --client-secret ~/cfgb-client-secret.txt
 
 Later deploys keep it. Switching from the default mode needs
 `--client-secret` once, and `--private-key` is refused with
-`auth: user`, as is `--client-secret` without it.
+`auth: user`, as is `--client-secret` without it. The Worker keeps the other
+mode's secret, so switching back to `installation` reuses the private key it
+had, or asks for `--private-key` when it has none.
 
 The editor sends people to GitHub when they open it without a session. The
 Worker keeps each person's token in a Durable Object for their Access
 identity, so one sign-in serves all their tabs and browsers, and signing in
 again replaces it. That object refreshes the token when it is about to expire,
-one request at a time, as GitHub's refresh tokens work once. The session lasts
-as long as GitHub's refresh token, six months. If it ends while they edit,
+for one request at a time, as GitHub's refresh tokens work once. Each refresh
+brings a new refresh token, so the session ends only when the person has not
+used the editor for six months, or when GitHub revokes the token. If it ends
+while they edit,
 such as when GitHub revokes the token, the status bar links to a sign-in in a
 new tab, and the edits stay in the page; try the action again after signing
 in.

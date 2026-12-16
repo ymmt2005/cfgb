@@ -193,11 +193,12 @@ test("the built Worker signs a person in to GitHub and uses their token in worke
         exchanges.push(Object.fromEntries(new URLSearchParams(await request.text())));
         // The first token is about to expire.
         return Response.json({
-          access_token: "ghu_person", expires_in: exchanges.length === 1 ? 60 : 28800,
+          access_token: `ghu_${exchanges.length}`, expires_in: exchanges.length === 1 ? 60 : 28800,
           refresh_token: `ghr_${exchanges.length}`, refresh_token_expires_in: 15897600,
         });
       }
-      return answer(request, calls, "ghu_person");
+      // GitHub accepts only the latest token.
+      return answer(request, calls, `ghu_${exchanges.length}`);
     },
   });
   const send = (pathname) => request(pathname, { redirect: "manual" });
@@ -212,8 +213,8 @@ test("the built Worker signs a person in to GitHub and uses their token in worke
   assert.equal(back.status, 302, await back.clone().text());
   assert.equal(back.headers.get("Location"), "/");
   assert.equal(exchanges[0].code, "code-1");
-  // The Durable Object keeps the session for the Access identity, without
-  // a cookie, and refreshes the token that is about to expire.
+  // The Durable Object keeps the session for the Access identity, and
+  // refreshes the token that is about to expire before it is used.
   const session = await send("/api/session");
   assert.equal(session.status, 200, await session.clone().text());
   assert.equal(session.headers.get("CFGB-GitHub-User"), "octocat");

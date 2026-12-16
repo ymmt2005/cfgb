@@ -64,8 +64,9 @@ const (
 
 // editorAuth is one way for the editor's Worker to reach GitHub, as
 // editor.github.auth chooses: the cfgb.yaml settings it needs and the Worker
-// settings they become, the Worker secret, and the flag and file that give
-// the secret. trim trims a secret that is copied as text.
+// settings they become, the Worker secret, what that secret is in messages,
+// and the flag and file that give it. trim trims a secret that is copied as
+// text.
 type editorAuth struct {
 	mode               string
 	settings           []editorAuthSetting
@@ -91,7 +92,7 @@ var editorAuths = []editorAuth{
 		},
 	},
 	{
-		mode: "user", secret: clientSecret, flag: "--client-secret", what: "a file with the GitHub App's client secret", trim: true,
+		mode: "user", secret: clientSecret, flag: "--client-secret", what: "the GitHub App's client secret", trim: true,
 		file: func(opts DeployEditorOptions) string { return opts.ClientSecret },
 		settings: []editorAuthSetting{
 			{"editor.github.clientId", "CFGB_CLIENT_ID", func(cfg *config.File) string { return cfg.Editor.GitHub.ClientID }},
@@ -310,8 +311,8 @@ func tokenAccount(client *previewClient, token string, stdout io.Writer) (string
 	return accounts[0].ID, nil
 }
 
-// writeSecretsFile writes the secret name as the secrets file that cf reads,
-// readable only by the user.
+// writeSecretsFile writes key as the Worker secret name to file, the secrets
+// file that cf reads, readable only by the user.
 func writeSecretsFile(file, name string, key []byte) error {
 	raw, err := json.Marshal(map[string]string{name: string(key)})
 	if err != nil {
@@ -352,16 +353,16 @@ func editorSettings(cfg *config.File) ([]editorSetting, editorAuth, error) {
 	}
 	for _, field := range fields {
 		if field.value == "" {
-			return nil, auth, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: set %s in cfgb.yaml to deploy the editor", field.name)}
+			return nil, editorAuth{}, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: set %s in cfgb.yaml to deploy the editor", field.name)}
 		}
 	}
 	site, err := editorSite(cfg)
 	if err != nil {
-		return nil, auth, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: %w", err)}
+		return nil, editorAuth{}, &ExitError{Code: 2, Err: fmt.Errorf("E_EDITOR_CONFIG: %w", err)}
 	}
 	siteJSON, err := json.Marshal(site)
 	if err != nil {
-		return nil, auth, &ExitError{Code: 3, Err: fmt.Errorf("encode the editor's site settings: %w", err)}
+		return nil, editorAuth{}, &ExitError{Code: 3, Err: fmt.Errorf("encode the editor's site settings: %w", err)}
 	}
 	// The host name is a setting too, so that moving the editor deploys it.
 	settings := []editorSetting{

@@ -98,12 +98,11 @@ const sessionPath = () => "session" + draftSearch(draftParam());
 // Load the selected draft. A merged draft's branch can be deleted; then start
 // a new draft from the publication branch instead.
 async function loadSession() {
-  const load = () => api(sessionPath());
-  try { return { session: await load(), gone: false }; }
+  try { return { session: await api(sessionPath()), gone: false }; }
   catch (error) {
     if (error.status !== 404 || draftParam() === null) throw error;
     window.history.replaceState(null, "", location.pathname);
-    return { session: await load(), gone: true };
+    return { session: await api(sessionPath()), gone: true };
   }
 }
 

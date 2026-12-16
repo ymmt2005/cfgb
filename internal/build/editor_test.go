@@ -575,8 +575,8 @@ func TestDeployEditorSetsEveryEditorSetting(t *testing.T) {
 	if len(declared) == 0 {
 		t.Fatal("found no text settings in cloudflare.config.ts")
 	}
-	for _, config := range []string{editorConfig, userEditorConfig} {
-		opts, _, _, _ := editorFixture(t, config)
+	for _, yamlText := range []string{editorConfig, userEditorConfig} {
+		opts, _, _, _ := editorFixture(t, yamlText)
 		_, _, auth := settingsOf(t, opts)
 		set := map[string]bool{}
 		for _, binding := range deployedAs(t, opts, false) {
@@ -627,8 +627,8 @@ func TestDeployEditorStagesTheEmbeddedEditor(t *testing.T) {
 		}
 		t.Skip("this build has no editor")
 	}
-	for _, config := range []string{editorConfig, userEditorConfig} {
-		opts, _, _, _ := editorFixture(t, config)
+	for _, yamlText := range []string{editorConfig, userEditorConfig} {
+		opts, _, _, _ := editorFixture(t, yamlText)
 		cfg, wanted, auth := settingsOf(t, opts)
 		upload := t.TempDir()
 		if err := writeEditorOutput(archive, upload, cfg, "test-account", wanted, auth); err != nil {
@@ -655,8 +655,8 @@ func TestDeployEditorStagesTheEmbeddedEditor(t *testing.T) {
 		}
 		// A deployment without the class would delete everyone's GitHub
 		// sign-ins, so every mode declares it.
-		if want := map[string]string{"type": "durable-object", "storage": "sqlite"}; !maps.Equal(staged.Worker.Exports["GitHubSessions"], want) {
-			t.Errorf("staged exports %v, want GitHubSessions %v", staged.Worker.Exports, want)
+		if want := map[string]string{"type": "durable-object", "storage": "sqlite"}; !maps.Equal(staged.Worker.Exports["GitHubSignIn"], want) {
+			t.Errorf("staged exports %v, want GitHubSignIn %v", staged.Worker.Exports, want)
 		}
 	}
 }
@@ -862,4 +862,34 @@ func TestDeployEditorReportsADeploymentThatLostTheClientSecret(t *testing.T) {
 		t.Fatalf("runs = %v", h.runs)
 	}
 	h.cleanedUp(t)
+}
+
+// Switching back to the App's installation token reuses the private key
+// that the Worker kept from before, and asks for one when it has none.
+func TestDeployEditorSwitchesBackToTheInstallation(t *testing.T) {
+	for _, kept := range []bool{true, false} {
+		opts, h, client, tools := editorFixture(t, userEditorConfig)
+		h.bindings = deployedAs(t, opts, true)
+		if kept {
+			h.bindings = append(h.bindings, workerBinding{Name: appKeySecret, Type: "secret_text"})
+		}
+		h.hosts = []string{"edit.example.invalid"}
+		if err := os.WriteFile(filepath.Join(opts.Dir, "cfgb.yaml"), []byte(testConfig+editorConfig), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !kept {
+			exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 2, "has no CFGB_APP_PRIVATE_KEY; pass --private-key FILE")
+			continue
+		}
+		h.deploy = deployed(t, opts, true)
+		var out bytes.Buffer
+		opts.Stdout = &out
+		if err := deployEditor(opts, editorArchive(t, releaseEnv()), client, tools); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "these settings differ: CFGB_GITHUB_AUTH") || len(h.secrets) != 0 {
+			t.Fatalf("output = %q, secrets = %v", out.String(), h.secrets)
+		}
+		h.cleanedUp(t)
+	}
 }

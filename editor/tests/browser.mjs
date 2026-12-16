@@ -2119,10 +2119,11 @@ test("slow loads show a spinner and what the editor is doing", async (t) => {
 
 test("with GitHub sign-in, the editor signs in first, keeps the edits when a sign-in ends and follows the account", async () => {
   const ja = "src/content/posts/2026/guide/ja.md";
+  const en = "src/content/posts/2026/guide/en.md";
   const topics = "src/data/topics.yaml";
   const index = {
     contentRoot: "src/content", topicsFile: topics, cfgbVersion: "older", baseUrl: "https://example.invalid/",
-    locales: { ja: { label: "日本語" } }, entries: {}, linkcards: {},
+    locales: { ja: { label: "日本語" }, en: { label: "English" } }, entries: {}, linkcards: {},
   };
   const signIns = [];
   // The GitHub account signed in, if any; the next sign-in is as next.
@@ -2157,10 +2158,10 @@ test("with GitHub sign-in, the editor signs in first, keeps the edits when a sig
           if (url.pathname === "/session")
             return ok({
               index, base: "main", head: "a".repeat(40), branch: url.searchParams.get("draft"), drafts: [],
-              files: [{ path: ja, kind: "article" }, { path: topics, kind: "topics" }],
+              files: [{ path: ja, kind: "article" }, { path: en, kind: "article" }, { path: topics, kind: "topics" }],
             });
-          // The topics file is one this person cannot read.
-          if (url.pathname === "/file" && url.searchParams.get("path") === topics) return signInRequired(response);
+          // The topics file and the English page ask for a sign-in.
+          if (url.pathname === "/file" && [topics, en].includes(url.searchParams.get("path"))) return signInRequired(response);
           if (url.pathname === "/file") return ok({ text: "---\ntitle: 記事\n---\n\n本文\n" });
           if (url.pathname === "/save") {
             saves.push(user);
@@ -2195,6 +2196,12 @@ test("with GitHub sign-in, the editor signs in first, keeps the edits when a sig
     await link.waitFor();
     assert.equal(await link.getAttribute("href"), "/api/auth/login?return=%2Fapi%2Fauth%2Fdone");
     assert.equal(await link.getAttribute("target"), "_blank");
+    // So does the preview of a language whose file asks for a sign-in.
+    const [previewPage] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Preview", exact: true }).click()]);
+    await page.locator("#status").evaluate((element) => { element.textContent = ""; });
+    await previewPage.getByLabel("Language").selectOption({ label: "English" });
+    await link.waitFor();
+    await previewPage.close();
 
     // A sign-in that ends during a save leaves the page, and its edits,
     // where they are, closes the review and offers a sign-in in another tab.
