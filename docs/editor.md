@@ -369,7 +369,8 @@ cfgb deploy-editor --private-key ~/Downloads/app.private-key.pem
 
 The command asks for the API token unless `CLOUDFLARE_API_TOKEN` is set. Unless
 `CLOUDFLARE_ACCOUNT_ID` is set, it deploys to the Cloudflare account the token
-reaches, and asks you to set the variable if the token reaches several. With
+reaches, and asks you to set the variable if the token reaches several or
+Cloudflare refuses to list them for it. With
 [CFGB's container image](building.md#building-in-a-container) in place of an
 installed `cfgb`, run it in a terminal and mount the key:
 

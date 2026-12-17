@@ -156,6 +156,9 @@ func editorFixture(t *testing.T, config string) (DeployEditorOptions, *editorHar
 		}
 		if r.Header.Get("Authorization") != "Bearer test-token" || r.URL.EscapedPath() != "/accounts/test-account/workers/scripts/cfgb-editor/settings" {
 			w.WriteHeader(http.StatusForbidden)
+			if _, err := io.WriteString(w, `{"success":false,"errors":[{"code":10000,"message":"Authentication error"}],"result":null}`); err != nil {
+				t.Error(err)
+			}
 			return
 		}
 		if h.bindings == nil {
@@ -445,7 +448,8 @@ func TestDeployEditorFailures(t *testing.T) {
 	t.Run("API error", func(t *testing.T) {
 		opts, h, client, tools := editorFixture(t, editorConfig)
 		t.Setenv("CLOUDFLARE_API_TOKEN", "other-token")
-		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3, "read the editor Worker cfgb-editor")
+		exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3,
+			"read the editor Worker cfgb-editor: Cloudflare API returned HTTP 403: Authentication error (code 10000)")
 		if len(h.runs) != 0 {
 			t.Fatal("deployed after an API error")
 		}
@@ -732,6 +736,14 @@ func TestDeployEditorFindsTheAccount(t *testing.T) {
 		if len(h.runs) != runs {
 			t.Fatal("deployed without an account")
 		}
+	}
+	// A token that may not list accounts can still deploy to a given one.
+	t.Setenv("CLOUDFLARE_API_TOKEN", "other-token")
+	runs := len(h.runs)
+	exitCode(t, deployEditor(opts, editorArchive(t, releaseEnv()), client, tools), 3,
+		"HTTP 403: Authentication error (code 10000); set CLOUDFLARE_ACCOUNT_ID")
+	if len(h.runs) != runs {
+		t.Fatal("deployed without an account")
 	}
 }
 

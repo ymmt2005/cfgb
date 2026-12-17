@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -135,11 +136,41 @@ func (c *previewClient) ruleAuthenticated(account, token string, rule accessRule
 }
 
 type cfPage struct{ Page, TotalPages, TotalCount int }
-type cfAPIError struct{ Status int }
+type cfAPIError struct {
+	Status int
+	Errors []cfMessage
+}
 
-func (e *cfAPIError) Error() string { return fmt.Sprintf("Cloudflare API returned HTTP %d", e.Status) }
+func (e *cfAPIError) Error() string {
+	return fmt.Sprintf("Cloudflare API returned HTTP %d", e.Status) + cfMessages(e.Errors)
+}
 
-// Do not echo response bodies: provider errors can contain sensitive inputs.
+// cfMessage is one of the errors in a Cloudflare API response.
+type cfMessage struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// cfMessages describes errors as text to append to a failure, such as
+// ": Invalid API Token (code 1000)", or nothing without errors.
+func cfMessages(errs []cfMessage) string {
+	var parts []string
+	for _, e := range errs {
+		if e.Message == "" {
+			parts = append(parts, fmt.Sprintf("code %d", e.Code))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s (code %d)", e.Message, e.Code))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(parts, "; ")
+}
+
+// api reports the codes and messages of Cloudflare's errors, never the rest
+// of a response body. The requests send only account, Worker and Access
+// identifiers and fixed settings, so the messages hold no secret.
 func (c *previewClient) api(method, path, token string, body, result any) (page cfPage, err error) {
 	var raw []byte
 	if body != nil {
@@ -162,10 +193,20 @@ func (c *previewClient) api(method, path, token string, body, result any) (page 
 	}
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return page, &cfAPIError{Status: resp.StatusCode}
+		apiErr := &cfAPIError{Status: resp.StatusCode}
+		// The errors only explain the status: a body that is not Cloudflare's
+		// JSON, or that cannot be read, leaves the status alone.
+		var failure struct {
+			Errors []cfMessage `json:"errors"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&failure) == nil {
+			apiErr.Errors = failure.Errors
+		}
+		return page, apiErr
 	}
 	var envelope struct {
 		Success bool            `json:"success"`
+		Errors  []cfMessage     `json:"errors"`
 		Result  json.RawMessage `json:"result"`
 		Info    struct {
 			Page       int `json:"page"`
@@ -177,7 +218,7 @@ func (c *previewClient) api(method, path, token string, body, result any) (page 
 		return page, fmt.Errorf("decode Cloudflare response: %w", err)
 	}
 	if !envelope.Success {
-		return page, fmt.Errorf("cloudflare %s %s did not succeed", method, path)
+		return page, fmt.Errorf("cloudflare %s %s did not succeed%s", method, path, cfMessages(envelope.Errors))
 	}
 	if result != nil {
 		if err := json.Unmarshal(envelope.Result, result); err != nil {
