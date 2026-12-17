@@ -7,7 +7,7 @@ on:
 
 env:
   # The release workflow's image job reads this line.
-  CFGB_EXAMPLE_REF: 19c703c4fea6df90782dcd64fcd6cd7b1f01401f
+  CFGB_EXAMPLE_REF: 34f45161e43e6043824edf35cc723bcab6bfe5fc
 
 jobs:
   go:

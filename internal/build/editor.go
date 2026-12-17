@@ -300,6 +300,9 @@ func tokenAccount(client *previewClient, token string, stdout io.Writer) (string
 		Name string `json:"name"`
 	}
 	if _, err := client.api("GET", "/accounts?per_page=50", token, nil, &accounts); err != nil {
+		if apiErr := (*cfAPIError)(nil); errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden {
+			err = fmt.Errorf("%w; set CLOUDFLARE_ACCOUNT_ID to deploy without listing them", err)
+		}
 		return "", &ExitError{Code: 3, Err: fmt.Errorf("list the API token's Cloudflare accounts: %w", err)}
 	}
 	if len(accounts) != 1 {
